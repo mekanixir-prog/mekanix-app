@@ -191,6 +191,30 @@ describe("atomic job status writer", () => {
     expect(db.$transaction).not.toHaveBeenCalled();
   });
 
+  it("rejects a partial or malformed commercial-policy invoice snapshot before writes", async () => {
+    const validInvoice = {
+      id: "invoice-1", code: "INV-123456789ABC", jobId: input.jobId,
+      laborHours: 1, laborRate: 1, laborTotal: 1, partsTotal: 0,
+      travelFee: 0, inspectionFee: 0, emergencyFee: 0,
+      subtotal: 1, taxRate: 0, taxTotal: 0, discount: 0, total: 1,
+      currency: "IRR", pricingVersion: "rate-card-1",
+      financialUnitStatus: "VERIFIED_IRR" as const, status: "SENT" as const, notes: "",
+    };
+    const db = { $transaction: vi.fn() } as any;
+    await expect(transitionJobStatusAtomically(db, {
+      ...input, currentStatus: "REPAIRING", nextStatus: "WAITING_APPROVAL",
+      invoice: { ...validInvoice, commercialPolicyVersion: 2 },
+    })).rejects.toBeInstanceOf(JobStatusConflictError);
+    await expect(transitionJobStatusAtomically(db, {
+      ...input, currentStatus: "REPAIRING", nextStatus: "WAITING_APPROVAL",
+      invoice: {
+        ...validInvoice, commercialPolicyVersion: 2,
+        commercialPolicySnapshot: JSON.stringify({ schemaVersion: 1, version: 3, currency: "IRR", policy: {} }),
+      },
+    })).rejects.toBeInstanceOf(JobStatusConflictError);
+    expect(db.$transaction).not.toHaveBeenCalled();
+  });
+
   it("creates the approval invoice inside the same Prisma transaction as WAITING_APPROVAL", async () => {
     const invoice = {
       id: "invoice-1",
