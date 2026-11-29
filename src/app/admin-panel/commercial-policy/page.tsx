@@ -14,8 +14,8 @@ type Policy = {
   tax: { enabled: boolean; defaultRateBps: number; calculation: "PER_LINE"; taxableServiceCodes: string[]; exemptServiceCodes: string[]; invoiceScope: "PLATFORM_COMMISSION" | "TECHNICIAN_SERVICE" | "SEPARATE_INVOICES" };
   commission: { enabled: boolean; passengerRateBps: number; heavyRateBps: number; base: "LABOR_AFTER_DISCOUNT"; includesEmergencySurcharge: boolean; excludesParts: true; excludesDispatchAndInspection: true; excludesTax: true; excludesThirdPartyAmounts: true };
   settlement: { enabled: boolean; disputeWindowHours: number; payoutCadence: "WEEKLY" | "TWICE_MONTHLY" | "MONTHLY"; payoutDelayBusinessDays: number; holdDisputedAmountOnly: boolean; rollingReserveBps: number };
-  withdrawals: { enabled: boolean; minimumIrr: number; maximumIrr: number; cadence: "WEEKLY" | "TWICE_MONTHLY" | "MONTHLY"; feeMode: "ACTUAL_PROVIDER_FEE" };
-  vip: { enabled: boolean; autoRenew: false; refundMode: "PRORATED_UNUSED_FULL_MONTHS_LESS_USED_VISITS"; freePeriodicVisitsPerYear: number };
+  withdrawals: { enabled: boolean; minimumIrr: number; maximumIrr: number; cadence: "WEEKLY" | "TWICE_MONTHLY" | "MONTHLY"; feeMode: "ACTUAL_PROVIDER_FEE" | "WAIVED" };
+  vip: { enabled: boolean; autoRenew: boolean; refundMode: "PRORATED_UNUSED_FULL_MONTHS_LESS_USED_VISITS" | "PRORATED_UNUSED_DAYS" | "NO_REFUND_AFTER_ACTIVATION"; freePeriodicVisitsPerYear: number };
   discounts: { maxManualDiscountBps: number; commissionBase: "AFTER_DISCOUNT"; requireReason: true; requireAudit: true };
 };
 
@@ -179,7 +179,7 @@ export default function CommercialPolicyPage() {
             {toggle("سیاست برداشت در تنظیمات فعال باشد", policy.withdrawals.enabled, (v) => update("withdrawals", { ...policy.withdrawals, enabled: v }))}
             {money("حداقل مبلغ برداشت", policy.withdrawals.minimumIrr, (v) => update("withdrawals", { ...policy.withdrawals, minimumIrr: v }))}
             {money("حداکثر مبلغ برداشت؛ صفر یعنی بدون سقف محصولی", policy.withdrawals.maximumIrr, (v) => update("withdrawals", { ...policy.withdrawals, maximumIrr: v }))}
-            <label className="block space-y-1 text-sm"><span className="text-muted-foreground">دوره پردازش</span><select value={policy.withdrawals.cadence} onChange={(e) => update("withdrawals", { ...policy.withdrawals, cadence: e.target.value as Policy["withdrawals"]["cadence"] })} className="w-full rounded-lg border border-border bg-background px-3 py-2.5">{Object.entries(cadenceNames).map(([v, n]) => <option key={v} value={v}>{n}</option>)}</select></label>
+            <label className="block space-y-1 text-sm"><span className="text-muted-foreground">دوره پردازش</span><select value={policy.withdrawals.cadence} onChange={(e) => update("withdrawals", { ...policy.withdrawals, cadence: e.target.value as Policy["withdrawals"]["cadence"] })} className="w-full rounded-lg border border-border bg-background px-3 py-2.5">{Object.entries(cadenceNames).map(([v, n]) => <option key={v} value={v}>{n}</option>)}</select></label>\n            <label className="block space-y-1 text-sm"><span className="text-muted-foreground">کارمزد برداشت</span><select value={policy.withdrawals.feeMode} onChange={(e) => update("withdrawals", { ...policy.withdrawals, feeMode: e.target.value as Policy["withdrawals"]["feeMode"] })} className="w-full rounded-lg border border-border bg-background px-3 py-2.5"><option value="ACTUAL_PROVIDER_FEE">هزینه واقعی بانک یا ارائه‌دهنده</option><option value="WAIVED">بدون کارمزد برای کاربر</option></select></label>
           </div>
           <p className="text-xs text-muted-foreground">کارمزد فقط برابر هزینه واقعی بانک یا ارائه‌دهنده انتقال است؛ سقف‌های قانونی و احراز هویت مستقل همچنان لازم‌اند.</p>
         </section>
@@ -187,11 +187,11 @@ export default function CommercialPolicyPage() {
         <section className="space-y-4 rounded-2xl border border-border bg-card p-5">
           <h2 className="text-lg font-bold">۵. اشتراک VIP و تخفیف</h2>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {toggle("سیاست VIP در تنظیمات فعال باشد", policy.vip.enabled, (v) => update("vip", { ...policy.vip, enabled: v }))}
+            {toggle("سیاست VIP در تنظیمات فعال باشد", policy.vip.enabled, (v) => update("vip", { ...policy.vip, enabled: v }))}\n            {toggle("تمدید خودکار اشتراک مجاز باشد", policy.vip.autoRenew, (v) => update("vip", { ...policy.vip, autoRenew: v }))}\n            <label className="block space-y-1 text-sm"><span className="text-muted-foreground">قاعده بازپرداخت VIP</span><select value={policy.vip.refundMode} onChange={(e) => update("vip", { ...policy.vip, refundMode: e.target.value as Policy["vip"]["refundMode"] })} className="w-full rounded-lg border border-border bg-background px-3 py-2.5"><option value="PRORATED_UNUSED_FULL_MONTHS_LESS_USED_VISITS">ماه‌های کامل استفاده‌نشده منهای ارزش بازدیدهای مصرف‌شده</option><option value="PRORATED_UNUSED_DAYS">محاسبه متناسب با روزهای باقی‌مانده</option><option value="NO_REFUND_AFTER_ACTIVATION">بدون بازپرداخت پس از فعال‌سازی، مشروط به قانون</option></select></label>
             <label className="block space-y-1 text-sm"><span className="text-muted-foreground">بازدید دوره‌ای رایگان در سال</span><input type="number" min="0" max="24" value={policy.vip.freePeriodicVisitsPerYear} onChange={(e) => update("vip", { ...policy.vip, freePeriodicVisitsPerYear: Math.min(24, Math.max(0, Number(e.target.value) || 0)) })} className="w-full rounded-lg border border-border bg-background px-3 py-2.5" /></label>
             {percent("سقف تخفیف دستی", policy.discounts.maxManualDiscountBps, (v) => update("discounts", { ...policy.discounts, maxManualDiscountBps: v }), 50)}
           </div>
-          <div className="rounded-lg bg-muted/40 p-3 text-xs leading-6">تمدید خودکار خاموش است. بازپرداخت پیشنهادی بر اساس ماه‌های کامل استفاده‌نشده و پس از کسر ارزش بازدیدهای مصرف‌شده محاسبه می‌شود. برای اعمال این فرمول، ارزش قراردادی هر بازدید و الزامات حقوق مصرف‌کننده باید پیش از فروش نهایی شود. تخفیف نیازمند ثبت علت و سابقه حسابرسی است.</div>
+          <div className="rounded-lg bg-muted/40 p-3 text-xs leading-6">قاعده تمدید و بازپرداخت از همین بخش قابل تغییر است. هر انتخاب باید پیش از فروش با قرارداد اشتراک و قوانین حمایت از مصرف‌کننده تطبیق داده شود. برای اعمال این فرمول، ارزش قراردادی هر بازدید و الزامات حقوق مصرف‌کننده باید پیش از فروش نهایی شود. تخفیف نیازمند ثبت علت و سابقه حسابرسی است.</div>
         </section>
 
         <div className="flex flex-wrap items-center justify-between gap-3">
