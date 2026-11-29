@@ -30,6 +30,8 @@ describe("MEKANIX commercial policy", () => {
     candidate.commission.passengerRateBps = 1500;
     candidate.settlement.disputeWindowHours = 72;
     candidate.withdrawals.minimumIrr = 2_000_000;
+    candidate.discounts.commissionBase = "BEFORE_DISCOUNT";
+    expect(validateCommercialPolicy(candidate).discounts.commissionBase).toBe("BEFORE_DISCOUNT");
     expect(validateCommercialPolicy(candidate).commission.passengerRateBps).toBe(1500);
     expect(validateCommercialPolicy(candidate).settlement.disputeWindowHours).toBe(72);
   });
