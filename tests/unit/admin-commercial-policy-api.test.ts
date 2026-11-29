@@ -100,4 +100,22 @@ describe("admin commercial policy API", () => {
     }));
     expect(mocks.create).not.toHaveBeenCalled();
   });
+  it("rejects cookie-authenticated mutations with invalid CSRF context", async () => {
+    mocks.admin.mockResolvedValue(root);
+    mocks.csrf.mockReturnValue(false);
+    const response = await PUT(request({ policy: DEFAULT_COMMERCIAL_POLICY, expectedVersion: 1 }));
+    expect(response.status).toBe(403);
+    expect(mocks.findUnique).not.toHaveBeenCalled();
+    expect(mocks.audit).not.toHaveBeenCalled();
+  });
+
+  it("returns the draft defaults to an authenticated reader when no record exists", async () => {
+    mocks.admin.mockResolvedValue({ adminId: "admin-1", username: "admin", role: "ADMIN" });
+    const response = await GET(new Request("https://mekanix.test/api/admin-panel/commercial-policy"));
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.current.commission.passengerRateBps).toBe(1200);
+    expect(body.current.tax.enabled).toBe(false);
+  });
+
 });
