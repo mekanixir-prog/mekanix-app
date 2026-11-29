@@ -143,10 +143,12 @@ export function assertAtomicInvoiceInput(invoice: AtomicInvoiceInput, jobId: str
   if (policySnapshot !== null) {
     let parsedPolicy: unknown;
     try { parsedPolicy = JSON.parse(policySnapshot); } catch { throw new JobStatusConflictError(); }
-    if (!parsedPolicy || typeof parsedPolicy !== "object" || Array.isArray(parsedPolicy) ||
+    if (!Number.isSafeInteger(policyVersion) || (policyVersion as number) < 1 ||
+        !parsedPolicy || typeof parsedPolicy !== "object" || Array.isArray(parsedPolicy) ||
         (parsedPolicy as Record<string, unknown>).schemaVersion !== 1 ||
         (parsedPolicy as Record<string, unknown>).version !== policyVersion ||
         (parsedPolicy as Record<string, unknown>).currency !== "IRR" ||
+        typeof (parsedPolicy as Record<string, unknown>).capturedAt !== "string" ||
         !((parsedPolicy as Record<string, unknown>).policy &&
           typeof (parsedPolicy as Record<string, unknown>).policy === "object" &&
           !Array.isArray((parsedPolicy as Record<string, unknown>).policy))) {
