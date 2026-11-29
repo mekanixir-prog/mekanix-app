@@ -49,7 +49,7 @@ do
 done
 
 output="$TMP_DIR/missing-database-id.log"
-if env "${base_env[@]}" ALLOW_WALLET_RELEASE_PRODUCTION_DEPLOY=YES bash "$DEPLOY_SCRIPT" >"$output" 2>&1; then
+if env -u WALLET_RELEASE_PRODUCTION_DATABASE_ID "${base_env[@]}" ALLOW_WALLET_RELEASE_PRODUCTION_DEPLOY=YES bash "$DEPLOY_SCRIPT" >"$output" 2>&1; then
   echo "Expected deployment guard to reject missing production database ID" >&2
   exit 1
 fi
@@ -60,7 +60,7 @@ if [[ -e "$WALLET_RELEASE_TEST_MARKER" ]]; then
 fi
 
 output="$TMP_DIR/missing-opt-in.log"
-if env "${base_env[@]}" WALLET_RELEASE_PRODUCTION_DATABASE_ID=production-database-id bash "$DEPLOY_SCRIPT" >"$output" 2>&1; then
+if env -u ALLOW_WALLET_RELEASE_PRODUCTION_DEPLOY "${base_env[@]}" WALLET_RELEASE_PRODUCTION_DATABASE_ID=production-database-id bash "$DEPLOY_SCRIPT" >"$output" 2>&1; then
   echo "Expected deployment guard to reject missing explicit opt-in" >&2
   exit 1
 fi
