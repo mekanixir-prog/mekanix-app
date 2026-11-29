@@ -146,7 +146,10 @@ export function assertAtomicInvoiceInput(invoice: AtomicInvoiceInput, jobId: str
     if (!parsedPolicy || typeof parsedPolicy !== "object" || Array.isArray(parsedPolicy) ||
         (parsedPolicy as Record<string, unknown>).schemaVersion !== 1 ||
         (parsedPolicy as Record<string, unknown>).version !== policyVersion ||
-        (parsedPolicy as Record<string, unknown>).currency !== "IRR") {
+        (parsedPolicy as Record<string, unknown>).currency !== "IRR" ||
+        !((parsedPolicy as Record<string, unknown>).policy &&
+          typeof (parsedPolicy as Record<string, unknown>).policy === "object" &&
+          !Array.isArray((parsedPolicy as Record<string, unknown>).policy))) {
       throw new JobStatusConflictError();
     }
   }
@@ -396,8 +399,8 @@ async function transitionWithD1(
         'INSERT INTO "Invoice"' +
         ' ("id", "code", "jobId", "laborHours", "laborRate", "laborTotal", "partsTotal",' +
         ' "travelFee", "inspectionFee", "emergencyFee", "subtotal", "taxRate", "taxTotal", "discount", "total", "currency",' +
-        ' "pricingVersion", "financialUnitStatus", "status", "notes", "createdAt", "updatedAt")' +
-        ' SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?' +
+        ' "pricingVersion", "commercialPolicyVersion", "commercialPolicySnapshot", "financialUnitStatus", "status", "notes", "createdAt", "updatedAt")' +
+        ' SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?' +
         ' WHERE EXISTS (SELECT 1 FROM "Job" j WHERE j."id" = ? AND j."status" = ?)' +
         ' AND NOT EXISTS (SELECT 1 FROM "Invoice" i WHERE i."jobId" = ?)'
       ).bind(
@@ -418,6 +421,8 @@ async function transitionWithD1(
         invoice.total,
         invoice.currency,
         invoice.pricingVersion,
+        invoice.commercialPolicyVersion ?? null,
+        invoice.commercialPolicySnapshot ?? null,
         invoice.financialUnitStatus,
         invoice.status,
         invoice.notes,
