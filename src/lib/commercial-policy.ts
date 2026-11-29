@@ -40,12 +40,12 @@ export type CommercialPolicy = {
     minimumIrr: number;
     maximumIrr: number;
     cadence: "WEEKLY" | "TWICE_MONTHLY" | "MONTHLY";
-    feeMode: "ACTUAL_PROVIDER_FEE";
+    feeMode: "ACTUAL_PROVIDER_FEE" | "WAIVED";
   };
   vip: {
     enabled: boolean;
-    autoRenew: false;
-    refundMode: "PRORATED_UNUSED_FULL_MONTHS_LESS_USED_VISITS";
+    autoRenew: boolean;
+    refundMode: "PRORATED_UNUSED_FULL_MONTHS_LESS_USED_VISITS" | "PRORATED_UNUSED_DAYS" | "NO_REFUND_AFTER_ACTIVATION";
     freePeriodicVisitsPerYear: number;
   };
   discounts: {
@@ -96,7 +96,7 @@ export const DEFAULT_COMMERCIAL_POLICY: CommercialPolicy = {
     minimumIrr: 1_000_000,
     maximumIrr: 0,
     cadence: "WEEKLY",
-    feeMode: "ACTUAL_PROVIDER_FEE",
+    feeMode: withdrawals.feeMode,
   },
   vip: {
     enabled: false,
@@ -161,8 +161,8 @@ export function validateCommercialPolicy(value: unknown): Omit<CommercialPolicy,
   if (withdrawals.cadence !== "WEEKLY" && withdrawals.cadence !== "TWICE_MONTHLY" && withdrawals.cadence !== "MONTHLY") {
     throw new TypeError("دوره برداشت نامعتبر است");
   }
-  if (withdrawals.feeMode !== "ACTUAL_PROVIDER_FEE") throw new TypeError("کارمزد برداشت باید بر اساس هزینه واقعی ارائه‌دهنده باشد");
-  if (vip.autoRenew !== false || vip.refundMode !== "PRORATED_UNUSED_FULL_MONTHS_LESS_USED_VISITS") {
+  if (withdrawals.feeMode !== "ACTUAL_PROVIDER_FEE" && withdrawals.feeMode !== "WAIVED") throw new TypeError("روش کارمزد برداشت نامعتبر است");
+  if (vip.refundMode !== "PRORATED_UNUSED_FULL_MONTHS_LESS_USED_VISITS" && vip.refundMode !== "PRORATED_UNUSED_DAYS" && vip.refundMode !== "NO_REFUND_AFTER_ACTIVATION") {
     throw new TypeError("سیاست تمدید یا بازپرداخت VIP نامعتبر است");
   }
   if (discounts.commissionBase !== "AFTER_DISCOUNT" || discounts.requireReason !== true || discounts.requireAudit !== true) {
@@ -171,6 +171,8 @@ export function validateCommercialPolicy(value: unknown): Omit<CommercialPolicy,
 
   const taxableServiceCodes = stringList(tax.taxableServiceCodes, "tax.taxableServiceCodes");
   const exemptServiceCodes = stringList(tax.exemptServiceCodes, "tax.exemptServiceCodes");
+  const knownServiceCodes = new Set(["diagnostic", "electrical", "cooling", "brakes", "periodic", "engine_minor", "engine_major", "transmission", "hydraulic", "undercarriage"]);
+  if ([...taxableServiceCodes, ...exemptServiceCodes].some((code) => !knownServiceCodes.has(code))) throw new TypeError("کد خدمت مالیاتی ناشناخته است");
   if (taxableServiceCodes.some((code) => exemptServiceCodes.includes(code))) {
     throw new TypeError("یک خدمت نمی‌تواند هم‌زمان مشمول و معاف باشد");
   }
@@ -216,8 +218,8 @@ export function validateCommercialPolicy(value: unknown): Omit<CommercialPolicy,
     },
     vip: {
       enabled: boolean(vip.enabled, "vip.enabled"),
-      autoRenew: false,
-      refundMode: "PRORATED_UNUSED_FULL_MONTHS_LESS_USED_VISITS",
+      autoRenew: boolean(vip.autoRenew, "vip.autoRenew"),
+      refundMode: vip.refundMode,
       freePeriodicVisitsPerYear: integer(vip.freePeriodicVisitsPerYear, "vip.freePeriodicVisitsPerYear", 0, 24),
     },
     discounts: {
