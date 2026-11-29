@@ -35,6 +35,8 @@ export type AtomicInvoiceInput = {
   total: number;
   currency: string;
   pricingVersion: string;
+  commercialPolicyVersion?: number | null;
+  commercialPolicySnapshot?: string | null;
   financialUnitStatus: "VERIFIED_IRR";
   status: "SENT";
   notes: string;
@@ -135,6 +137,19 @@ export function assertAtomicInvoiceInput(invoice: AtomicInvoiceInput, jobId: str
 
   const [laborRate, laborTotal, partsTotal, travelFee, inspectionFee, emergencyFee,
     subtotal, taxTotal, discount, total] = moneyFields;
+  const policyVersion = invoice.commercialPolicyVersion ?? null;
+  const policySnapshot = invoice.commercialPolicySnapshot ?? null;
+  if ((policyVersion === null) !== (policySnapshot === null)) throw new JobStatusConflictError();
+  if (policySnapshot !== null) {
+    let parsedPolicy: unknown;
+    try { parsedPolicy = JSON.parse(policySnapshot); } catch { throw new JobStatusConflictError(); }
+    if (!parsedPolicy || typeof parsedPolicy !== "object" || Array.isArray(parsedPolicy) ||
+        (parsedPolicy as Record<string, unknown>).schemaVersion !== 1 ||
+        (parsedPolicy as Record<string, unknown>).version !== policyVersion ||
+        (parsedPolicy as Record<string, unknown>).currency !== "IRR") {
+      throw new JobStatusConflictError();
+    }
+  }
   const max = BigInt(Number.MAX_SAFE_INTEGER);
   const expectedLabor = BigInt(laborRate) * BigInt(invoice.laborHours);
   const expectedSubtotal = BigInt(laborTotal) + BigInt(partsTotal) +
