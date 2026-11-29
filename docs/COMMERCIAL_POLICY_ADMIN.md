@@ -29,7 +29,7 @@ The commercial policy is a versioned administrative configuration record, separa
 | Withdrawal maximum | No product-level cap (0 sentinel) | Disabled |
 | Withdrawal cadence | Weekly | Disabled |
 | Transfer fee | Actual bank/provider fee only | Disabled |
-| VIP auto-renewal | Off | Disabled |
+| VIP auto-renewal | Off by default; configurable | Disabled |
 | VIP visits | 4 periodic visits/year | Disabled |
 | Manual discount ceiling | 10% | Not wired to invoice execution |
 
