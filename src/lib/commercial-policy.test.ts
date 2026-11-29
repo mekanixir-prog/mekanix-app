@@ -1,9 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_COMMERCIAL_POLICY, validateCommercialPolicy } from "@/lib/commercial-policy";
 
-function editable() {
-  const { schemaVersion, version, currency, displayCurrency, effectiveAt, updatedAt, updatedBy, ...rest } = DEFAULT_COMMERCIAL_POLICY;
-  return structuredClone(rest);
+function editable(): any {
+  const candidate = structuredClone(DEFAULT_COMMERCIAL_POLICY) as any;
+  delete candidate.schemaVersion;
+  delete candidate.version;
+  delete candidate.currency;
+  delete candidate.displayCurrency;
+  delete candidate.effectiveAt;
+  delete candidate.updatedAt;
+  delete candidate.updatedBy;
+  return candidate;
 }
 
 describe("MEKANIX commercial policy", () => {
