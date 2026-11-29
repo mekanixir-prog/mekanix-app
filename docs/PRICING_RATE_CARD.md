@@ -42,3 +42,17 @@ Emergency surcharge is 30% of fixed labor only. Parts are separately quoted and 
 - Production calculation remains fail-closed until MEKANIX_PRICING_IRR_APPROVED=true and a persisted rate-card record exists; production never falls back to the illustrative in-code defaults. Live payment, commission settlement, tax, and VIP activation remain separate release gates.
 
 Passenger-market calibration reference: Sanjagh mobile-mechanic price listing (September 1405) reports roughly 391k–517k Toman dispatch and 450k–800k Toman inspection/diagnostics. Heavy-equipment values are internal initial estimates pending regional technician and supplier sampling.
+
+## Versioned commercial policy (separate settings record)
+
+Tax, commission, settlement, withdrawal, VIP lifecycle and discount accounting are managed in the separate versioned setting `mekanix.commercial-policy.v1`, edited at `/admin-panel/commercial-policy`. The pricing rate card remains responsible for service tariffs and dispatch/inspection amounts; it is not the source of truth for commercial settlement policy. The old tax/commission fields in the rate-card schema remain disabled compatibility fields and must not be used by new financial calculations.
+
+The initial commercial-policy defaults are:
+- Tax: 10% proposed default, disabled; no service is presumed taxable until its service code and invoice scope are reviewed.
+- Commission: 12% passenger / 10% heavy, disabled; labor after discount only, excluding parts, dispatch/inspection, tax and third-party amounts.
+- Dispute window: 48 hours; weekly settlement; target transfer within 3 business days after batch close; disputed amount only is held; no rolling reserve.
+- Withdrawal minimum: 100,000 Toman; no product-level maximum by default; actual provider transfer fee only; weekly processing.
+- VIP auto-renewal is off; suggested refund basis is unused full months less the published value of visits already consumed.
+- Manual discount ceiling remains 10%; reason and audit record are mandatory.
+
+The values above are draft defaults stored in integer IRR (10 IRR = 1 Toman for display). Enabling a policy switch in the admin UI only changes the saved configuration; it does not activate a calculation, tax collection, payment, escrow, withdrawal or payout path. Independent implementation, legal/tax validation, reconciliation and release approval remain mandatory.
