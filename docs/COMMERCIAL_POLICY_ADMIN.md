@@ -13,7 +13,7 @@ The commercial policy is a versioned administrative configuration record, separa
 - Concurrency: expected-version check plus compare-and-set on the exact stored value
 - History: current version plus up to 20 prior versions
 
-## Proposed initial defaults
+## Proposed initial defaults (MEKANIX pilot assumptions, not competitor averages)
 
 | Policy | Initial value | Execution |
 |---|---:|---|
@@ -58,3 +58,6 @@ The commercial policy is a versioned administrative configuration record, separa
 New invoices and estimates now capture the exact persisted commercial-policy version in nullable `Invoice.commercialPolicyVersion` and `Invoice.commercialPolicySnapshot` fields. The snapshot is written in the same atomic invoice creation path for both Prisma/PostgreSQL and D1. A later admin edit cannot rewrite the policy record already attached to an issued invoice.
 
 The snapshot is provenance only: it does not change the invoice total, collect tax, calculate a platform commission, create a ledger entry, release escrow, or trigger a payout. The current invoice total continues to come from the approved pricing rate card. If no commercial-policy record exists, the invoice records no commercial-policy version; malformed policy data blocks new invoice issuance. Existing invoices remain untouched.
+
+
+Market-source notes and the distinction between public competitor terms and MEKANIX pilot assumptions are maintained in [COMMERCIAL_POLICY_BENCHMARKS.md](./COMMERCIAL_POLICY_BENCHMARKS.md).
