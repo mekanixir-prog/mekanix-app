@@ -20,7 +20,7 @@ export type CommercialPolicy = {
     enabled: boolean;
     passengerRateBps: number;
     heavyRateBps: number;
-    base: "LABOR_AFTER_DISCOUNT";
+    base: "LABOR_ONLY";
     includesEmergencySurcharge: boolean;
     excludesParts: true;
     excludesDispatchAndInspection: true;
@@ -50,7 +50,7 @@ export type CommercialPolicy = {
   };
   discounts: {
     maxManualDiscountBps: number;
-    commissionBase: "AFTER_DISCOUNT";
+    commissionBase: "AFTER_DISCOUNT" | "BEFORE_DISCOUNT";
     requireReason: true;
     requireAudit: true;
   };
@@ -76,7 +76,7 @@ export const DEFAULT_COMMERCIAL_POLICY: CommercialPolicy = {
     enabled: false,
     passengerRateBps: 1200,
     heavyRateBps: 1000,
-    base: "LABOR_AFTER_DISCOUNT",
+    base: "LABOR_ONLY",
     includesEmergencySurcharge: true,
     excludesParts: true,
     excludesDispatchAndInspection: true,
@@ -151,7 +151,7 @@ export function validateCommercialPolicy(value: unknown): Omit<CommercialPolicy,
   if (tax.invoiceScope !== "PLATFORM_COMMISSION" && tax.invoiceScope !== "TECHNICIAN_SERVICE" && tax.invoiceScope !== "SEPARATE_INVOICES") {
     throw new TypeError("دامنه فاکتور مالیاتی نامعتبر است");
   }
-  if (commission.base !== "LABOR_AFTER_DISCOUNT") throw new TypeError("پایه کمیسیون باید دستمزد پس از تخفیف باشد");
+  if (commission.base !== "LABOR_ONLY") throw new TypeError("کمیسیون فقط می‌تواند بر پایه دستمزد باشد");
   if (commission.excludesParts !== true || commission.excludesDispatchAndInspection !== true || commission.excludesTax !== true || commission.excludesThirdPartyAmounts !== true) {
     throw new TypeError("اقلام خارج از پایه کمیسیون قابل تغییر نیستند");
   }
@@ -165,7 +165,7 @@ export function validateCommercialPolicy(value: unknown): Omit<CommercialPolicy,
   if (vip.refundMode !== "PRORATED_UNUSED_FULL_MONTHS_LESS_USED_VISITS" && vip.refundMode !== "PRORATED_UNUSED_DAYS" && vip.refundMode !== "NO_REFUND_AFTER_ACTIVATION") {
     throw new TypeError("سیاست تمدید یا بازپرداخت VIP نامعتبر است");
   }
-  if (discounts.commissionBase !== "AFTER_DISCOUNT" || discounts.requireReason !== true || discounts.requireAudit !== true) {
+  if ((discounts.commissionBase !== "AFTER_DISCOUNT" && discounts.commissionBase !== "BEFORE_DISCOUNT") || discounts.requireReason !== true || discounts.requireAudit !== true) {
     throw new TypeError("قواعد حسابداری تخفیف قابل تضعیف نیستند");
   }
 
@@ -194,7 +194,7 @@ export function validateCommercialPolicy(value: unknown): Omit<CommercialPolicy,
       enabled: boolean(commission.enabled, "commission.enabled"),
       passengerRateBps: integer(commission.passengerRateBps, "commission.passengerRateBps", 0, 5000),
       heavyRateBps: integer(commission.heavyRateBps, "commission.heavyRateBps", 0, 5000),
-      base: "LABOR_AFTER_DISCOUNT",
+      base: "LABOR_ONLY",
       includesEmergencySurcharge: boolean(commission.includesEmergencySurcharge, "commission.includesEmergencySurcharge"),
       excludesParts: true,
       excludesDispatchAndInspection: true,
@@ -224,7 +224,7 @@ export function validateCommercialPolicy(value: unknown): Omit<CommercialPolicy,
     },
     discounts: {
       maxManualDiscountBps: integer(discounts.maxManualDiscountBps, "discounts.maxManualDiscountBps", 0, 5000),
-      commissionBase: "AFTER_DISCOUNT",
+      commissionBase: discounts.commissionBase,
       requireReason: true,
       requireAudit: true,
     },
