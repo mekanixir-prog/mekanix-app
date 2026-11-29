@@ -12,11 +12,11 @@ type Policy = {
   updatedAt: string;
   updatedBy: string;
   tax: { enabled: boolean; defaultRateBps: number; calculation: "PER_LINE"; taxableServiceCodes: string[]; exemptServiceCodes: string[]; invoiceScope: "PLATFORM_COMMISSION" | "TECHNICIAN_SERVICE" | "SEPARATE_INVOICES" };
-  commission: { enabled: boolean; passengerRateBps: number; heavyRateBps: number; base: "LABOR_AFTER_DISCOUNT"; includesEmergencySurcharge: boolean; excludesParts: true; excludesDispatchAndInspection: true; excludesTax: true; excludesThirdPartyAmounts: true };
+  commission: { enabled: boolean; passengerRateBps: number; heavyRateBps: number; base: "LABOR_ONLY"; includesEmergencySurcharge: boolean; excludesParts: true; excludesDispatchAndInspection: true; excludesTax: true; excludesThirdPartyAmounts: true };
   settlement: { enabled: boolean; disputeWindowHours: number; payoutCadence: "WEEKLY" | "TWICE_MONTHLY" | "MONTHLY"; payoutDelayBusinessDays: number; holdDisputedAmountOnly: boolean; rollingReserveBps: number };
   withdrawals: { enabled: boolean; minimumIrr: number; maximumIrr: number; cadence: "WEEKLY" | "TWICE_MONTHLY" | "MONTHLY"; feeMode: "ACTUAL_PROVIDER_FEE" | "WAIVED" };
   vip: { enabled: boolean; autoRenew: boolean; refundMode: "PRORATED_UNUSED_FULL_MONTHS_LESS_USED_VISITS" | "PRORATED_UNUSED_DAYS" | "NO_REFUND_AFTER_ACTIVATION"; freePeriodicVisitsPerYear: number };
-  discounts: { maxManualDiscountBps: number; commissionBase: "AFTER_DISCOUNT"; requireReason: true; requireAudit: true };
+  discounts: { maxManualDiscountBps: number; commissionBase: "AFTER_DISCOUNT" | "BEFORE_DISCOUNT"; requireReason: true; requireAudit: true };
 };
 
 const serviceNames: Record<string, string> = {
@@ -151,7 +151,7 @@ export default function CommercialPolicyPage() {
         </section>
 
         <section className="space-y-4 rounded-2xl border border-border bg-card p-5">
-          <div><h2 className="text-lg font-bold">۲. کمیسیون MEKANIX</h2><p className="text-xs text-muted-foreground">پایه محاسبه: دستمزد واجد شرایط پس از تخفیف؛ نه مبلغ قطعه یا کل فاکتور.</p></div>
+          <div><h2 className="text-lg font-bold">۲. کمیسیون MEKANIX</h2><p className="text-xs text-muted-foreground">پایه محاسبه فقط دستمزد است؛ نحوه اعمال تخفیف در بخش تخفیف قابل انتخاب است.</p></div>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {toggle("سیاست کمیسیون در تنظیمات فعال باشد", policy.commission.enabled, (v) => update("commission", { ...policy.commission, enabled: v }))}
             {percent("کمیسیون سواری خارجی", policy.commission.passengerRateBps, (v) => update("commission", { ...policy.commission, passengerRateBps: v }), 50)}
@@ -182,7 +182,7 @@ export default function CommercialPolicyPage() {
             <label className="block space-y-1 text-sm"><span className="text-muted-foreground">دوره پردازش</span><select value={policy.withdrawals.cadence} onChange={(e) => update("withdrawals", { ...policy.withdrawals, cadence: e.target.value as Policy["withdrawals"]["cadence"] })} className="w-full rounded-lg border border-border bg-background px-3 py-2.5">{Object.entries(cadenceNames).map(([v, n]) => <option key={v} value={v}>{n}</option>)}</select></label>
             <label className="block space-y-1 text-sm"><span className="text-muted-foreground">کارمزد برداشت</span><select value={policy.withdrawals.feeMode} onChange={(e) => update("withdrawals", { ...policy.withdrawals, feeMode: e.target.value as Policy["withdrawals"]["feeMode"] })} className="w-full rounded-lg border border-border bg-background px-3 py-2.5"><option value="ACTUAL_PROVIDER_FEE">هزینه واقعی بانک یا ارائه‌دهنده</option><option value="WAIVED">بدون کارمزد برای کاربر</option></select></label>
           </div>
-          <p className="text-xs text-muted-foreground">کارمزد فقط برابر هزینه واقعی بانک یا ارائه‌دهنده انتقال است؛ سقف‌های قانونی و احراز هویت مستقل همچنان لازم‌اند.</p>
+          <p className="text-xs text-muted-foreground">کارمزد یا برابر هزینه واقعی بانک/ارائه‌دهنده است یا برای کاربر بخشوده می‌شود؛ سقف‌های قانونی و احراز هویت مستقل همچنان لازم‌اند.</p>
         </section>
 
         <section className="space-y-4 rounded-2xl border border-border bg-card p-5">
@@ -192,7 +192,7 @@ export default function CommercialPolicyPage() {
             {toggle("تمدید خودکار اشتراک مجاز باشد", policy.vip.autoRenew, (v) => update("vip", { ...policy.vip, autoRenew: v }))}
             <label className="block space-y-1 text-sm"><span className="text-muted-foreground">قاعده بازپرداخت VIP</span><select value={policy.vip.refundMode} onChange={(e) => update("vip", { ...policy.vip, refundMode: e.target.value as Policy["vip"]["refundMode"] })} className="w-full rounded-lg border border-border bg-background px-3 py-2.5"><option value="PRORATED_UNUSED_FULL_MONTHS_LESS_USED_VISITS">ماه‌های کامل استفاده‌نشده منهای ارزش بازدیدهای مصرف‌شده</option><option value="PRORATED_UNUSED_DAYS">محاسبه متناسب با روزهای باقی‌مانده</option><option value="NO_REFUND_AFTER_ACTIVATION">بدون بازپرداخت پس از فعال‌سازی، مشروط به قانون</option></select></label>
             <label className="block space-y-1 text-sm"><span className="text-muted-foreground">بازدید دوره‌ای رایگان در سال</span><input type="number" min="0" max="24" value={policy.vip.freePeriodicVisitsPerYear} onChange={(e) => update("vip", { ...policy.vip, freePeriodicVisitsPerYear: Math.min(24, Math.max(0, Number(e.target.value) || 0)) })} className="w-full rounded-lg border border-border bg-background px-3 py-2.5" /></label>
-            {percent("سقف تخفیف دستی", policy.discounts.maxManualDiscountBps, (v) => update("discounts", { ...policy.discounts, maxManualDiscountBps: v }), 50)}
+            {percent("سقف تخفیف دستی", policy.discounts.maxManualDiscountBps, (v) => update("discounts", { ...policy.discounts, maxManualDiscountBps: v }), 50)}\n            <label className="block space-y-1 text-sm"><span className="text-muted-foreground">مبنای کمیسیون نسبت به تخفیف</span><select value={policy.discounts.commissionBase} onChange={(e) => update("discounts", { ...policy.discounts, commissionBase: e.target.value as Policy["discounts"]["commissionBase"] })} className="w-full rounded-lg border border-border bg-background px-3 py-2.5"><option value="AFTER_DISCOUNT">دستمزد پس از تخفیف</option><option value="BEFORE_DISCOUNT">دستمزد پیش از تخفیف</option></select></label>
           </div>
           <div className="rounded-lg bg-muted/40 p-3 text-xs leading-6">قاعده تمدید و بازپرداخت از همین بخش قابل تغییر است. هر انتخاب باید پیش از فروش با قرارداد اشتراک و قوانین حمایت از مصرف‌کننده تطبیق داده شود. برای اعمال این فرمول، ارزش قراردادی هر بازدید و الزامات حقوق مصرف‌کننده باید پیش از فروش نهایی شود. تخفیف نیازمند ثبت علت و سابقه حسابرسی است.</div>
         </section>
