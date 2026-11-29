@@ -96,7 +96,7 @@ export const DEFAULT_COMMERCIAL_POLICY: CommercialPolicy = {
     minimumIrr: 1_000_000,
     maximumIrr: 0,
     cadence: "WEEKLY",
-    feeMode: withdrawals.feeMode,
+    feeMode: "ACTUAL_PROVIDER_FEE",
   },
   vip: {
     enabled: false,
@@ -214,7 +214,7 @@ export function validateCommercialPolicy(value: unknown): Omit<CommercialPolicy,
       minimumIrr,
       maximumIrr,
       cadence: withdrawals.cadence,
-      feeMode: "ACTUAL_PROVIDER_FEE",
+      feeMode: withdrawals.feeMode,
     },
     vip: {
       enabled: boolean(vip.enabled, "vip.enabled"),
