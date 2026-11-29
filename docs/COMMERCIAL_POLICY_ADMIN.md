@@ -51,3 +51,10 @@ The commercial policy is a versioned administrative configuration record, separa
 - Define and test the VIP subscription/refund lifecycle and the value assigned to used periodic visits.
 - Add integration tests for old-order immutability, rounding, race conditions, audit failure, ledger reconciliation and fail-closed behavior.
 - Obtain independent finance/legal approval and controlled staging evidence before any production activation.
+
+
+## Invoice-time policy snapshot
+
+New invoices and estimates now capture the exact persisted commercial-policy version in nullable `Invoice.commercialPolicyVersion` and `Invoice.commercialPolicySnapshot` fields. The snapshot is written in the same atomic invoice creation path for both Prisma/PostgreSQL and D1. A later admin edit cannot rewrite the policy record already attached to an issued invoice.
+
+The snapshot is provenance only: it does not change the invoice total, collect tax, calculate a platform commission, create a ledger entry, release escrow, or trigger a payout. The current invoice total continues to come from the approved pricing rate card. If no commercial-policy record exists, the invoice records no commercial-policy version; malformed policy data blocks new invoice issuance. Existing invoices remain untouched.
