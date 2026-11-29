@@ -18,8 +18,8 @@ The commercial policy is a versioned administrative configuration record, separa
 | Policy | Initial value | Execution |
 |---|---:|---|
 | Tax default | 10% | Disabled |
-| Passenger commission | 12% of eligible labor after discount | Disabled |
-| Heavy machinery commission | 10% of eligible labor after discount | Disabled |
+| Passenger commission | 12% of eligible labor (after discount by default) | Disabled |
+| Heavy machinery commission | 10% of eligible labor (after discount by default) | Disabled |
 | Dispute window | 48 hours | Disabled |
 | Settlement cadence | Weekly | Disabled |
 | Settlement transfer target | 3 business days after batch close | Disabled |
@@ -36,7 +36,7 @@ The commercial policy is a versioned administrative configuration record, separa
 ## Guardrails
 
 1. Tax defaults do not classify every service as taxable. Service codes must be explicitly classified and validated against current law, taxpayer status and invoice issuer before tax execution.
-2. Commission is calculated conceptually on eligible labor after discount. Parts, dispatch/inspection, tax and third-party amounts are excluded. Emergency surcharge inclusion is separately configurable.
+2. Commission is calculated on labor only. Whether the base is measured before or after an authorized discount is configurable (after discount is the default). Parts, dispatch/inspection, tax and third-party amounts are excluded. Emergency surcharge inclusion is separately configurable.
 3. Enabling a toggle in this settings UI only persists configuration. No current payment, invoice, wallet, escrow, withdrawal or payout path reads this record to move or collect money.
 4. Existing orders, invoices and wallet ledger entries must not be repriced when a new policy version is saved. Any future consumer must freeze the policy version and computed values in the relevant order/invoice/ledger snapshot.
 5. The policy does not settle legal questions. Iranian tax treatment, the responsible invoice issuer, VIP refund valuation and consumer-law compliance require qualified review before activation.
