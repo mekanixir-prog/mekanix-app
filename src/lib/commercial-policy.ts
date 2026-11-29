@@ -1,5 +1,3 @@
-import { assertIrrInteger } from "@/lib/money/irr";
-
 export const COMMERCIAL_POLICY_KEY = "mekanix.commercial-policy.v1";
 
 export type CommercialPolicy = {
