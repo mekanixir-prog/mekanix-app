@@ -1,5 +1,5 @@
 import { getDbForLib } from "./db-access";
-import { getClientId } from "./rate-limit";
+import { getClientId } from "./client-ip";
 import type { AdminSession } from "./admin-auth";
 
 export function getPagination(req: Request) {
