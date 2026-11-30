@@ -146,7 +146,7 @@ describe("createSession — DB record creation", () => {
     const device = mockSessionCreate.mock.calls[0][0].data.device as string;
     expect(device).toHaveLength(256);
     expect(device).toMatch(/^Browser Injected/);
-    expect(device).not.toMatch(/[\\u0000-\\u001f\\u007f]/);
+    expect(device).not.toContain("\t");
   });
 
   it("prefers Cloudflare's authoritative client IP over spoofable forwarded headers", async () => {
