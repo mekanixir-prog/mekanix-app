@@ -322,7 +322,7 @@ describe("job status D1 SQLite transaction", () => {
         emergencyFee: 0,
         pricingVersion: "rate-card-2",
         commercialPolicyVersion: 7,
-        commercialPolicySnapshot: JSON.stringify({ schemaVersion: 1, version: 7, currency: "IRR", policy: {} }),
+        commercialPolicySnapshot: JSON.stringify({ schemaVersion: 1, version: 7, currency: "IRR", capturedAt: "2026-11-29T10:00:00.000Z", policy: {} }),
         financialUnitStatus: "VERIFIED_IRR",
       });
   });
