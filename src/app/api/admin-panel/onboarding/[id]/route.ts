@@ -37,8 +37,8 @@ function sanitizeOnboardingUpdate(body: Record<string, any>): Record<string, any
   }
 
   // Numeric fields
-  if (typeof body.order === "number" && Number.isFinite(body.order) && body.order >= 0) {
-    safe.order = Math.floor(body.order);
+  if (typeof body.order === "number" && Number.isSafeInteger(body.order) && body.order >= 0 && body.order <= 1_000_000) {
+    safe.order = body.order;
   }
 
   // Boolean fields
