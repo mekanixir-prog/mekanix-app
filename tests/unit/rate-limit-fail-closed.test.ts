@@ -12,6 +12,10 @@ vi.mock("@/lib/db-access", () => ({
 import { getClientId, rateLimitAsync } from "@/lib/rate-limit";
 
 describe("getClientId trusted proxy extraction", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   it("prefers Cloudflare's visitor IP over a spoofed X-Forwarded-For prefix", () => {
     const req = new Request("https://mekanix.test", {
       headers: {
