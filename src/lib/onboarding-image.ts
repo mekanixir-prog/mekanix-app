@@ -78,11 +78,28 @@ export async function readOnboardingJson(req: Request): Promise<
   if (Number.isFinite(declaredLength) && declaredLength > MAX_ONBOARDING_REQUEST_BYTES) {
     return { ok: false, status: 413, error: "حجم درخواست بیش از حد مجاز است" };
   }
+  const reader = req.body?.getReader();
+  if (!reader) return { ok: false, status: 400, error: "بدنه درخواست خالی است" };
+  const chunks: Uint8Array[] = [];
+  let total = 0;
   try {
-    const raw = await req.text();
-    if (new TextEncoder().encode(raw).byteLength > MAX_ONBOARDING_REQUEST_BYTES) {
-      return { ok: false, status: 413, error: "حجم درخواست بیش از حد مجاز است" };
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_ONBOARDING_REQUEST_BYTES) {
+        await reader.cancel();
+        return { ok: false, status: 413, error: "حجم درخواست بیش از حد مجاز است" };
+      }
+      chunks.push(value);
     }
+    const bytes = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    const raw = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
     const parsed: unknown = JSON.parse(raw);
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
       return { ok: false, status: 400, error: "ساختار درخواست نامعتبر است" };
@@ -90,5 +107,7 @@ export async function readOnboardingJson(req: Request): Promise<
     return { ok: true, value: parsed as Record<string, unknown> };
   } catch {
     return { ok: false, status: 400, error: "بدنه درخواست JSON معتبر نیست" };
+  } finally {
+    reader.releaseLock();
   }
 }
