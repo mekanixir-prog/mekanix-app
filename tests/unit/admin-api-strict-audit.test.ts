@@ -7,6 +7,7 @@ vi.mock("@/lib/db-access", () => ({
 }));
 
 import { writeAuditLog } from "@/lib/admin-api";
+import { getClientId } from "@/lib/rate-limit";
 
 const session = { adminId: "admin-1", username: "admin", role: "SUPER_ADMIN" };
 
@@ -47,5 +48,45 @@ describe("strict admin audit writes", () => {
     } finally {
       errorSpy.mockRestore();
     }
+  });
+
+  it("records the Cloudflare edge IP instead of a spoofable X-Forwarded-For prefix", async () => {
+    const req = new Request("https://mekanix.test/api/admin/write", {
+      headers: {
+        "cf-connecting-ip": "198.51.100.24",
+        "x-forwarded-for": "203.0.113.99, 198.51.100.24",
+        "user-agent": "audit-test",
+      },
+    });
+
+    expect(getClientId(req)).toBe("198.51.100.24");
+    await writeAuditLog({ session, action: "TEST_AUDIT_IP", entity: "test", req });
+
+    expect(auditCreate).toHaveBeenCalledWith({
+      data: expect.objectContaining({ ipAddress: "198.51.100.24", userAgent: "audit-test" }),
+    });
+  });
+
+  it("uses the right-most forwarded hop when Cloudflare's edge header is absent", async () => {
+    const req = new Request("https://mekanix.test/api/admin/write", {
+      headers: { "x-forwarded-for": "203.0.113.99, 198.51.100.25" },
+    });
+
+    expect(getClientId(req)).toBe("198.51.100.25");
+    await writeAuditLog({ session, action: "TEST_AUDIT_IP", entity: "test", req });
+
+    expect(auditCreate).toHaveBeenCalledWith({
+      data: expect.objectContaining({ ipAddress: "198.51.100.25" }),
+    });
+  });
+
+  it("stores a null audit IP when no trusted client address is available", async () => {
+    const req = new Request("https://mekanix.test/api/admin/write");
+
+    await writeAuditLog({ session, action: "TEST_AUDIT_IP", entity: "test", req });
+
+    expect(auditCreate).toHaveBeenCalledWith({
+      data: expect.objectContaining({ ipAddress: null }),
+    });
   });
 });
