@@ -122,4 +122,19 @@ describe("strict admin audit writes", () => {
     });
   });
 
+  it("preserves Date values as ISO timestamps while redacting sensitive fields", async () => {
+    const timestamp = new Date("2026-11-30T06:00:00.000Z");
+    await writeAuditLog({
+      session,
+      action: "UPDATE_TEST",
+      entity: "test",
+      before: { status: "PENDING", createdAt: timestamp, amount: 10 },
+    });
+    const data = auditCreate.mock.calls[0][0].data;
+    expect(JSON.parse(data.before)).toEqual({
+      status: "PENDING",
+      createdAt: "2026-11-30T06:00:00.000Z",
+    });
+  });
+
 });
