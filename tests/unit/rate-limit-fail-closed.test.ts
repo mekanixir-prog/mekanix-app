@@ -22,11 +22,19 @@ describe("getClientId trusted proxy extraction", () => {
     expect(getClientId(req)).toBe("198.51.100.27");
   });
 
-  it("uses the right-most X-Forwarded-For entry when Cloudflare's header is absent", () => {
+  it("uses a right-most forwarded hop only in non-production development", () => {
     const req = new Request("https://mekanix.test", {
       headers: { "x-forwarded-for": "203.0.113.99, 198.51.100.27" },
     });
     expect(getClientId(req)).toBe("198.51.100.27");
+  });
+
+  it("ignores X-Forwarded-For in production when Cloudflare edge IP is absent", () => {
+    vi.stubEnv("NODE_ENV", "production");
+    const req = new Request("https://mekanix.test", {
+      headers: { "x-forwarded-for": "203.0.113.99, 198.51.100.27" },
+    });
+    expect(getClientId(req)).toBe("anonymous");
   });
 
   it("does not trust x-real-ip when no trusted proxy address is present", () => {
