@@ -1,4 +1,17 @@
-const sensitiveKey = /(password|passwd|otp|secret|token|authorization|cookie|payment.?payload|gateway.?payload|card.?number|cvv|cvc|iban|sheba|account.?number|balance|amount|base.?price|price|rate|fee|financial)/i;
+const sensitiveTokens = new Set([
+  "password", "passwd", "otp", "secret", "token", "authorization", "cookie",
+  "cvv", "cvc", "iban", "sheba", "balance", "amount", "price", "rate", "fee", "financial",
+]);
+
+function isSensitiveAuditKey(key: string): boolean {
+  const normalized = key
+    .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+    .replace(/[^a-zA-Z0-9]+/g, "_")
+    .toLowerCase();
+  const tokens = normalized.split("_").filter(Boolean);
+  if (tokens.some((token) => sensitiveTokens.has(token))) return true;
+  return /(^|_)(card|account|payment|gateway)_(number|payload)(_|$)/.test(normalized);
+}
 
 /** Remove credential and financial identifiers before snapshots enter AuditLog. */
 export function redactAuditSnapshot(value: unknown): unknown {
@@ -11,7 +24,7 @@ export function redactAuditSnapshot(value: unknown): unknown {
   }
   const result: Record<string, unknown> = {};
   for (const [key, nested] of Object.entries(value as Record<string, unknown>)) {
-    if (sensitiveKey.test(key)) continue;
+    if (isSensitiveAuditKey(key)) continue;
     const redacted = redactAuditSnapshot(nested);
     if (redacted !== undefined) result[key] = redacted;
   }
