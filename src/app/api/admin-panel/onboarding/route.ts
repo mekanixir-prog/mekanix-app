@@ -9,7 +9,7 @@ export async function GET(req: Request) {
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const db = await getDbForLib();
   const slides = await db.onboardingSlide.findMany({ orderBy: { order: "asc" } });
-  return NextResponse.json(slides);
+  return NextResponse.json(slides, { headers: { "Cache-Control": "no-store" } });
 }
 
 export async function POST(req: Request) {
@@ -54,5 +54,5 @@ export async function POST(req: Request) {
     after: { id: slide.id, order: slide.order, titleFa: slide.titleFa, active: slide.active, accent: slide.accent, hasImage: Boolean(slide.image) },
     req,
   });
-  return NextResponse.json(slide);
+  return NextResponse.json(slide, { headers: { "Cache-Control": "no-store" } });
 }
