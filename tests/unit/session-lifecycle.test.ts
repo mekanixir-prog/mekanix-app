@@ -137,6 +137,18 @@ describe("createSession — DB record creation", () => {
     expect(args.data.ip).toBe("10.0.0.1");
   });
 
+  it("normalizes and bounds the untrusted User-Agent stored as the device label", async () => {
+    const req = new Request("https://mekanix.test/api/auth/otp/verify", {
+      method: "POST",
+      headers: { "user-agent": `Browser\tInjected ${"x".repeat(400)}` },
+    });
+    await createSession(PAYLOAD, req);
+    const device = mockSessionCreate.mock.calls[0][0].data.device as string;
+    expect(device).toHaveLength(256);
+    expect(device).toMatch(/^Browser Injected/);
+    expect(device).not.toMatch(/[\\u0000-\\u001f\\u007f]/);
+  });
+
   it("prefers Cloudflare's authoritative client IP over spoofable forwarded headers", async () => {
     const req = new Request("https://mekanix.test/api/auth/otp/verify", {
       method: "POST",
