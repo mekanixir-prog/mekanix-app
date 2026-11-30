@@ -93,6 +93,14 @@ describe("commercial policy calculation preview", () => {
     expect(result.commission.previewAmountIrr).toBe(1);
   });
 
+  it("rejects an invalid policy version before returning provenance", () => {
+    const invalidVersion = {
+      ...structuredClone(DEFAULT_COMMERCIAL_POLICY),
+      version: 0,
+    };
+    expect(() => calculateCommercialPolicyPreview(invalidVersion, input)).toThrow(/policy.version/);
+  });
+
   it("rejects fractional, negative and inconsistent monetary inputs", () => {
     expect(() => calculateCommercialPolicyPreview(DEFAULT_COMMERCIAL_POLICY, { ...input, laborIrr: 1.5 })).toThrow();
     expect(() => calculateCommercialPolicyPreview(DEFAULT_COMMERCIAL_POLICY, { ...input, assetClass: "unknown" as "passenger" })).toThrow();
