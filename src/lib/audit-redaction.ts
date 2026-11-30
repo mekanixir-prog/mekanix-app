@@ -1,6 +1,7 @@
 const sensitiveTokens = new Set([
   "password", "passwd", "otp", "secret", "token", "authorization", "cookie",
   "cvv", "cvc", "iban", "sheba", "balance", "amount", "price", "rate", "fee", "financial",
+  "phone", "mobile", "email", "national", "identity", "address", "license", "vin", "serial",
 ]);
 
 function isSensitiveAuditKey(key: string): boolean {
@@ -13,20 +14,34 @@ function isSensitiveAuditKey(key: string): boolean {
   return /(^|_)(card|account|payment|gateway)_(number|payload)(_|$)/.test(normalized);
 }
 
-/** Remove credential and financial identifiers before snapshots enter AuditLog. */
+const MAX_DEPTH = 6;
+const MAX_ARRAY_ITEMS = 50;
+const MAX_OBJECT_KEYS = 100;
+const MAX_STRING_LENGTH = 500;
+
+/** Remove personal, credential, and financial identifiers before snapshots enter AuditLog. */
 export function redactAuditSnapshot(value: unknown): unknown {
-  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value.toISOString();
-  if (Array.isArray(value)) return value.slice(0, 50).map(redactAuditSnapshot);
-  if (!value || typeof value !== "object") {
-    if (typeof value === "string") return value.slice(0, 500);
-    if (typeof value === "number" || typeof value === "boolean" || value === null) return value;
-    return undefined;
+  const seen = new WeakSet<object>();
+
+  function visit(current: unknown, depth: number): unknown {
+    if (current instanceof Date) return Number.isNaN(current.getTime()) ? null : current.toISOString();
+    if (typeof current === "bigint") return current.toString();
+    if (typeof current === "string") return current.slice(0, MAX_STRING_LENGTH);
+    if (typeof current === "number" || typeof current === "boolean" || current === null) return current;
+    if (typeof current !== "object" || current === undefined) return undefined;
+    if (depth >= MAX_DEPTH || seen.has(current)) return "[REDACTED]";
+    seen.add(current);
+
+    if (Array.isArray(current)) return current.slice(0, MAX_ARRAY_ITEMS).map((item) => visit(item, depth + 1));
+
+    const result: Record<string, unknown> = {};
+    for (const [key, nested] of Object.entries(current as Record<string, unknown>).slice(0, MAX_OBJECT_KEYS)) {
+      if (isSensitiveAuditKey(key)) continue;
+      const redacted = visit(nested, depth + 1);
+      if (redacted !== undefined) result[key] = redacted;
+    }
+    return result;
   }
-  const result: Record<string, unknown> = {};
-  for (const [key, nested] of Object.entries(value as Record<string, unknown>)) {
-    if (isSensitiveAuditKey(key)) continue;
-    const redacted = redactAuditSnapshot(nested);
-    if (redacted !== undefined) result[key] = redacted;
-  }
-  return result;
+
+  return visit(value, 0);
 }
