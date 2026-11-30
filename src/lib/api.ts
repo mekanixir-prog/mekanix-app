@@ -158,6 +158,11 @@ export const api = {
     req<any>(`/api/mechanic-applications/${id}/reject`, { method: "POST", body: JSON.stringify({ notes }) }),
   adminUpdate: (resource: string, id: string, data: any) =>
     req<any>(`/api/admin/${resource}/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
+  adminUpdateTechnicianCertification: (technicianId: string, certificationId: string, verified: boolean) =>
+    req<any>(`/api/admin/technicians/${technicianId}/certifications/${certificationId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ verified }),
+    }),
   getProfile: () => req<User>("/api/profile"),
   updateProfile: (data: { name?: string; nationalId?: string; address?: string; postalCode?: string; city?: string; province?: string; email?: string }) =>
     req<User>("/api/profile", { method: "PATCH", body: JSON.stringify(data) }),
