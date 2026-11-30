@@ -68,16 +68,16 @@ describe("strict admin audit writes", () => {
     });
   });
 
-  it("uses the right-most forwarded hop when Cloudflare's edge header is absent", async () => {
+  it("does not trust caller-controlled X-Forwarded-For when the edge IP is absent", async () => {
     const req = new Request("https://mekanix.test/api/admin/write", {
       headers: { "x-forwarded-for": "203.0.113.99, 198.51.100.25" },
     });
 
-    expect(getClientId(req)).toBe("198.51.100.25");
+    expect(getClientId(req)).toBe("anonymous");
     await writeAuditLog({ session, action: "TEST_AUDIT_IP", entity: "test", req });
 
     expect(auditCreate).toHaveBeenCalledWith({
-      data: expect.objectContaining({ ipAddress: "198.51.100.25" }),
+      data: expect.objectContaining({ ipAddress: null }),
     });
   });
 
