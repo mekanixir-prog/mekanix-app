@@ -60,9 +60,13 @@ export function calculateCommercialPolicyPreview(
   policyInput: CommercialPolicy,
   input: CommercialPolicyPreviewInput,
 ): CommercialPolicyPreview {
+  const validatedPolicy = validateCommercialPolicy(policyInput);
+  if (!Number.isSafeInteger(policyInput.version) || policyInput.version < 1) {
+    throw new TypeError("policy.version must be a positive safe integer");
+  }
   const policy = {
     ...policyInput,
-    ...validateCommercialPolicy(policyInput),
+    ...validatedPolicy,
   } as CommercialPolicy;
 
   if (input.assetClass !== "passenger" && input.assetClass !== "heavy") {
