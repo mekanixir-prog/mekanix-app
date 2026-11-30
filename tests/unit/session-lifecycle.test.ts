@@ -161,7 +161,7 @@ describe("createSession — DB record creation", () => {
   it("ignores spoofed forwarding headers for session IP in production", async () => {
     const originalNodeEnv = process.env.NODE_ENV;
     const originalJwtSecret = process.env.JWT_SECRET;
-    process.env.NODE_ENV = "production";
+    (process.env as Record<string, string>).NODE_ENV = "production";
     process.env.JWT_SECRET = "test-jwt-secret-for-unit-test-with-32-bytes-minimum";
     try {
       const req = new Request("https://mekanix.test/api/auth/otp/verify", {
@@ -174,7 +174,7 @@ describe("createSession — DB record creation", () => {
       await createSession(PAYLOAD, req);
       expect(mockSessionCreate.mock.calls[0][0].data.ip).toBeNull();
     } finally {
-      process.env.NODE_ENV = originalNodeEnv ?? "test";
+      (process.env as Record<string, string>).NODE_ENV = originalNodeEnv ?? "test";
       process.env.JWT_SECRET = originalJwtSecret ?? "";
     }
   });
