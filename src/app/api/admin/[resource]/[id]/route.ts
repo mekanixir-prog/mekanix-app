@@ -30,10 +30,9 @@ const VALID_USER_STATUSES = ["ACTIVE", "SUSPENDED", "PENDING"] as const;
 // Valid Payment status values, matching PaymentStatus enum.
 const VALID_PAYMENT_STATUSES = ["PENDING", "SUCCEEDED", "FAILED", "REFUNDED"] as const;
 
-// SEC-4: helper to wrap writeAuditLog in try/catch so audit failure never
-// blocks the mutation. Audit logs are best-effort — they MUST NOT break the
-// admin workflow (otherwise operators couldn't fix data when the audit
-// pipeline is degraded).
+// Post-mutation outcome records are best-effort: an audit outage after a
+// committed write cannot safely be represented as though the mutation rolled
+// back. Sensitive mutations write a strict attempt record before changing state.
 async function safeAudit(opts: {
   session: { adminId: string; username: string; role: string };
   action: string;
