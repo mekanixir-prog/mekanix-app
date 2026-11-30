@@ -45,6 +45,13 @@ export async function POST(req: Request) {
     },
   });
 
-  await writeAuditLog({ session, action: "CREATE_ONBOARDING_SLIDE", entity: "OnboardingSlide", entityId: slide.id, after: slide, req });
+  await writeAuditLog({
+    session,
+    action: "CREATE_ONBOARDING_SLIDE",
+    entity: "OnboardingSlide",
+    entityId: slide.id,
+    after: { id: slide.id, order: slide.order, titleFa: slide.titleFa, active: slide.active, accent: slide.accent, hasImage: Boolean(slide.image) },
+    req,
+  });
   return NextResponse.json(slide);
 }
