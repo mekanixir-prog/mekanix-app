@@ -104,6 +104,26 @@ export default function CommercialPolicyPage() {
     setPreviewLoading(true);
     setPreviewError("");
     setPreviewResult(null);
+
+    const enteredAmounts = [
+      previewInput.laborToman,
+      previewInput.emergencySurchargeToman,
+      previewInput.laborDiscountToman,
+      previewInput.taxableServiceBaseToman,
+    ];
+    if (enteredAmounts.some((amount) =>
+      !Number.isSafeInteger(amount) || amount < 0 || amount > Math.floor(Number.MAX_SAFE_INTEGER / 10)
+    )) {
+      setPreviewError("همه مبالغ باید عدد صحیح نامنفی و در محدوده مجاز تومان باشند.");
+      setPreviewLoading(false);
+      return;
+    }
+    if (previewInput.laborDiscountToman > previewInput.laborToman) {
+      setPreviewError("تخفیف دستمزد نمی‌تواند از مبلغ دستمزد بیشتر باشد.");
+      setPreviewLoading(false);
+      return;
+    }
+
     try {
       const response = await fetch("/api/admin-panel/commercial-policy/preview", {
         method: "POST",
@@ -113,10 +133,10 @@ export default function CommercialPolicyPage() {
           input: {
             assetClass: previewInput.assetClass,
             serviceCode: previewInput.serviceCode,
-            laborIrr: Math.round(previewInput.laborToman) * 10,
-            emergencySurchargeIrr: Math.round(previewInput.emergencySurchargeToman) * 10,
-            laborDiscountIrr: Math.round(previewInput.laborDiscountToman) * 10,
-            taxableServiceBaseIrr: Math.round(previewInput.taxableServiceBaseToman) * 10,
+            laborIrr: previewInput.laborToman * 10,
+            emergencySurchargeIrr: previewInput.emergencySurchargeToman * 10,
+            laborDiscountIrr: previewInput.laborDiscountToman * 10,
+            taxableServiceBaseIrr: previewInput.taxableServiceBaseToman * 10,
           },
         }),
       });
@@ -271,7 +291,7 @@ export default function CommercialPolicyPage() {
             ] as const).map(([key, label]) => (
               <label key={key} className="block space-y-1 text-sm">
                 <span className="text-muted-foreground">{label}</span>
-                <input type="number" min="0" step="1000" value={previewInput[key]} onChange={(e) => setPreviewInput((v) => ({ ...v, [key]: Math.max(0, Number(e.target.value) || 0) }))} className="w-full rounded-lg border border-border bg-background px-3 py-2.5" />
+                <input type="number" min="0" step="1" value={previewInput[key]} onChange={(e) => setPreviewInput((v) => ({ ...v, [key]: Math.max(0, Number(e.target.value) || 0) }))} className="w-full rounded-lg border border-border bg-background px-3 py-2.5" />
               </label>
             ))}
           </div>
