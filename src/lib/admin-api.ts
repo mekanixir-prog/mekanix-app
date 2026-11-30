@@ -1,4 +1,5 @@
 import { getDbForLib } from "./db-access";
+import { getClientId } from "./rate-limit";
 import type { AdminSession } from "./admin-auth";
 
 export function getPagination(req: Request) {
@@ -24,6 +25,7 @@ export async function writeAuditLog(opts: {
 }) {
   try {
     const db = await getDbForLib();
+    const clientId = opts.req ? getClientId(opts.req) : "anonymous";
     await db.auditLog.create({
       data: {
         adminId: opts.session.adminId,
@@ -32,7 +34,7 @@ export async function writeAuditLog(opts: {
         entityId: opts.entityId,
         before: opts.before ? JSON.stringify(opts.before) : null,
         after: opts.after ? JSON.stringify(opts.after) : null,
-        ipAddress: opts.req?.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || null,
+        ipAddress: clientId === "anonymous" ? null : clientId,
         userAgent: opts.req?.headers.get("user-agent") || null,
       },
     });
