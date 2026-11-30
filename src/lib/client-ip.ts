@@ -18,3 +18,15 @@ export function getClientId(req: Request, userId?: string): string {
 
   return "anonymous";
 }
+
+/**
+ * User-Agent is caller-controlled metadata, not an identity or trusted label.
+ * Normalize control/whitespace characters and cap its persisted size so it
+ * cannot inject multiline audit/session metadata or create oversized records.
+ */
+export function getSafeUserAgent(req?: Request): string | null {
+  const value = req?.headers.get("user-agent");
+  if (!value) return null;
+  const normalized = value.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
+  return normalized ? normalized.slice(0, 256) : null;
+}
