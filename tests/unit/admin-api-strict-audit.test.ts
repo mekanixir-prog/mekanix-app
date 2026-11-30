@@ -68,17 +68,22 @@ describe("strict admin audit writes", () => {
     });
   });
 
-  it("does not trust caller-controlled X-Forwarded-For when the edge IP is absent", async () => {
-    const req = new Request("https://mekanix.test/api/admin/write", {
-      headers: { "x-forwarded-for": "203.0.113.99, 198.51.100.25" },
-    });
+  it("does not trust caller-controlled X-Forwarded-For in production", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    try {
+      const req = new Request("https://mekanix.test/api/admin/write", {
+        headers: { "x-forwarded-for": "203.0.113.99, 198.51.100.25" },
+      });
 
-    expect(getClientId(req)).toBe("anonymous");
-    await writeAuditLog({ session, action: "TEST_AUDIT_IP", entity: "test", req });
+      expect(getClientId(req)).toBe("anonymous");
+      await writeAuditLog({ session, action: "TEST_AUDIT_IP", entity: "test", req });
 
-    expect(auditCreate).toHaveBeenCalledWith({
-      data: expect.objectContaining({ ipAddress: null }),
-    });
+      expect(auditCreate).toHaveBeenCalledWith({
+        data: expect.objectContaining({ ipAddress: null }),
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("stores a null audit IP when no trusted client address is available", async () => {
