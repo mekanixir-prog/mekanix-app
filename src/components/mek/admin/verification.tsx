@@ -24,7 +24,7 @@ export function AdminVerification() {
   const verifyCert = async (tk: Technician, certId: string, verified: boolean) => {
     // Update certification via technician update (certifications are nested; use direct patch through admin)
     try {
-      await api.adminUpdate("technicians", tk.id, { certifications: { update: { where: { id: certId }, data: { verified: !verified } } } } as any);
+      await api.adminUpdateTechnicianCertification(tk.id, certId, !verified);
       toast.success(t("admin.verification.certUpdated"));
       load();
     } catch (e: any) {
