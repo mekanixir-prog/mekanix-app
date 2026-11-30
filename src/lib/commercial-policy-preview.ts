@@ -65,6 +65,9 @@ export function calculateCommercialPolicyPreview(
     ...validateCommercialPolicy(policyInput),
   } as CommercialPolicy;
 
+  if (input.assetClass !== "passenger" && input.assetClass !== "heavy") {
+    throw new TypeError("assetClass must be passenger or heavy");
+  }
   assertIrr(input.laborIrr, "laborIrr");
   assertIrr(input.emergencySurchargeIrr, "emergencySurchargeIrr");
   assertIrr(input.laborDiscountIrr, "laborDiscountIrr");
