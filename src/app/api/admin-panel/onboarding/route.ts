@@ -53,15 +53,25 @@ export async function POST(req: Request) {
   const imagePath = imageResult.value;
   const db = await getDbForLib();
 
+  const safeTitleFa = titleFa as string;
+  const safeSubtitleFa = subtitleFa as string;
+  const safeTagFa = typeof tagFa === "string" ? tagFa : "";
+  const safeBulletsFa = typeof bulletsFa === "string" ? bulletsFa : "[]";
+  const safeTitleEn = typeof titleEn === "string" && titleEn ? titleEn : safeTitleFa;
+  const safeSubtitleEn = typeof subtitleEn === "string" && subtitleEn ? subtitleEn : safeSubtitleFa;
+  const safeTagEn = typeof tagEn === "string" && tagEn ? tagEn : safeTagFa;
+  const safeBulletsEn = typeof bulletsEn === "string" ? bulletsEn : "[]";
+  const safeAccent = typeof accent === "string" ? accent : "amber";
+
   const lastSlide = await db.onboardingSlide.findFirst({ orderBy: { order: "desc" }, select: { order: true } });
-  const newOrder = order ?? (lastSlide?.order ?? 0) + 1;
+  const newOrder = typeof order === "number" ? order : (lastSlide?.order ?? 0) + 1;
 
   try {
     await writeAuditLog({
       session,
       action: "ATTEMPT_CREATE_ONBOARDING_SLIDE",
       entity: "OnboardingSlide",
-      after: { order: newOrder, titleFa, active: typeof active === "boolean" ? active : true, accent: typeof accent === "string" ? accent : "amber", hasImage: Boolean(imagePath) },
+      after: { order: newOrder, titleFa: safeTitleFa, active: typeof active === "boolean" ? active : true, accent: safeAccent, hasImage: Boolean(imagePath) },
       req,
       strict: true,
     });
@@ -72,9 +82,9 @@ export async function POST(req: Request) {
   const slide = await db.onboardingSlide.create({
     data: {
       order: newOrder, image: imagePath,
-      titleFa, subtitleFa, tagFa: tagFa || "", bulletsFa: bulletsFa || "[]",
-      titleEn: titleEn || titleFa, subtitleEn: subtitleEn || subtitleFa, tagEn: tagEn || tagFa || "", bulletsEn: bulletsEn || "[]",
-      accent: accent || "amber",
+      titleFa: safeTitleFa, subtitleFa: safeSubtitleFa, tagFa: safeTagFa, bulletsFa: safeBulletsFa,
+      titleEn: safeTitleEn, subtitleEn: safeSubtitleEn, tagEn: safeTagEn, bulletsEn: safeBulletsEn,
+      accent: safeAccent,
       active: typeof active === "boolean" ? active : true,
     },
   });
