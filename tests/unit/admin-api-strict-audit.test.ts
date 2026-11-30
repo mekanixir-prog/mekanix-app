@@ -139,4 +139,44 @@ describe("strict admin audit writes", () => {
     });
   });
 
+  it("redacts personal contact and identity fields from audit snapshots", async () => {
+    await writeAuditLog({
+      session,
+      action: "UPDATE_CUSTOMER",
+      entity: "customer",
+      entityId: "customer-1",
+      before: {
+        id: "customer-1",
+        phoneNumber: "+989120000000",
+        emailAddress: "customer@example.test",
+        nationalCode: "0012345678",
+        address: "private address",
+        status: "ACTIVE",
+      },
+    });
+    const data = auditCreate.mock.calls[0][0].data;
+    expect(JSON.parse(data.before)).toEqual({ id: "customer-1", status: "ACTIVE" });
+  });
+
+  it("bounds nested audit snapshots and safely serializes BigInt and cyclic values", async () => {
+    const cyclic: Record<string, unknown> = { id: "safe" };
+    cyclic.self = cyclic;
+    await writeAuditLog({
+      session,
+      action: "UPDATE_TEST",
+      entity: "test",
+      before: {
+        id: "bounded",
+        largeInteger: BigInt("9007199254740993"),
+        cyclic,
+        items: Array.from({ length: 60 }, (_, index) => ({ index })),
+      },
+    });
+    const data = auditCreate.mock.calls[0][0].data;
+    const parsed = JSON.parse(data.before);
+    expect(parsed.largeInteger).toBe("9007199254740993");
+    expect(parsed.cyclic.self).toBe("[REDACTED]");
+    expect(parsed.items).toHaveLength(50);
+  });
+
 });
