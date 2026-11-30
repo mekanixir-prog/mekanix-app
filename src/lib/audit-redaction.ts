@@ -11,7 +11,11 @@ function isSensitiveAuditKey(key: string): boolean {
     .toLowerCase();
   const tokens = normalized.split("_").filter(Boolean);
   if (tokens.some((token) => sensitiveTokens.has(token))) return true;
-  return /(^|_)(card|account|payment|gateway)_(number|payload)(_|$)/.test(normalized);
+  return (
+    /(^|_)(card|account|payment|gateway)_(number|payload)(_|$)/.test(normalized) ||
+    /(^|_)bank_account(_(number|id))?(_|$)/.test(normalized) ||
+    /(^|_)session_(id|key)(_|$)/.test(normalized)
+  );
 }
 
 const MAX_DEPTH = 6;
@@ -21,7 +25,9 @@ const MAX_STRING_LENGTH = 500;
 
 /** Remove personal, credential, and financial identifiers before snapshots enter AuditLog. */
 export function redactAuditSnapshot(value: unknown): unknown {
-  const seen = new WeakSet<object>();
+  // Track only the active recursion path: true cycles are redacted, while a
+  // shared object referenced from two independent branches remains readable.
+  const ancestors = new Set<object>();
 
   function visit(current: unknown, depth: number): unknown {
     if (current instanceof Date) return Number.isNaN(current.getTime()) ? null : current.toISOString();
@@ -29,18 +35,22 @@ export function redactAuditSnapshot(value: unknown): unknown {
     if (typeof current === "string") return current.slice(0, MAX_STRING_LENGTH);
     if (typeof current === "number" || typeof current === "boolean" || current === null) return current;
     if (typeof current !== "object" || current === undefined) return undefined;
-    if (depth >= MAX_DEPTH || seen.has(current)) return "[REDACTED]";
-    seen.add(current);
+    if (depth >= MAX_DEPTH || ancestors.has(current)) return "[REDACTED]";
 
-    if (Array.isArray(current)) return current.slice(0, MAX_ARRAY_ITEMS).map((item) => visit(item, depth + 1));
+    ancestors.add(current);
+    try {
+      if (Array.isArray(current)) return current.slice(0, MAX_ARRAY_ITEMS).map((item) => visit(item, depth + 1));
 
-    const result: Record<string, unknown> = {};
-    for (const [key, nested] of Object.entries(current as Record<string, unknown>).slice(0, MAX_OBJECT_KEYS)) {
-      if (isSensitiveAuditKey(key)) continue;
-      const redacted = visit(nested, depth + 1);
-      if (redacted !== undefined) result[key] = redacted;
+      const result: Record<string, unknown> = {};
+      for (const [key, nested] of Object.entries(current as Record<string, unknown>).slice(0, MAX_OBJECT_KEYS)) {
+        if (isSensitiveAuditKey(key)) continue;
+        const redacted = visit(nested, depth + 1);
+        if (redacted !== undefined) result[key] = redacted;
+      }
+      return result;
+    } finally {
+      ancestors.delete(current);
     }
-    return result;
   }
 
   return visit(value, 0);
