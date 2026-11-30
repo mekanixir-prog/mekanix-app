@@ -50,6 +50,29 @@ async function safeAudit(opts: {
   }
 }
 
+/**
+ * Security-sensitive changes must have a durable attempt record before the
+ * mutation starts. The post-mutation outcome remains best-effort because the
+ * state may already be committed when that second write is attempted.
+ */
+async function requiredAuditAttempt(opts: {
+  session: { adminId: string; username: string; role: string };
+  action: string;
+  entity: string;
+  entityId?: string;
+  before?: unknown;
+  after?: unknown;
+  req?: Request;
+}): Promise<boolean> {
+  try {
+    await writeAuditLog({ ...opts, strict: true });
+    return true;
+  } catch (e) {
+    console.error(`[required audit attempt failed] ${opts.action}`, e);
+    return false;
+  }
+}
+
 export async function PATCH(req: Request, { params }: { params: Promise<{ resource: string; id: string }> }) {
   // Cookie-authenticated admin mutations must carry a same-origin signal.
   // Bearer-token AdminApp requests remain supported because this guard only
@@ -121,6 +144,21 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ resour
     const safe = sanitizeInput(body, allowed);
     // SEC-4: snapshot BEFORE the update for audit log.
     const before = await db.technician.findUnique({ where: { id } });
+    const feeFieldsChanged = TECHNICIAN_FEE_FIELDS.some((field) => safe[field] !== undefined);
+    if (feeFieldsChanged && !(await requiredAuditAttempt({
+      session: adminSession,
+      action: "ATTEMPT_UPDATE_TECHNICIAN_FEES",
+      entity: "technician",
+      entityId: id,
+      before,
+      after: safe,
+      req,
+    }))) {
+      return NextResponse.json(
+        { error: "ثبت سابقه حسابرسی ممکن نیست؛ تغییر نرخ تکنسین انجام نشد", code: "ADMIN_AUDIT_UNAVAILABLE" },
+        { status: 503 },
+      );
+    }
     result = await db.technician.update({ where: { id }, data: markFinancialRecordUnverifiedWhenFieldsChanged(safe, TECHNICIAN_FEE_FIELDS) as any, include: { user: { select: ADMIN_USER_SELECT } } });
     await safeAudit({ session: adminSession, action: "UPDATE_TECHNICIAN", entity: "technician", entityId: id, before, after: result, req });
   } else if (resource === "customers") {
@@ -140,6 +178,20 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ resour
           where: { id: customer.userId },
           select: { id: true, status: true },
         });
+        if (!(await requiredAuditAttempt({
+          session: adminSession,
+          action: "ATTEMPT_CHANGE_USER_STATUS",
+          entity: "user",
+          entityId: customer.userId,
+          before: userBefore,
+          after: { id: customer.userId, status: requestedUserStatus },
+          req,
+        }))) {
+          return NextResponse.json(
+            { error: "ثبت سابقه حسابرسی ممکن نیست؛ تغییر وضعیت کاربر انجام نشد", code: "ADMIN_AUDIT_UNAVAILABLE" },
+            { status: 503 },
+          );
+        }
         await db.user.update({
           where: { id: customer.userId },
           data: { status: requestedUserStatus as (typeof VALID_USER_STATUSES)[number] },
@@ -166,6 +218,20 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ resour
     // SEC-4: snapshot BEFORE.
     const before = await db.serviceCategory.findUnique({ where: { id } });
     const priceChanged = safe.basePrice !== undefined;
+    if (priceChanged && !(await requiredAuditAttempt({
+      session: adminSession,
+      action: "ATTEMPT_UPDATE_CATEGORY_BASE_PRICE",
+      entity: "serviceCategory",
+      entityId: id,
+      before,
+      after: { basePrice: safe.basePrice },
+      req,
+    }))) {
+      return NextResponse.json(
+        { error: "ثبت سابقه حسابرسی ممکن نیست؛ تغییر قیمت پایه انجام نشد", code: "ADMIN_AUDIT_UNAVAILABLE" },
+        { status: 503 },
+      );
+    }
     result = await db.serviceCategory.update({ where: { id }, data: { ...safe, ...(priceChanged ? { financialUnitStatus: "UNVERIFIED" } : {}) } as any });
     await safeAudit({ session: adminSession, action: "UPDATE_CATEGORY", entity: "serviceCategory", entityId: id, before, after: result, req });
   } else if (resource === "reviews") {
