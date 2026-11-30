@@ -95,6 +95,7 @@ describe("commercial policy calculation preview", () => {
 
   it("rejects fractional, negative and inconsistent monetary inputs", () => {
     expect(() => calculateCommercialPolicyPreview(DEFAULT_COMMERCIAL_POLICY, { ...input, laborIrr: 1.5 })).toThrow();
+    expect(() => calculateCommercialPolicyPreview(DEFAULT_COMMERCIAL_POLICY, { ...input, assetClass: "unknown" as "passenger" })).toThrow();
     expect(() => calculateCommercialPolicyPreview(DEFAULT_COMMERCIAL_POLICY, { ...input, taxableServiceBaseIrr: -1 })).toThrow();
     expect(() => calculateCommercialPolicyPreview(DEFAULT_COMMERCIAL_POLICY, { ...input, laborDiscountIrr: 100_001 })).toThrow();
   });
