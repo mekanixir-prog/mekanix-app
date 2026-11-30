@@ -7,7 +7,7 @@ vi.mock("@/lib/db-access", () => ({
 }));
 
 import { writeAuditLog } from "@/lib/admin-api";
-import { getClientId } from "@/lib/rate-limit";
+import { getClientId } from "@/lib/client-ip";
 
 const session = { adminId: "admin-1", username: "admin", role: "SUPER_ADMIN" };
 
