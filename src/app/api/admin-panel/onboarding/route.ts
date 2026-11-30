@@ -21,8 +21,28 @@ export async function POST(req: Request) {
   const body = parsed.value;
   const { image, imageBase64, titleFa, subtitleFa, tagFa, bulletsFa, titleEn, subtitleEn, tagEn, bulletsEn, accent, order, active } = body;
 
-  if (typeof titleFa !== "string" || !titleFa.trim() || typeof subtitleFa !== "string" || !subtitleFa.trim()) {
-    return NextResponse.json({ error: "عنوان و زیرعنوان فارسی الزامی است" }, { status: 400 });
+  if (typeof titleFa !== "string" || !titleFa.trim() || titleFa.length > 200 ||
+      typeof subtitleFa !== "string" || !subtitleFa.trim() || subtitleFa.length > 300) {
+    return NextResponse.json({ error: "عنوان فارسی (حداکثر ۲۰۰ نویسه) و زیرعنوان (حداکثر ۳۰۰ نویسه) الزامی است" }, { status: 400 });
+  }
+  const textLimits: Record<string, number> = {
+    tagFa: 50, bulletsFa: 2000, titleEn: 200, subtitleEn: 300, tagEn: 50, bulletsEn: 2000,
+  };
+  for (const [field, maxLength] of Object.entries(textLimits)) {
+    const value = body[field];
+    if (value !== undefined && (typeof value !== "string" || value.length > maxLength)) {
+      return NextResponse.json({ error: "یکی از فیلدهای متنی نامعتبر یا بیش از حد مجاز است", field }, { status: 400 });
+    }
+  }
+  const allowedAccents = ["amber", "blue", "green", "red", "purple", "orange", "teal"];
+  if (accent !== undefined && (typeof accent !== "string" || !allowedAccents.includes(accent))) {
+    return NextResponse.json({ error: "رنگ انتخاب‌شده نامعتبر است" }, { status: 400 });
+  }
+  if (order !== undefined && (typeof order !== "number" || !Number.isSafeInteger(order) || order < 0 || order > 1_000_000)) {
+    return NextResponse.json({ error: "ترتیب اسلاید نامعتبر است" }, { status: 400 });
+  }
+  if (active !== undefined && typeof active !== "boolean") {
+    return NextResponse.json({ error: "وضعیت فعال‌بودن اسلاید نامعتبر است" }, { status: 400 });
   }
   if (imageBase64 !== undefined && typeof imageBase64 !== "string") return NextResponse.json({ error: "داده تصویر نامعتبر است" }, { status: 400 });
   const imageCandidate = typeof imageBase64 === "string" && imageBase64 ? imageBase64 : image;
