@@ -42,7 +42,7 @@ function assertIrr(value: number, name: string): void {
 /** Integer-only, half-up basis-point calculation; never uses floating-point money math. */
 function percentageIrr(baseIrr: number, rateBps: number): number {
   const numerator = BigInt(baseIrr) * BigInt(rateBps);
-  const rounded = (numerator + 5_000n) / 10_000n;
+  const rounded = (numerator + BigInt(5_000)) / BigInt(10_000);
   const result = Number(rounded);
   if (!Number.isSafeInteger(result)) throw new RangeError("Calculated IRR amount exceeds the safe integer range");
   return result;
