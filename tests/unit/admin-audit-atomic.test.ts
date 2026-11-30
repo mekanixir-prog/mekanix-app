@@ -14,7 +14,7 @@ import {
 
 const actor = { id: "admin-user-7", role: "ADMIN" };
 const req = new Request("https://mekanix.test/api/admin/write", {
-  headers: { "x-request-id": "req-audit-test-001", "user-agent": "vitest" },
+  headers: { "x-request-id": "req-audit-test-001", "cf-connecting-ip": "198.51.100.27", "x-forwarded-for": "203.0.113.8", "user-agent": `Browser\tInjected ${"x".repeat(400)}` },
 });
 
 function prismaMock(overrides: Record<string, unknown> = {}) {
@@ -80,6 +80,10 @@ describe("durable admin audit events", () => {
     expect(envelope.requestId).toBe("req-audit-test-001");
     expect(envelope.outcome).toBe("SUCCESS");
     expect(envelope.snapshot).not.toHaveProperty("basePrice");
+    expect(event.ipAddress).toBe("198.51.100.27");
+    expect(event.userAgent).toHaveLength(256);
+    expect(event.userAgent).toMatch(/^Browser Injected/);
+    expect(event.userAgent).not.toContain("\t");
   });
 
   it("rolls the transaction back when the audit insert fails", async () => {
@@ -110,6 +114,10 @@ describe("durable admin audit events", () => {
     expect(statements).toHaveLength(2);
     expect(statements[0].sql).toContain('INSERT INTO "MaintenanceRule"');
     expect(statements[1].sql).toContain('INSERT OR IGNORE INTO "AuditLog"');
+    const values = (statements[1] as unknown as { values: unknown[] }).values;
+    expect(values[7]).toBe("198.51.100.27");
+    expect(values[8]).toHaveLength(256);
+    expect(values[8]).not.toContain("\t");
   });
 
   it("writes the mechanic review claim and audit row in the same D1 batch", async () => {
