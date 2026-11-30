@@ -117,8 +117,10 @@ describe("strict admin audit writes", () => {
       status: "PAID",
       payoutReference: "BANK-REF-123",
     });
-    expect(redactAuditSnapshot({ nested: { shebaNumber: "IR-secret", safe: true } })).toEqual({
+    expect(redactAuditSnapshot({ nested: { shebaNumber: "IR-secret", safe: true }, corporateTaxId: "123", separatePolicy: true })).toEqual({
       nested: { safe: true },
+      corporateTaxId: "123",
+      separatePolicy: true,
     });
   });
 
