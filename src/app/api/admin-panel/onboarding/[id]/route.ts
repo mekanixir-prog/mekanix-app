@@ -7,6 +7,15 @@ import { writeAuditLog } from "@/lib/admin-api";
 // Types are validated explicitly below; sanitizeInput alone only filters keys.
 const VALID_ACCENTS = ["amber", "blue", "green", "red", "purple", "orange", "teal"] as const;
 
+const auditSlide = (slide: { id: string; order: number; titleFa: string; active: boolean; accent: string; image: string | null }) => ({
+  id: slide.id,
+  order: slide.order,
+  titleFa: slide.titleFa,
+  active: slide.active,
+  accent: slide.accent,
+  hasImage: Boolean(slide.image),
+});
+
 function sanitizeOnboardingUpdate(body: Record<string, any>): Record<string, any> {
   const safe: Record<string, any> = {};
 
@@ -65,7 +74,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   }
 
   const updated = await db.onboardingSlide.update({ where: { id }, data: safe });
-  await writeAuditLog({ session, action: "UPDATE_ONBOARDING_SLIDE", entity: "OnboardingSlide", entityId: id, before, after: updated, req });
+  await writeAuditLog({ session, action: "UPDATE_ONBOARDING_SLIDE", entity: "OnboardingSlide", entityId: id, before: auditSlide(before), after: auditSlide(updated), req });
   return NextResponse.json(updated);
 }
 
@@ -79,6 +88,6 @@ export async function DELETE(req: Request, ctx: { params: Promise<{ id: string }
   const before = await db.onboardingSlide.findUnique({ where: { id } });
   if (!before) return NextResponse.json({ error: "Not found" }, { status: 404 });
   await db.onboardingSlide.delete({ where: { id } });
-  await writeAuditLog({ session, action: "DELETE_ONBOARDING_SLIDE", entity: "OnboardingSlide", entityId: id, before, req });
+  await writeAuditLog({ session, action: "DELETE_ONBOARDING_SLIDE", entity: "OnboardingSlide", entityId: id, before: auditSlide(before), req });
   return NextResponse.json({ ok: true });
 }
