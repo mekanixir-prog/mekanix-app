@@ -17,7 +17,7 @@ export async function POST(req: Request) {
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const body = await req.json();
   const db = await getDbForLib();
-  const { image, imageBase64, titleFa, subtitleFa, tagFa, bulletsFa, titleEn, subtitleEn, tagEn, bulletsEn, accent, order } = body;
+  const { image, imageBase64, titleFa, subtitleFa, tagFa, bulletsFa, titleEn, subtitleEn, tagEn, bulletsEn, accent, order, active } = body;
 
   if (!titleFa || !subtitleFa) return NextResponse.json({ error: "titleFa and subtitleFa required" }, { status: 400 });
 
@@ -41,6 +41,7 @@ export async function POST(req: Request) {
       titleFa, subtitleFa, tagFa: tagFa || "", bulletsFa: bulletsFa || "[]",
       titleEn: titleEn || titleFa, subtitleEn: subtitleEn || subtitleFa, tagEn: tagEn || tagFa || "", bulletsEn: bulletsEn || "[]",
       accent: accent || "amber",
+      active: typeof active === "boolean" ? active : true,
     },
   });
 
