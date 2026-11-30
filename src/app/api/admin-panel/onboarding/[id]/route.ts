@@ -61,6 +61,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status, headers: { "Cache-Control": "no-store" } });
   const body = parsed.value;
   const { imageBase64, ...rest } = body;
+  if (imageBase64 !== undefined && typeof imageBase64 !== "string") return NextResponse.json({ error: "داده تصویر نامعتبر است" }, { status: 400 });
 
   const imageWasProvided = Object.prototype.hasOwnProperty.call(rest, "image") ||
     (typeof imageBase64 === "string" && imageBase64.length > 0);
