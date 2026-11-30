@@ -1,5 +1,5 @@
 import { getDbForLib } from "./db-access";
-import { getClientId } from "./client-ip";
+import { getClientId, getSafeUserAgent } from "./client-ip";
 import { redactAuditSnapshot } from "./audit-redaction";
 import type { AdminSession } from "./admin-auth";
 
@@ -36,7 +36,7 @@ export async function writeAuditLog(opts: {
         before: opts.before ? JSON.stringify(redactAuditSnapshot(opts.before)) : null,
         after: opts.after ? JSON.stringify(redactAuditSnapshot(opts.after)) : null,
         ipAddress: clientId === "anonymous" ? null : clientId,
-        userAgent: opts.req?.headers.get("user-agent") || null,
+        userAgent: getSafeUserAgent(opts.req),
       },
     });
   } catch (e) {
