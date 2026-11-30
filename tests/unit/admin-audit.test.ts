@@ -112,7 +112,7 @@ describe("SEC-4 — admin PATCH audit logging", () => {
     mockTechnicianFindUnique.mockResolvedValue(before);
     mockTechnicianUpdate.mockResolvedValue(after);
 
-    const req = makePatchRequest("technicians", "tech-1", { bio: "new bio", hourlyRate: 75 });
+    const req = makePatchRequest("technicians", "tech-1", { bio: "new bio" });
     const res = await PATCH(req, { params: Promise.resolve({ resource: "technicians", id: "tech-1" }) });
 
     expect(res.status).toBe(200);
@@ -147,7 +147,17 @@ describe("SEC-4 — admin PATCH audit logging", () => {
 
     expect(res.status).toBe(200);
 
-    // CHANGE_USER_STATUS audit log entry was created (for the user.status update)
+    // The durable attempt record must precede the status mutation.
+    expect(mockWriteAuditLog).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "ATTEMPT_CHANGE_USER_STATUS",
+        entity: "user",
+        entityId: "user-1",
+        strict: true,
+      })
+    );
+
+    // Outcome and customer-profile records are written after their mutations.
     expect(mockWriteAuditLog).toHaveBeenCalledWith(
       expect.objectContaining({
         action: "CHANGE_USER_STATUS",
@@ -155,8 +165,6 @@ describe("SEC-4 — admin PATCH audit logging", () => {
         entityId: "user-1",
       })
     );
-
-    // UPDATE_CUSTOMER audit log entry was also created (for the customer profile update)
     expect(mockWriteAuditLog).toHaveBeenCalledWith(
       expect.objectContaining({
         action: "UPDATE_CUSTOMER",
@@ -165,8 +173,8 @@ describe("SEC-4 — admin PATCH audit logging", () => {
       })
     );
 
-    // Total: 2 audit log entries (CHANGE_USER_STATUS + UPDATE_CUSTOMER)
-    expect(mockWriteAuditLog).toHaveBeenCalledTimes(2);
+    // Attempt + status outcome + customer profile outcome.
+    expect(mockWriteAuditLog).toHaveBeenCalledTimes(3);
   });
 
   // ──────────── 3. Non-sensitive profile edits retain best-effort audit ────────────
