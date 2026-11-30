@@ -89,4 +89,10 @@ describe("admin commercial policy preview API", () => {
     expect(response.status).toBe(400);
     expect(mocks.getPolicy).not.toHaveBeenCalled();
   });
+
+  it("fails closed when the persisted policy cannot be read or validated", async () => {
+    mocks.getPolicy.mockRejectedValue(new Error("corrupt persisted policy"));
+    const response = await POST(request({ input }));
+    expect(response.status).toBe(503);
+  });
 });
