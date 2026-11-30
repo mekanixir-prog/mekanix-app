@@ -1,5 +1,6 @@
 import { getDbForLib } from "./db-access";
 import { getClientId } from "./client-ip";
+import { redactAuditSnapshot } from "./audit-redaction";
 import type { AdminSession } from "./admin-auth";
 
 export function getPagination(req: Request) {
@@ -32,8 +33,8 @@ export async function writeAuditLog(opts: {
         action: opts.action,
         entity: opts.entity,
         entityId: opts.entityId,
-        before: opts.before ? JSON.stringify(opts.before) : null,
-        after: opts.after ? JSON.stringify(opts.after) : null,
+        before: opts.before ? JSON.stringify(redactAuditSnapshot(opts.before)) : null,
+        after: opts.after ? JSON.stringify(redactAuditSnapshot(opts.after)) : null,
         ipAddress: clientId === "anonymous" ? null : clientId,
         userAgent: opts.req?.headers.get("user-agent") || null,
       },
