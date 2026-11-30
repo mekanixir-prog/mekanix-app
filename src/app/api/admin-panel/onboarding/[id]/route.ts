@@ -83,6 +83,28 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
     return NextResponse.json({ error: "هیچ فیلد معتبری برای به‌روزرسانی ارسال نشده است" }, { status: 400 });
   }
 
+  try {
+    await writeAuditLog({
+      session,
+      action: "ATTEMPT_UPDATE_ONBOARDING_SLIDE",
+      entity: "OnboardingSlide",
+      entityId: id,
+      before: auditSlide(before),
+      after: {
+        id,
+        order: safe.order ?? before.order,
+        titleFa: safe.titleFa ?? before.titleFa,
+        active: safe.active ?? before.active,
+        accent: safe.accent ?? before.accent,
+        hasImage: safe.image !== undefined ? Boolean(safe.image) : Boolean(before.image),
+      },
+      req,
+      strict: true,
+    });
+  } catch {
+    return NextResponse.json({ error: "ثبت سابقه حسابرسی ممکن نیست؛ اسلاید ویرایش نشد" }, { status: 503, headers: { "Cache-Control": "no-store" } });
+  }
+
   const updated = await db.onboardingSlide.update({ where: { id }, data: safe });
   await writeAuditLog({ session, action: "UPDATE_ONBOARDING_SLIDE", entity: "OnboardingSlide", entityId: id, before: auditSlide(before), after: auditSlide(updated), req });
   return NextResponse.json(updated, { headers: { "Cache-Control": "no-store" } });
@@ -97,6 +119,20 @@ export async function DELETE(req: Request, ctx: { params: Promise<{ id: string }
 
   const before = await db.onboardingSlide.findUnique({ where: { id } });
   if (!before) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  try {
+    await writeAuditLog({
+      session,
+      action: "ATTEMPT_DELETE_ONBOARDING_SLIDE",
+      entity: "OnboardingSlide",
+      entityId: id,
+      before: auditSlide(before),
+      req,
+      strict: true,
+    });
+  } catch {
+    return NextResponse.json({ error: "ثبت سابقه حسابرسی ممکن نیست؛ اسلاید حذف نشد" }, { status: 503, headers: { "Cache-Control": "no-store" } });
+  }
+
   await db.onboardingSlide.delete({ where: { id } });
   await writeAuditLog({ session, action: "DELETE_ONBOARDING_SLIDE", entity: "OnboardingSlide", entityId: id, before: auditSlide(before), req });
   return NextResponse.json({ ok: true }, { headers: { "Cache-Control": "no-store" } });
