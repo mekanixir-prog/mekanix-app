@@ -31,6 +31,9 @@ function sanitizeOnboardingUpdate(body: Record<string, any>): Record<string, any
     safe.order = Math.floor(body.order);
   }
 
+  // Boolean fields
+  if (typeof body.active === "boolean") safe.active = body.active;
+
   return safe;
 }
 
