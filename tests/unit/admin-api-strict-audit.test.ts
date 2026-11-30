@@ -90,4 +90,36 @@ describe("strict admin audit writes", () => {
       data: expect.objectContaining({ ipAddress: null }),
     });
   });
+  it("redacts Sheba, card, balance, and amount fields before persisting admin audit snapshots", async () => {
+    await writeAuditLog({
+      session,
+      action: "ATTEMPT_WITHDRAWAL_PAID",
+      entity: "withdrawalRequest",
+      entityId: "withdrawal-1",
+      before: {
+        id: "withdrawal-1",
+        status: "APPROVED",
+        shebaNumber: "IR000000000000000000000000",
+        cardNumber: "0000-0000-0000-0000",
+        amount: 125000,
+        wallet: { balance: 900000, status: "ACTIVE" },
+      },
+      after: { status: "PAID", payoutReference: "BANK-REF-123" },
+    });
+
+    const data = auditCreate.mock.calls[0][0].data;
+    expect(JSON.parse(data.before)).toEqual({
+      id: "withdrawal-1",
+      status: "APPROVED",
+      wallet: { status: "ACTIVE" },
+    });
+    expect(JSON.parse(data.after)).toEqual({
+      status: "PAID",
+      payoutReference: "BANK-REF-123",
+    });
+    expect(redactAuditSnapshot({ nested: { shebaNumber: "IR-secret", safe: true } })).toEqual({
+      nested: { safe: true },
+    });
+  });
+
 });
