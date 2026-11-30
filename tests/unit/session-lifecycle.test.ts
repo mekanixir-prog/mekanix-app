@@ -150,12 +150,33 @@ describe("createSession — DB record creation", () => {
     expect(mockSessionCreate.mock.calls[0][0].data.ip).toBe("198.51.100.9");
   });
 
-  it("falls back to x-real-ip when x-forwarded-for is absent", async () => {
+  it("does not trust x-real-ip when no trusted edge IP is present", async () => {
     const req = new Request("https://mekanix.test", {
       headers: { "x-real-ip": "198.51.100.42" },
     });
     await createSession(PAYLOAD, req);
-    expect(mockSessionCreate.mock.calls[0][0].data.ip).toBe("198.51.100.42");
+    expect(mockSessionCreate.mock.calls[0][0].data.ip).toBeNull();
+  });
+
+  it("ignores spoofed forwarding headers for session IP in production", async () => {
+    const originalNodeEnv = process.env.NODE_ENV;
+    const originalJwtSecret = process.env.JWT_SECRET;
+    process.env.NODE_ENV = "production";
+    process.env.JWT_SECRET = "test-jwt-secret-for-unit-test-with-32-bytes-minimum";
+    try {
+      const req = new Request("https://mekanix.test/api/auth/otp/verify", {
+        method: "POST",
+        headers: {
+          "x-forwarded-for": "203.0.113.7, 10.0.0.1",
+          "x-real-ip": "192.0.2.4",
+        },
+      });
+      await createSession(PAYLOAD, req);
+      expect(mockSessionCreate.mock.calls[0][0].data.ip).toBeNull();
+    } finally {
+      process.env.NODE_ENV = originalNodeEnv ?? "test";
+      process.env.JWT_SECRET = originalJwtSecret ?? "";
+    }
   });
 
   it("sets expiresAt to ~30 days from now (matching JWT exp)", async () => {
