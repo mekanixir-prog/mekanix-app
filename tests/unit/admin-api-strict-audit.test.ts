@@ -201,14 +201,14 @@ describe("strict admin audit writes", () => {
 
   it("normalizes and bounds untrusted User-Agent metadata before writing audit records", async () => {
     const req = new Request("https://mekanix.test/api/admin/write", {
-      headers: { "user-agent": `Browser\\tInjected ${"x".repeat(400)}` },
+      headers: { "user-agent": `Browser\tInjected ${"x".repeat(400)}` },
     });
     await writeAuditLog({ session, action: "TEST_AUDIT_UA", entity: "test", req });
 
     const userAgent = auditCreate.mock.calls[0][0].data.userAgent as string;
     expect(userAgent).toHaveLength(256);
     expect(userAgent).toMatch(/^Browser Injected/);
-    expect(userAgent).not.toContain("\\t");
+    expect(userAgent).not.toContain("\t");
   });
 
 });
