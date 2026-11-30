@@ -24,6 +24,7 @@ vi.mock("@/lib/auth", () => ({
 vi.mock("@/lib/db-access", () => ({
   getDbForLib: vi.fn(async () => ({
     job: { findUnique: mocks.jobFindUnique },
+    platformSetting: { findUnique: vi.fn().mockResolvedValue(null) },
     notification: { create: mocks.notificationCreate },
     message: { create: mocks.messageCreate },
   })),
