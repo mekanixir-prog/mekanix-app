@@ -1,6 +1,7 @@
 import type { PrismaClient } from "@prisma/client";
 import { getD1Binding } from "@/lib/idempotency";
 import { redactAuditSnapshot } from "./audit-redaction";
+import { getClientId, getSafeUserAgent } from "./client-ip";
 export { redactAuditSnapshot } from "./audit-redaction";
 
 type AuditActor = { id: string; role: string };
@@ -29,8 +30,8 @@ function auditValues(context: AuditContext, id: string, createdAt: string, outco
     context.entityId,
     null,
     auditEnvelope(context, outcome),
-    context.req.headers.get("cf-connecting-ip") || null,
-    context.req.headers.get("user-agent") || null,
+    (getClientId(context.req) === "anonymous" ? null : getClientId(context.req)),
+    getSafeUserAgent(context.req),
     createdAt,
   ] as const;
 }
@@ -82,8 +83,8 @@ export async function createCarePackageWithAudit(
     const created = await tx.servicePackage.create({ data: { id, ...input } });
     await tx.auditLog.create({ data: {
       id: auditId, adminId: actor.id, action: context.action, entity: context.entity, entityId: id,
-      before: null, after: auditEnvelope(context, "SUCCESS"), ipAddress: req.headers.get("cf-connecting-ip"),
-      userAgent: req.headers.get("user-agent"),
+      before: null, after: auditEnvelope(context, "SUCCESS"), ipAddress: (getClientId(req) === "anonymous" ? null : getClientId(req)),
+      userAgent: getSafeUserAgent(req),
     } });
     return created;
   });
@@ -116,8 +117,8 @@ export async function createMaintenanceRuleWithAudit(
     const created = await tx.maintenanceRule.create({ data: { id, ...input } });
     await tx.auditLog.create({ data: {
       id: auditId, adminId: actor.id, action: context.action, entity: context.entity, entityId: id,
-      before: null, after: auditEnvelope(context, "SUCCESS"), ipAddress: req.headers.get("cf-connecting-ip"),
-      userAgent: req.headers.get("user-agent"),
+      before: null, after: auditEnvelope(context, "SUCCESS"), ipAddress: (getClientId(req) === "anonymous" ? null : getClientId(req)),
+      userAgent: getSafeUserAgent(req),
     } });
     return created;
   });
@@ -155,7 +156,7 @@ export async function writeMechanicReviewClaimAudit(
         id: auditId, adminId: actor.id, action, entity: "MechanicApplication", entityId: applicationId,
         before: JSON.stringify({ status: expectedStatus }),
         after: auditEnvelope(context, "IN_PROGRESS"),
-        ipAddress: req.headers.get("cf-connecting-ip"), userAgent: req.headers.get("user-agent"),
+        ipAddress: (getClientId(req) === "anonymous" ? null : getClientId(req)), userAgent: getSafeUserAgent(req),
       } });
     }
     return claim.count;
@@ -247,7 +248,7 @@ export async function finalizeMechanicApprovalWithAudit(
       create: {
         id: auditId, adminId: actor.id, action: context.action, entity: context.entity, entityId: applicationId,
         before: JSON.stringify({ status: application.status }), after: auditEnvelope(context, "SUCCESS"),
-        ipAddress: req.headers.get("cf-connecting-ip"), userAgent: req.headers.get("user-agent"),
+        ipAddress: (getClientId(req) === "anonymous" ? null : getClientId(req)), userAgent: getSafeUserAgent(req),
       },
       update: {},
     });
@@ -307,7 +308,7 @@ export async function finalizeMechanicRejectionWithAudit(
       create: {
         id: auditId, adminId: actor.id, action: context.action, entity: context.entity, entityId: applicationId,
         before: JSON.stringify({ status: application.status }), after: auditEnvelope(context, "SUCCESS"),
-        ipAddress: req.headers.get("cf-connecting-ip"), userAgent: req.headers.get("user-agent"),
+        ipAddress: (getClientId(req) === "anonymous" ? null : getClientId(req)), userAgent: getSafeUserAgent(req),
       },
       update: {},
     });
