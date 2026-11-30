@@ -112,6 +112,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ resour
 
   // S3 FIX: validate user.status BEFORE stripping FORBIDDEN_FIELDS.
   const requestedUserStatus = body.status;
+  const requestedTechnicianVerified = body.verified;
   const requestedWithdrawalStatus = body.status;
   const requestedPaymentStatus = body.status;
   const requestedWithdrawalAdminNotes = body.adminNotes;
@@ -128,9 +129,15 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ resour
     }
   }
 
-  // Mass-assignment: strip forbidden fields (defense in depth)
+  if (resource === "technicians" && requestedTechnicianVerified !== undefined && typeof requestedTechnicianVerified !== "boolean") {
+    return NextResponse.json({ error: "وضعیت تأیید تکنسین نامعتبر است" }, { status: 400 });
+  }
+
+  // Mass-assignment: strip forbidden fields (defense in depth). The one
+  // deliberate exception is the admin-only technician verification switch;
+  // it is validated above and guarded by a durable audit attempt below.
   for (const key of Object.keys(body)) {
-    if (FORBIDDEN_FIELDS.has(key)) {
+    if (FORBIDDEN_FIELDS.has(key) && !(resource === "technicians" && key === "verified")) {
       delete body[key];
     }
   }
@@ -144,6 +151,21 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ resour
     // SEC-4: snapshot BEFORE the update for audit log.
     const before = await db.technician.findUnique({ where: { id } });
     const feeFieldsChanged = TECHNICIAN_FEE_FIELDS.some((field) => safe[field] !== undefined);
+    const verificationChanged = typeof safe.verified === "boolean" && safe.verified !== before?.verified;
+    if (verificationChanged && !(await requiredAuditAttempt({
+      session: adminSession,
+      action: "ATTEMPT_CHANGE_TECHNICIAN_VERIFICATION",
+      entity: "technician",
+      entityId: id,
+      before: before ? { id: before.id, verified: before.verified } : null,
+      after: { id, verified: safe.verified },
+      req,
+    }))) {
+      return NextResponse.json(
+        { error: "ثبت سابقه حسابرسی ممکن نیست؛ تغییر تأیید تکنسین انجام نشد", code: "ADMIN_AUDIT_UNAVAILABLE" },
+        { status: 503 },
+      );
+    }
     if (feeFieldsChanged && !(await requiredAuditAttempt({
       session: adminSession,
       action: "ATTEMPT_UPDATE_TECHNICIAN_FEES",
