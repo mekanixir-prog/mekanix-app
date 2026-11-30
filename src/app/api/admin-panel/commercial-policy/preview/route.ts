@@ -55,11 +55,18 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "بدنه درخواست نامعتبر است" }, { status: 400 });
   }
 
+  let input: CommercialPolicyPreviewInput;
   try {
     if (!body || typeof body !== "object" || Array.isArray(body) || !("input" in body)) {
       throw new TypeError("ورودی محاسبه ارسال نشده است");
     }
-    const input = parseInput((body as { input: unknown }).input);
+    input = parseInput((body as { input: unknown }).input);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "ورودی پیش‌نمایش نامعتبر است";
+    return NextResponse.json({ error: message }, { status: 400 });
+  }
+
+  try {
     const policy = await getCommercialPolicy();
     const preview = calculateCommercialPolicyPreview(policy, input);
     return NextResponse.json({
@@ -67,9 +74,7 @@ export async function POST(req: Request) {
       displayCurrency: "TOMAN",
       policyUpdatedAt: policy.updatedAt,
     }, { headers: { "Cache-Control": "no-store" } });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "محاسبه پیش‌نمایش ناموفق بود";
-    const status = error instanceof RangeError || error instanceof TypeError ? 400 : 503;
-    return NextResponse.json({ error: message }, { status });
+  } catch {
+    return NextResponse.json({ error: "سیاست ذخیره‌شده معتبر نیست یا پیش‌نمایش در دسترس نیست" }, { status: 503 });
   }
 }
