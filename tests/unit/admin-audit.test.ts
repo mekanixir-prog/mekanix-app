@@ -197,6 +197,51 @@ describe("SEC-4 — admin PATCH audit logging", () => {
     expect(mockWriteAuditLog).toHaveBeenCalledTimes(1);
   });
 
+  it("blocks technician verification changes when the required pre-mutation audit write fails", async () => {
+    mockWriteAuditLog.mockRejectedValue(new Error("audit store unavailable"));
+    mockTechnicianFindUnique.mockResolvedValue({ id: "tech-1", verified: false });
+    const req = makePatchRequest("technicians", "tech-1", { verified: true });
+    const res = await PATCH(req, { params: Promise.resolve({ resource: "technicians", id: "tech-1" }) });
+    const payload = await res.json();
+
+    expect(res.status).toBe(503);
+    expect(payload.code).toBe("ADMIN_AUDIT_UNAVAILABLE");
+    expect(mockTechnicianUpdate).not.toHaveBeenCalled();
+    expect(mockWriteAuditLog).toHaveBeenCalledWith(expect.objectContaining({
+      action: "ATTEMPT_CHANGE_TECHNICIAN_VERIFICATION",
+      strict: true,
+    }));
+  });
+
+  it("allows an admin to change technician verification only after a durable audit attempt", async () => {
+    const before = { id: "tech-1", verified: false };
+    const after = { id: "tech-1", verified: true, user: { id: "user-1" } };
+    mockTechnicianFindUnique.mockResolvedValue(before);
+    mockTechnicianUpdate.mockResolvedValue(after);
+    const req = makePatchRequest("technicians", "tech-1", { verified: true });
+    const res = await PATCH(req, { params: Promise.resolve({ resource: "technicians", id: "tech-1" }) });
+
+    expect(res.status).toBe(200);
+    expect(mockTechnicianUpdate).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ verified: true }),
+    }));
+    expect(mockWriteAuditLog).toHaveBeenNthCalledWith(1, expect.objectContaining({
+      action: "ATTEMPT_CHANGE_TECHNICIAN_VERIFICATION",
+      strict: true,
+      before: { id: "tech-1", verified: false },
+      after: { id: "tech-1", verified: true },
+    }));
+  });
+
+  it("rejects non-boolean technician verification values", async () => {
+    const req = makePatchRequest("technicians", "tech-1", { verified: "true" as any });
+    const res = await PATCH(req, { params: Promise.resolve({ resource: "technicians", id: "tech-1" }) });
+
+    expect(res.status).toBe(400);
+    expect(mockTechnicianUpdate).not.toHaveBeenCalled();
+    expect(mockWriteAuditLog).not.toHaveBeenCalled();
+  });
+
   it("blocks technician fee changes when the required pre-mutation audit write fails", async () => {
     mockWriteAuditLog.mockRejectedValue(new Error("audit store unavailable"));
     mockTechnicianFindUnique.mockResolvedValue({ id: "tech-1", hourlyRate: 50 });
