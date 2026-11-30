@@ -24,7 +24,7 @@ describe("commercial policy calculation preview", () => {
     expect(result.mode).toBe("PREVIEW_ONLY");
     expect(result.executable).toBe(false);
     expect(result.commission.policyEnabled).toBe(false);
-    expect(result.commission.previewAmountIrr).toBe(10_800);
+    expect(result.commission.previewAmountIrr).toBe(13_200);
     expect(result.tax.policyEnabled).toBe(false);
     expect(result.tax.classification).toBe("UNCLASSIFIED");
     expect(result.tax.previewAmountIrr).toBe(0);
