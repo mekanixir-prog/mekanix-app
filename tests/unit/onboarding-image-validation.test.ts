@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readOnboardingJson, validateOnboardingImage } from "@/lib/onboarding-image";
 
-const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB";
 
 describe("validateOnboardingImage", () => {
   it("allows empty, internal and HTTPS image references", () => {
