@@ -14,7 +14,7 @@ import {
 
 const actor = { id: "admin-user-7", role: "ADMIN" };
 const req = new Request("https://mekanix.test/api/admin/write", {
-  headers: { "x-request-id": "req-audit-test-001", "cf-connecting-ip": "198.51.100.27", "x-forwarded-for": "203.0.113.8", "user-agent": `Browser\tInjected ${"x".repeat(400)}` },
+  headers: { "x-request-id": "req\\t audit-test-001", "cf-connecting-ip": "198.51.100.27", "x-forwarded-for": "203.0.113.8", "user-agent": `Browser\tInjected ${"x".repeat(400)}` },
 });
 
 function prismaMock(overrides: Record<string, unknown> = {}) {
@@ -77,7 +77,7 @@ describe("durable admin audit events", () => {
     expect(event.id).toBe(`audit_care_package_${created.id}`);
     const envelope = JSON.parse(event.after);
     expect(envelope.actor).toEqual(actor);
-    expect(envelope.requestId).toBe("req-audit-test-001");
+    expect(envelope.requestId).toBe("req audit-test-001");
     expect(envelope.outcome).toBe("SUCCESS");
     expect(envelope.snapshot).not.toHaveProperty("basePrice");
     expect(event.ipAddress).toBe("198.51.100.27");
