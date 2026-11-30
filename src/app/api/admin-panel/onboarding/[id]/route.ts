@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getDbForLib } from "@/lib/db-access";
 import { getAdminFromRequest, hasValidAdminCookieCsrf } from "@/lib/admin-auth";
 import { writeAuditLog } from "@/lib/admin-api";
+import { readOnboardingJson, validateOnboardingImage } from "@/lib/onboarding-image";
 
 // Allowed fields for PATCH (mass-assignment protection — S1 fix).
 // Types are validated explicitly below; sanitizeInput alone only filters keys.
@@ -28,7 +29,7 @@ function sanitizeOnboardingUpdate(body: Record<string, any>): Record<string, any
   if (typeof body.subtitleEn === "string") safe.subtitleEn = body.subtitleEn.slice(0, 300);
   if (typeof body.tagEn === "string") safe.tagEn = body.tagEn.slice(0, 50);
   if (typeof body.bulletsEn === "string") safe.bulletsEn = body.bulletsEn.slice(0, 2000);
-  if (typeof body.image === "string") safe.image = body.image.slice(0, 100000); // data URL can be large
+  // Image values are validated separately with byte and file-signature checks.
 
   // Enum fields
   if (typeof body.accent === "string" && (VALID_ACCENTS as readonly string[]).includes(body.accent)) {
@@ -56,19 +57,27 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   const before = await db.onboardingSlide.findUnique({ where: { id } });
   if (!before) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
-  const body = await req.json();
+  const parsed = await readOnboardingJson(req);
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status, headers: { "Cache-Control": "no-store" } });
+  const body = parsed.value;
   const { imageBase64, ...rest } = body;
 
-  // Cloudflare Workers has no filesystem; image uploads are stored as data URLs
-  // directly in the D1 `OnboardingSlide.image` column.
-  if (typeof imageBase64 === "string" && imageBase64.startsWith("data:")) {
-    rest.image = imageBase64;
+  const imageWasProvided = Object.prototype.hasOwnProperty.call(rest, "image") ||
+    (typeof imageBase64 === "string" && imageBase64.length > 0);
+  let validatedImage: string | undefined;
+  if (imageWasProvided) {
+    const candidate = typeof imageBase64 === "string" && imageBase64 ? imageBase64 : rest.image;
+    const imageResult = validateOnboardingImage(candidate);
+    if (!imageResult.ok) return NextResponse.json({ error: imageResult.error }, { status: 400 });
+    validatedImage = imageResult.value;
   }
 
   // S1 FIX: sanitize + validate — only whitelisted fields with correct types
   // are passed to update(). Previously, the entire request body (rest) was
   // passed directly, allowing mass-assignment of id, createdAt, etc.
   const safe = sanitizeOnboardingUpdate(rest);
+  delete safe.image;
+  if (validatedImage !== undefined) safe.image = validatedImage;
   if (Object.keys(safe).length === 0) {
     return NextResponse.json({ error: "هیچ فیلد معتبری برای به‌روزرسانی ارسال نشده است" }, { status: 400 });
   }
