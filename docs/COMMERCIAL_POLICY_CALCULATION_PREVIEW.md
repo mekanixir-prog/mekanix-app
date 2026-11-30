@@ -2,9 +2,10 @@
 
 ## Scope and safety
 
-`calculateCommercial-policy-preview` is a deterministic, integer-IRR preview helper. It is intentionally not connected to invoice totals, payment, wallet, ledger, escrow, settlement, withdrawal or payout code.
+`calculateCommercialPolicyPreview` is a deterministic, integer-IRR preview helper. It is intentionally not connected to invoice totals, payment, wallet, ledger, escrow, settlement, withdrawal or payout code.
 
 - Every result is marked `PREVIEW_ONLY` and `executable: false`.
+- The policy version must be a positive safe integer before it is returned as provenance.
 - Commission preview uses eligible labor only. Emergency surcharge inclusion and discount basis follow the versioned policy.
 - Parts, dispatch, inspection, tax and third-party amounts are never added to the commission base.
 - Tax preview is produced only for service codes explicitly classified as taxable. Exempt and unclassified codes produce zero tax preview.
