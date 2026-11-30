@@ -22,7 +22,7 @@ export function AdminVerification() {
     load();
   };
   const verifyCert = async (tk: Technician, certId: string, verified: boolean) => {
-    // Update certification via technician update (certifications are nested; use direct patch through admin)
+    // Use the technician-scoped admin endpoint; generic nested writes are not accepted.
     try {
       await api.adminUpdateTechnicianCertification(tk.id, certId, !verified);
       toast.success(t("admin.verification.certUpdated"));
