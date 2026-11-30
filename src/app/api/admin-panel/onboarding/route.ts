@@ -19,18 +19,19 @@ export async function POST(req: Request) {
   const parsed = await readOnboardingJson(req);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status, headers: { "Cache-Control": "no-store" } });
   const body = parsed.value;
-  const db = await getDbForLib();
   const { image, imageBase64, titleFa, subtitleFa, tagFa, bulletsFa, titleEn, subtitleEn, tagEn, bulletsEn, accent, order, active } = body;
 
   if (typeof titleFa !== "string" || !titleFa.trim() || typeof subtitleFa !== "string" || !subtitleFa.trim()) {
     return NextResponse.json({ error: "عنوان و زیرعنوان فارسی الزامی است" }, { status: 400 });
   }
+  if (imageBase64 !== undefined && typeof imageBase64 !== "string") return NextResponse.json({ error: "داده تصویر نامعتبر است" }, { status: 400 });
   const imageCandidate = typeof imageBase64 === "string" && imageBase64 ? imageBase64 : image;
   const imageResult = validateOnboardingImage(imageCandidate);
   if (!imageResult.ok) return NextResponse.json({ error: imageResult.error }, { status: 400 });
 
   // Validated image data is stored as a data URL for D1/Workers compatibility.
   const imagePath = imageResult.value;
+  const db = await getDbForLib();
 
   const lastSlide = await db.onboardingSlide.findFirst({ orderBy: { order: "desc" }, select: { order: true } });
   const newOrder = order ?? (lastSlide?.order ?? 0) + 1;
