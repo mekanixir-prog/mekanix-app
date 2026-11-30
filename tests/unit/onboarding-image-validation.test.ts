@@ -3,6 +3,11 @@ import { readOnboardingJson, validateOnboardingImage } from "@/lib/onboarding-im
 
 
 describe("validateOnboardingImage", () => {
+  it("accepts supported image signatures", () => {
+    expect(validateOnboardingImage("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB").ok).toBe(true);
+    expect(validateOnboardingImage("data:image/jpeg;base64,/9j/").ok).toBe(true);
+  });
+
   it("allows empty, internal and HTTPS image references", () => {
     expect(validateOnboardingImage("").ok).toBe(true);
     expect(validateOnboardingImage("/images/slide.webp").ok).toBe(true);
