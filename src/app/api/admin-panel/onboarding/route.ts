@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getDbForLib } from "@/lib/db-access";
 import { getAdminFromRequest, hasValidAdminCookieCsrf } from "@/lib/admin-auth";
 import { writeAuditLog } from "@/lib/admin-api";
+import { readOnboardingJson, validateOnboardingImage } from "@/lib/onboarding-image";
 
 export async function GET(req: Request) {
   const session = await getAdminFromRequest(req);
@@ -15,22 +16,21 @@ export async function POST(req: Request) {
   if (!hasValidAdminCookieCsrf(req)) return NextResponse.json({ error: "درخواست از مبدأ نامعتبر است" }, { status: 403 });
   const session = await getAdminFromRequest(req);
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  const body = await req.json();
+  const parsed = await readOnboardingJson(req);
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status, headers: { "Cache-Control": "no-store" } });
+  const body = parsed.value;
   const db = await getDbForLib();
   const { image, imageBase64, titleFa, subtitleFa, tagFa, bulletsFa, titleEn, subtitleEn, tagEn, bulletsEn, accent, order, active } = body;
 
-  if (!titleFa || !subtitleFa) return NextResponse.json({ error: "titleFa and subtitleFa required" }, { status: 400 });
-
-  // Cloudflare Workers has no filesystem; image uploads are stored as data URLs
-  // directly in the D1 `OnboardingSlide.image` column. The data: URL is
-  // returned to clients verbatim and rendered inline.
-  //
-  // (Previously this wrote the decoded bytes to public/onboarding/<file>
-  // via fs.writeFileSync — that path is no longer available on Workers.)
-  let imagePath = image || "";
-  if (imageBase64?.startsWith("data:")) {
-    imagePath = imageBase64;
+  if (typeof titleFa !== "string" || !titleFa.trim() || typeof subtitleFa !== "string" || !subtitleFa.trim()) {
+    return NextResponse.json({ error: "عنوان و زیرعنوان فارسی الزامی است" }, { status: 400 });
   }
+  const imageCandidate = typeof imageBase64 === "string" && imageBase64 ? imageBase64 : image;
+  const imageResult = validateOnboardingImage(imageCandidate);
+  if (!imageResult.ok) return NextResponse.json({ error: imageResult.error }, { status: 400 });
+
+  // Validated image data is stored as a data URL for D1/Workers compatibility.
+  const imagePath = imageResult.value;
 
   const lastSlide = await db.onboardingSlide.findFirst({ orderBy: { order: "desc" }, select: { order: true } });
   const newOrder = order ?? (lastSlide?.order ?? 0) + 1;
