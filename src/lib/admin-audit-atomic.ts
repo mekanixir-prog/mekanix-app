@@ -13,7 +13,7 @@ type D1Database = { prepare(sql: string): D1Statement; batch(statements: D1State
 
 function auditEnvelope(context: AuditContext, outcome: "SUCCESS" | "IN_PROGRESS") {
   const rawRequestId = context.req.headers.get("x-request-id") || "";
-  const requestId = rawRequestId.replace(/[\\u0000-\\u001f\\u007f]/g, " ").replace(/\\s+/g, " ").trim().slice(0, 128) || crypto.randomUUID();
+  const requestId = rawRequestId.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 128) || crypto.randomUUID();
   return JSON.stringify({
     actor: { id: context.actor.id, role: context.actor.role },
     requestId,
