@@ -36,6 +36,19 @@ export async function POST(req: Request) {
   const lastSlide = await db.onboardingSlide.findFirst({ orderBy: { order: "desc" }, select: { order: true } });
   const newOrder = order ?? (lastSlide?.order ?? 0) + 1;
 
+  try {
+    await writeAuditLog({
+      session,
+      action: "ATTEMPT_CREATE_ONBOARDING_SLIDE",
+      entity: "OnboardingSlide",
+      after: { order: newOrder, titleFa, active: typeof active === "boolean" ? active : true, accent: typeof accent === "string" ? accent : "amber", hasImage: Boolean(imagePath) },
+      req,
+      strict: true,
+    });
+  } catch {
+    return NextResponse.json({ error: "ثبت سابقه حسابرسی ممکن نیست؛ اسلاید ایجاد نشد" }, { status: 503, headers: { "Cache-Control": "no-store" } });
+  }
+
   const slide = await db.onboardingSlide.create({
     data: {
       order: newOrder, image: imagePath,
