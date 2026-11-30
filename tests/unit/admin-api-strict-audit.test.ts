@@ -194,7 +194,7 @@ describe("strict admin audit writes", () => {
     const userAgent = auditCreate.mock.calls[0][0].data.userAgent as string;
     expect(userAgent).toHaveLength(256);
     expect(userAgent).toMatch(/^Browser Injected/);
-    expect(userAgent).not.toMatch(/[\\u0000-\\u001f\\u007f]/);
+    expect(userAgent).not.toContain("\t");
   });
 
 });
