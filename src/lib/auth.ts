@@ -13,7 +13,7 @@ import { SignJWT, jwtVerify } from "jose";
 import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { getDbForLib } from "./db-access";
-import { getClientId } from "./client-ip";
+import { getClientId, getSafeUserAgent } from "./client-ip";
 
 // ──────────── JWT ────────────
 
@@ -80,10 +80,9 @@ function hashToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }
 
-/** Extract the User-Agent header (best-effort device label). */
+/** Extract a bounded, normalized device label from an untrusted User-Agent. */
 function getDeviceFromRequest(req?: Request): string | null {
-  if (!req) return null;
-  return req.headers.get("user-agent") ?? null;
+  return getSafeUserAgent(req);
 }
 
 /** Store only an edge-derived IP; never trust caller-controlled headers in production. */
@@ -136,7 +135,7 @@ export async function createSession(payload: Session, req?: Request): Promise<st
 
 export async function verifySession(token: string): Promise<Session | null> {
   // 1. Verify JWT signature + expiry first. If the JWT itself is invalid
-  //    (bad signature, expired, malformed), nothing else matters.
+  // (bad signature, expired, malformed), nothing else matters.
   let payload;
   try {
     ({ payload } = await jwtVerify(token, getSecret(), { algorithms: ["HS256"] }));
@@ -296,7 +295,7 @@ export function requireRole(
 }
 
 // ──────────── requireOwnership ────────────
-// Object-level authorization (BOLA protection).
+// Check if user owns a vehicle
 // Resolves the authenticated user to their Customer or Technician profile.
 
 export async function getCustomerFromSession(session: Session) {
