@@ -85,7 +85,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
 
   const updated = await db.onboardingSlide.update({ where: { id }, data: safe });
   await writeAuditLog({ session, action: "UPDATE_ONBOARDING_SLIDE", entity: "OnboardingSlide", entityId: id, before: auditSlide(before), after: auditSlide(updated), req });
-  return NextResponse.json(updated);
+  return NextResponse.json(updated, { headers: { "Cache-Control": "no-store" } });
 }
 
 export async function DELETE(req: Request, ctx: { params: Promise<{ id: string }> }) {
@@ -99,5 +99,5 @@ export async function DELETE(req: Request, ctx: { params: Promise<{ id: string }
   if (!before) return NextResponse.json({ error: "Not found" }, { status: 404 });
   await db.onboardingSlide.delete({ where: { id } });
   await writeAuditLog({ session, action: "DELETE_ONBOARDING_SLIDE", entity: "OnboardingSlide", entityId: id, before: auditSlide(before), req });
-  return NextResponse.json({ ok: true });
+  return NextResponse.json({ ok: true }, { headers: { "Cache-Control": "no-store" } });
 }
