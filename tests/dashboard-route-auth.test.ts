@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { NextResponse } from "next/server";
 
 const mocks = vi.hoisted(() => ({
   requireAuth: vi.fn(),
@@ -18,6 +19,16 @@ import { GET } from "@/app/api/dashboard/route";
 describe("GET /api/dashboard authorization", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it("marks authentication failures as non-cacheable", async () => {
+    mocks.requireAuth.mockResolvedValue(
+      NextResponse.json({ error: "unauthorized" }, { status: 401 }),
+    );
+    const response = await GET(new Request("https://mekanix.test/api/dashboard"));
+    expect(response.status).toBe(401);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(mocks.getDbForLib).not.toHaveBeenCalled();
   });
 
   it.each(["CUSTOMER", "TECHNICIAN", "FLEET_MANAGER", "PARTNER"])(
