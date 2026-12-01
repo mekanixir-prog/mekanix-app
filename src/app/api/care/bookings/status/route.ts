@@ -6,13 +6,19 @@ import { requireAuth } from "@/lib/api-helpers";
 // Read-only proof used by the offline reconciliation center. A booking row
 // alone is not enough: its frozen pricing snapshot and creation event must
 // also be present and linked to the same booking.
+function noStoreJson(body: unknown, init?: ResponseInit) {
+  const headers = new Headers(init?.headers);
+  headers.set("Cache-Control", "no-store");
+  return NextResponse.json(body, { ...init, headers });
+}
+
 export async function GET(req: Request) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
 
   const key = new URL(req.url).searchParams.get("key")?.trim() ?? "";
   if (!/^[A-Za-z0-9._:-]{8,128}$/.test(key)) {
-    return NextResponse.json({ error: "کلید رزرو نامعتبر است" }, { status: 400 });
+    return noStoreJson({ error: "کلید رزرو نامعتبر است" }, { status: 400 });
   }
 
   const db = await getDbForLib();
@@ -28,10 +34,10 @@ export async function GET(req: Request) {
   });
 
   if (!booking) {
-    return NextResponse.json({ state: "NOT_COMMITTED", retryAllowed: true });
+    return noStoreJson({ state: "NOT_COMMITTED", retryAllowed: true });
   }
   if (booking.userId !== session.userId) {
-    return NextResponse.json({ state: "KEY_CONFLICT" }, { status: 409 });
+    return noStoreJson({ state: "KEY_CONFLICT" }, { status: 409 });
   }
 
   const [snapshot, event] = await Promise.all([
@@ -52,13 +58,13 @@ export async function GET(req: Request) {
     !event ||
     event.bookingId !== booking.id
   ) {
-    return NextResponse.json(
+    return noStoreJson(
       { state: "RECONCILIATION_REQUIRED", bookingCode: booking.code },
       { status: 409 }
     );
   }
 
-  return NextResponse.json({
+  return noStoreJson({
     state: "COMMITTED",
     booking: { id: booking.id, code: booking.code },
   });
