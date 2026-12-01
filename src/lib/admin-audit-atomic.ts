@@ -1,5 +1,8 @@
 import type { PrismaClient } from "@prisma/client";
 import { getD1Binding } from "@/lib/idempotency";
+import { redactAuditSnapshot } from "./audit-redaction";
+import { getClientId, getSafeUserAgent } from "./client-ip";
+export { redactAuditSnapshot } from "./audit-redaction";
 
 type AuditActor = { id: string; role: string };
 type AuditContext = { actor: AuditActor; req: Request; action: string; entity: string; entityId: string; snapshot: unknown };
@@ -7,26 +10,10 @@ type AuditContext = { actor: AuditActor; req: Request; action: string; entity: s
 type D1Statement = { bind: (...values: unknown[]) => D1Statement };
 type D1Database = { prepare(sql: string): D1Statement; batch(statements: D1Statement[]): Promise<unknown[]> };
 
-const sensitiveKey = /(password|passwd|otp|secret|token|authorization|cookie|payment.?payload|gateway.?payload|card.?number|cvv|cvc|iban|account.?number|balance|amount|base.?price|price|rate|fee|financial)/i;
-
-export function redactAuditSnapshot(value: unknown): unknown {
-  if (Array.isArray(value)) return value.slice(0, 50).map(redactAuditSnapshot);
-  if (!value || typeof value !== "object") {
-    if (typeof value === "string") return value.slice(0, 500);
-    if (typeof value === "number" || typeof value === "boolean" || value === null) return value;
-    return undefined;
-  }
-  const result: Record<string, unknown> = {};
-  for (const [key, nested] of Object.entries(value as Record<string, unknown>)) {
-    if (sensitiveKey.test(key)) continue;
-    const redacted = redactAuditSnapshot(nested);
-    if (redacted !== undefined) result[key] = redacted;
-  }
-  return result;
-}
 
 function auditEnvelope(context: AuditContext, outcome: "SUCCESS" | "IN_PROGRESS") {
-  const requestId = context.req.headers.get("x-request-id")?.trim().slice(0, 128) || crypto.randomUUID();
+  const rawRequestId = context.req.headers.get("x-request-id") || "";
+  const requestId = rawRequestId.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 128) || crypto.randomUUID();
   return JSON.stringify({
     actor: { id: context.actor.id, role: context.actor.role },
     requestId,
@@ -44,8 +31,8 @@ function auditValues(context: AuditContext, id: string, createdAt: string, outco
     context.entityId,
     null,
     auditEnvelope(context, outcome),
-    context.req.headers.get("cf-connecting-ip") || null,
-    context.req.headers.get("user-agent") || null,
+    (getClientId(context.req) === "anonymous" ? null : getClientId(context.req)),
+    getSafeUserAgent(context.req),
     createdAt,
   ] as const;
 }
@@ -97,8 +84,8 @@ export async function createCarePackageWithAudit(
     const created = await tx.servicePackage.create({ data: { id, ...input } });
     await tx.auditLog.create({ data: {
       id: auditId, adminId: actor.id, action: context.action, entity: context.entity, entityId: id,
-      before: null, after: auditEnvelope(context, "SUCCESS"), ipAddress: req.headers.get("cf-connecting-ip"),
-      userAgent: req.headers.get("user-agent"),
+      before: null, after: auditEnvelope(context, "SUCCESS"), ipAddress: (getClientId(req) === "anonymous" ? null : getClientId(req)),
+      userAgent: getSafeUserAgent(req),
     } });
     return created;
   });
@@ -131,8 +118,8 @@ export async function createMaintenanceRuleWithAudit(
     const created = await tx.maintenanceRule.create({ data: { id, ...input } });
     await tx.auditLog.create({ data: {
       id: auditId, adminId: actor.id, action: context.action, entity: context.entity, entityId: id,
-      before: null, after: auditEnvelope(context, "SUCCESS"), ipAddress: req.headers.get("cf-connecting-ip"),
-      userAgent: req.headers.get("user-agent"),
+      before: null, after: auditEnvelope(context, "SUCCESS"), ipAddress: (getClientId(req) === "anonymous" ? null : getClientId(req)),
+      userAgent: getSafeUserAgent(req),
     } });
     return created;
   });
@@ -170,7 +157,7 @@ export async function writeMechanicReviewClaimAudit(
         id: auditId, adminId: actor.id, action, entity: "MechanicApplication", entityId: applicationId,
         before: JSON.stringify({ status: expectedStatus }),
         after: auditEnvelope(context, "IN_PROGRESS"),
-        ipAddress: req.headers.get("cf-connecting-ip"), userAgent: req.headers.get("user-agent"),
+        ipAddress: (getClientId(req) === "anonymous" ? null : getClientId(req)), userAgent: getSafeUserAgent(req),
       } });
     }
     return claim.count;
@@ -262,7 +249,7 @@ export async function finalizeMechanicApprovalWithAudit(
       create: {
         id: auditId, adminId: actor.id, action: context.action, entity: context.entity, entityId: applicationId,
         before: JSON.stringify({ status: application.status }), after: auditEnvelope(context, "SUCCESS"),
-        ipAddress: req.headers.get("cf-connecting-ip"), userAgent: req.headers.get("user-agent"),
+        ipAddress: (getClientId(req) === "anonymous" ? null : getClientId(req)), userAgent: getSafeUserAgent(req),
       },
       update: {},
     });
@@ -322,7 +309,7 @@ export async function finalizeMechanicRejectionWithAudit(
       create: {
         id: auditId, adminId: actor.id, action: context.action, entity: context.entity, entityId: applicationId,
         before: JSON.stringify({ status: application.status }), after: auditEnvelope(context, "SUCCESS"),
-        ipAddress: req.headers.get("cf-connecting-ip"), userAgent: req.headers.get("user-agent"),
+        ipAddress: (getClientId(req) === "anonymous" ? null : getClientId(req)), userAgent: getSafeUserAgent(req),
       },
       update: {},
     });

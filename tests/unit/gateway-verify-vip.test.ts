@@ -92,6 +92,7 @@ describe("VIP gateway simulator verification", () => {
   it("creates a payment from the persisted server-owned attempt amount", async () => {
     const response = await POST(request({ code: "PG-test", otp: "1234", amount: 1, userId: "attacker" }));
     expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
     const body = await response.json();
     expect(body.paymentId).toBe("payment-1");
     expect(body.amount).toBe(100_000);

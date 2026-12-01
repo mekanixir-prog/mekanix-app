@@ -5,6 +5,12 @@ import { isSafeStoredIrrAmount, maskFinancialFields, sumVerifiedPositiveIrrAmoun
 
 // GET: list user's referrals + stats.
 // referrerId is derived from the session — the `userId` query param is IGNORED (BOLA protection).
+function noStoreJson(body: unknown, init?: ResponseInit) {
+  const headers = new Headers(init?.headers);
+  headers.set("Cache-Control", "no-store");
+  return NextResponse.json(body, { ...init, headers });
+}
+
 export async function GET(req: Request) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
@@ -34,7 +40,7 @@ export async function GET(req: Request) {
       ? sumVerifiedPositiveIrrAmounts(referrals.filter((r) => r.status === "first_job" && !r.rewardClaimed).map((r) => r.rewardAmount))
       : null,
   };
-  return NextResponse.json({ referrals: safeReferrals, stats });
+  return noStoreJson({ referrals: safeReferrals, stats });
 }
 
 // POST: get-or-create a referral code for the authenticated user.
@@ -48,7 +54,7 @@ export async function POST(req: Request) {
 
   // Check if user already has a referral code
   const existing = await db.referral.findFirst({ where: { referrerId: userId } });
-  if (existing) return NextResponse.json({ code: existing.code });
+  if (existing) return noStoreJson({ code: existing.code });
 
   // Generate a unique code based on user's phone/name
   const user = await db.user.findUnique({ where: { id: userId } });
@@ -57,7 +63,7 @@ export async function POST(req: Request) {
   const referral = await db.referral.create({
     data: { code, referrerId: userId, status: "pending" },
   });
-  return NextResponse.json({ code: referral.code });
+  return noStoreJson({ code: referral.code });
 }
 
 // PATCH: claim a reward. The referralId must belong to the authenticated user (referrer).
@@ -70,41 +76,41 @@ export async function PATCH(req: Request) {
   try {
     body = await req.json();
   } catch {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+    return noStoreJson({ error: "Invalid JSON body" }, { status: 400 });
   }
 
   const { referralId, action } = body;
   if (action !== "claim" || typeof referralId !== "string" || !referralId) {
-    return NextResponse.json({ error: "Invalid action" }, { status: 400 });
+    return noStoreJson({ error: "Invalid action" }, { status: 400 });
   }
 
   const db = await getDbForLib();
 
   // BOLA: the referral must belong to this user (as the referrer)
   const referral = await db.referral.findUnique({ where: { id: referralId } });
-  if (!referral) return NextResponse.json({ error: "Referral not found" }, { status: 404 });
+  if (!referral) return noStoreJson({ error: "Referral not found" }, { status: 404 });
   if (referral.referrerId !== session.userId) {
-    return NextResponse.json({ error: "دسترسی مجاز نیست" }, { status: 403 });
+    return noStoreJson({ error: "دسترسی مجاز نیست" }, { status: 403 });
   }
 
   // Self-referral prevention
   if (referral.referredUserId && referral.referredUserId === session.userId) {
-    return NextResponse.json({ error: "ارجاع به خود مجاز نیست" }, { status: 400 });
+    return noStoreJson({ error: "ارجاع به خود مجاز نیست" }, { status: 400 });
   }
 
   if (referral.financialUnitStatus !== "VERIFIED_IRR" || !isSafeStoredIrrAmount(referral.rewardAmount) || Number(referral.rewardAmount) <= 0) {
-    return NextResponse.json({ error: "منشأ مالی پاداش ارجاع تأیید نشده است", code: "REFERRAL_REWARD_PROVENANCE_UNVERIFIED" }, { status: 409 });
+    return noStoreJson({ error: "منشأ مالی پاداش ارجاع تأیید نشده است", code: "REFERRAL_REWARD_PROVENANCE_UNVERIFIED" }, { status: 409 });
   }
 
   if (referral.status !== "first_job" || referral.rewardClaimed) {
-    return NextResponse.json({ error: "این پاداش قابل دریافت نیست" }, { status: 400 });
+    return noStoreJson({ error: "این پاداش قابل دریافت نیست" }, { status: 400 });
   }
 
   // Claiming a reward without atomically crediting the verified wallet and
   // writing its immutable ledger entry would falsely report a settlement.
   // Keep this mutation closed until the owner approves the accounting contract
   // and the Prisma/D1 atomic settlement implementation is available.
-  return NextResponse.json(
+  return noStoreJson(
     {
       error: "تسویهٔ پاداش معرفی هنوز آماده نیست؛ تا تکمیل ثبت اتمیک اعتبار کیف پول، امکان دریافت وجود ندارد",
       code: "REFERRAL_REWARD_SETTLEMENT_NOT_IMPLEMENTED",

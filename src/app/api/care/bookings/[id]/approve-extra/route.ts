@@ -12,6 +12,12 @@ import {
   decideCareExtraApprovalAtomically,
 } from "@/lib/care-extra-approval-atomic";
 
+function noStoreJson(body: unknown, init?: ResponseInit) {
+  const headers = new Headers(init?.headers);
+  headers.set("Cache-Control", "no-store");
+  return NextResponse.json(body, { ...init, headers });
+}
+
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
@@ -21,14 +27,14 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   try {
     body = await req.json();
   } catch {
-    return NextResponse.json({ error: "بدنه JSON نامعتبر است" }, { status: 400 });
+    return noStoreJson({ error: "بدنه JSON نامعتبر است" }, { status: 400 });
   }
   if (!body || typeof body !== "object" || Array.isArray(body)) {
-    return NextResponse.json({ error: "بدنه درخواست نامعتبر است" }, { status: 400 });
+    return noStoreJson({ error: "بدنه درخواست نامعتبر است" }, { status: 400 });
   }
   const approvalId = (body as Record<string, unknown>).approvalId;
   if (typeof approvalId !== "string" || !approvalId.trim() || approvalId.length > 128) {
-    return NextResponse.json({ error: "شناسه تأییدیه معتبر الزامی است" }, { status: 400 });
+    return noStoreJson({ error: "شناسه تأییدیه معتبر الزامی است" }, { status: 400 });
   }
 
   const authz = await requireBookingOwner(session, id);
@@ -39,19 +45,19 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     where: { id },
     select: { id: true, status: true },
   });
-  if (!booking) return NextResponse.json({ error: "سفارش یافت نشد" }, { status: 404 });
+  if (!booking) return noStoreJson({ error: "سفارش یافت نشد" }, { status: 404 });
 
   const approval = await db.customerApproval.findUnique({ where: { id: approvalId } });
-  if (!approval) return NextResponse.json({ error: "تأییدیه یافت نشد" }, { status: 404 });
+  if (!approval) return noStoreJson({ error: "تأییدیه یافت نشد" }, { status: 404 });
   if (approval.bookingId !== id) {
-    return NextResponse.json({ error: "این تأییدیه متعلق به این سفارش نیست" }, { status: 403 });
+    return noStoreJson({ error: "این تأییدیه متعلق به این سفارش نیست" }, { status: 403 });
   }
 
   if (approval.financialUnitStatus !== "VERIFIED_IRR") {
-    return NextResponse.json({ error: "واحد و منشأ مالی این پیشنهاد تأیید نشده است", code: "CARE_EXTRA_PRICE_PROVENANCE_UNVERIFIED" }, { status: 409 });
+    return noStoreJson({ error: "واحد و منشأ مالی این پیشنهاد تأیید نشده است", code: "CARE_EXTRA_PRICE_PROVENANCE_UNVERIFIED" }, { status: 409 });
   }
   if (!isValidApprovalTransition(approval.status, "CUSTOMER_APPROVED")) {
-    return NextResponse.json(
+    return noStoreJson(
       {
         error: `امکان تأیید پیشنهاد در وضعیت ${approval.status} وجود ندارد`,
         currentStatus: approval.status,
@@ -60,7 +66,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     );
   }
   if (!isValidTransition(session.role, booking.status, "APPROVED")) {
-    return NextResponse.json(
+    return noStoreJson(
       {
         error: `انتقال وضعیت مجاز نیست: ${booking.status} → APPROVED برای نقش ${session.role}`,
         currentStatus: booking.status,
@@ -78,10 +84,10 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       actorUserId: session.userId,
       decision: "CUSTOMER_APPROVED",
     });
-    return NextResponse.json({ ok: true, approval: maskFinancialFields(updatedApproval, ["partPrice", "laborPrice", "totalPrice"]) });
+    return noStoreJson({ ok: true, approval: maskFinancialFields(updatedApproval, ["partPrice", "laborPrice", "totalPrice"]) });
   } catch (error) {
     if (error instanceof CareExtraApprovalConflictError) {
-      return NextResponse.json(
+      return noStoreJson(
         { error: "وضعیت پیشنهاد یا سفارش هم‌زمان تغییر کرده است؛ صفحه را تازه‌سازی کنید" },
         { status: 409 },
       );

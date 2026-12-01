@@ -8,30 +8,36 @@ import { isValidIranianSheba } from "@/lib/iranian-iban";
 import { getApprovedIrrWithdrawalPolicy, isValidIrrWithdrawalAmount } from "@/lib/money/withdrawal-policy";
 import { isSafeNonNegativeStoredIrrAmount, maskFinancialFields } from "@/lib/money/financial-read-mask";
 
+function noStoreJson(body: unknown, init?: ResponseInit) {
+  const headers = new Headers(init?.headers);
+  headers.set("Cache-Control", "no-store");
+  return NextResponse.json(body, { ...init, headers });
+}
+
 export async function POST(req: Request) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
 
   if (session.role !== "TECHNICIAN") {
-    return NextResponse.json({ error: "فقط مکانیک‌ها می‌توانند برداشت کنند" }, { status: 403 });
+    return noStoreJson({ error: "فقط مکانیک‌ها می‌توانند برداشت کنند" }, { status: 403 });
   }
 
   let body: Record<string, unknown>;
   try {
     body = await req.json();
   } catch {
-    return NextResponse.json({ error: "بدنه درخواست نامعتبر است" }, { status: 400 });
+    return noStoreJson({ error: "بدنه درخواست نامعتبر است" }, { status: 400 });
   }
 
   if (!body || typeof body !== "object" || Array.isArray(body)) {
-    return NextResponse.json({ error: "بدنه درخواست نامعتبر است" }, { status: 400 });
+    return noStoreJson({ error: "بدنه درخواست نامعتبر است" }, { status: 400 });
   }
 
   const amount = typeof body.amount === "number" ? body.amount : Number.NaN;
   const production = process.env.NODE_ENV === "production";
   const withdrawalPolicy = production ? getApprovedIrrWithdrawalPolicy() : null;
   if (production && !withdrawalPolicy) {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "سیاست حداقل و حداکثر برداشت ریالی هنوز تصویب و پیکربندی نشده است", code: "IRR_WITHDRAWAL_POLICY_UNAPPROVED" },
       { status: 503 },
     );
@@ -52,7 +58,7 @@ export async function POST(req: Request) {
     ? isValidIrrWithdrawalAmount(amount, withdrawalPolicy!)
     : Number.isSafeInteger(amount) && amount > 0 && amount <= 10_000;
   if (!validAmount) {
-    return NextResponse.json(
+    return noStoreJson(
       { error: production
         ? "مبلغ باید عدد صحیح ریالی و در محدوده مصوب برداشت باشد"
         : "مبلغ باید عدد صحیح مثبت باشد" },
@@ -60,7 +66,7 @@ export async function POST(req: Request) {
     );
   }
   if (!idempotencyKey || idempotencyKey.length < 8 || idempotencyKey.length > 128) {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "کلید یکتای درخواست لازم است؛ برای هر درخواست برداشت یک شناسه ثابت ارسال کنید" },
       { status: 400 }
     );
@@ -70,7 +76,7 @@ export async function POST(req: Request) {
     !isValidIranianSheba(shebaNumber) ||
     (bankName !== null && bankName.length > 100)
   ) {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "فعلاً فقط برداشت بانکی با شبای معتبر امکان‌پذیر است" },
       { status: 400 },
     );
@@ -78,7 +84,7 @@ export async function POST(req: Request) {
 
   const technician = await getTechnicianFromSession(session);
   if (!technician) {
-    return NextResponse.json({ error: "پروفایل مکانیک یافت نشد" }, { status: 404 });
+    return noStoreJson({ error: "پروفایل مکانیک یافت نشد" }, { status: 404 });
   }
 
   const db = await getDbForLib();
@@ -87,10 +93,10 @@ export async function POST(req: Request) {
     select: { id: true, balance: true, financialUnitStatus: true },
   });
   if (!wallet) {
-    return NextResponse.json({ error: "کیف پول یافت نشد" }, { status: 404 });
+    return noStoreJson({ error: "کیف پول یافت نشد" }, { status: 404 });
   }
   if (wallet.financialUnitStatus !== "VERIFIED_IRR" || !isSafeNonNegativeStoredIrrAmount(wallet.balance)) {
-    return NextResponse.json({ error: "منشأ مالی موجودی کیف پول تأیید نشده است؛ برداشت تا زمان تطبیق سوابق مسدود است", code: "WALLET_FINANCIAL_PROVENANCE_UNVERIFIED" }, { status: 503 });
+    return noStoreJson({ error: "منشأ مالی موجودی کیف پول تأیید نشده است؛ برداشت تا زمان تطبیق سوابق مسدود است", code: "WALLET_FINANCIAL_PROVENANCE_UNVERIFIED" }, { status: 503 });
   }
 
   // A retry with the same key returns the original request and never debits again.
@@ -101,9 +107,9 @@ export async function POST(req: Request) {
     if (existing.walletId !== wallet.id || Number(existing.amount) !== amount ||
         existing.method !== method || existing.cardNumber !== maskedCardNumber ||
         existing.bankName !== bankName || existing.shebaNumber !== shebaNumber) {
-      return NextResponse.json({ error: "کلید درخواست قبلاً برای عملیات دیگری استفاده شده است" }, { status: 409 });
+      return noStoreJson({ error: "کلید درخواست قبلاً برای عملیات دیگری استفاده شده است" }, { status: 409 });
     }
-    return NextResponse.json({ withdrawal: maskFinancialFields(existing, ["amount"]), newBalance: Number(wallet.balance), idempotent: true });
+    return noStoreJson({ withdrawal: maskFinancialFields(existing, ["amount"]), newBalance: Number(wallet.balance), idempotent: true });
   }
 
   const clientId = getClientId(req);
@@ -113,13 +119,13 @@ export async function POST(req: Request) {
     RATE_LIMITS.WITHDRAW.windowMs
   );
   if (rl.unavailable) {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "سرویس محدودسازی درخواست موقتاً در دسترس نیست" },
       { status: 503, headers: { "Retry-After": "30" } }
     );
   }
   if (!rl.success) {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "درخواست‌های برداشت بیش از حد، بعداً دوباره تلاش کنید" },
       { status: 429, headers: { "Retry-After": String(Math.ceil(rl.resetMs / 1000)) } }
     );
@@ -143,17 +149,17 @@ export async function POST(req: Request) {
       if (withdrawal.walletId !== wallet.id || Number(withdrawal.amount) !== amount ||
           withdrawal.method !== method || withdrawal.cardNumber !== maskedCardNumber ||
           withdrawal.bankName !== bankName || withdrawal.shebaNumber !== shebaNumber) {
-        return NextResponse.json({ error: "کلید درخواست قبلاً برای عملیات دیگری استفاده شده است" }, { status: 409 });
+        return noStoreJson({ error: "کلید درخواست قبلاً برای عملیات دیگری استفاده شده است" }, { status: 409 });
       }
       const currentWallet = await db.wallet.findUnique({ where: { id: wallet.id }, select: { balance: true, financialUnitStatus: true } });
-      return NextResponse.json({
+      return noStoreJson({
         withdrawal: maskFinancialFields(withdrawal, ["amount"]),
         newBalance: currentWallet?.financialUnitStatus === "VERIFIED_IRR" && isSafeNonNegativeStoredIrrAmount(currentWallet.balance) ? Number(currentWallet.balance) : null,
         idempotent: true,
       });
     }
     if (!created || !withdrawal) {
-      return NextResponse.json({ error: "موجودی کافی نیست یا درخواست هم‌زمان ثبت شده است" }, { status: 400 });
+      return noStoreJson({ error: "موجودی کافی نیست یا درخواست هم‌زمان ثبت شده است" }, { status: 400 });
     }
 
     const updatedWallet = await db.wallet.findUnique({ where: { id: wallet.id }, select: { balance: true, financialUnitStatus: true } });
@@ -177,7 +183,7 @@ export async function POST(req: Request) {
       // A notification failure must not turn a committed withdrawal into an apparent failure.
     }
 
-    return NextResponse.json({ withdrawal: maskFinancialFields(withdrawal, ["amount"]), newBalance });
+    return noStoreJson({ withdrawal: maskFinancialFields(withdrawal, ["amount"]), newBalance });
   } catch (error) {
     // A concurrent request may win the unique idempotency key. Resolve it as a safe retry.
     const raced = await db.withdrawalRequest.findUnique({ where: { idempotencyKey } }).catch(() => null);
@@ -185,14 +191,14 @@ export async function POST(req: Request) {
         raced.method === method && raced.cardNumber === maskedCardNumber &&
         raced.bankName === bankName && raced.shebaNumber === shebaNumber) {
       const currentWallet = await db.wallet.findUnique({ where: { id: wallet.id }, select: { balance: true, financialUnitStatus: true } });
-      return NextResponse.json({
+      return noStoreJson({
         withdrawal: maskFinancialFields(raced, ["amount"]),
         newBalance: currentWallet?.financialUnitStatus === "VERIFIED_IRR" && isSafeNonNegativeStoredIrrAmount(currentWallet.balance) ? Number(currentWallet.balance) : null,
         idempotent: true,
       });
     }
     console.error("[wallets/withdraw] Unexpected withdrawal processing failure", error);
-    return NextResponse.json(
+    return noStoreJson(
       { error: "پردازش درخواست برداشت در حال حاضر ممکن نیست", code: "WITHDRAWAL_PROCESSING_FAILED" },
       { status: 503 },
     );

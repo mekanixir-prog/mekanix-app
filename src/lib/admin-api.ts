@@ -1,4 +1,6 @@
 import { getDbForLib } from "./db-access";
+import { getClientId, getSafeUserAgent } from "./client-ip";
+import { redactAuditSnapshot } from "./audit-redaction";
 import type { AdminSession } from "./admin-auth";
 
 export function getPagination(req: Request) {
@@ -24,16 +26,17 @@ export async function writeAuditLog(opts: {
 }) {
   try {
     const db = await getDbForLib();
+    const clientId = opts.req ? getClientId(opts.req) : "anonymous";
     await db.auditLog.create({
       data: {
         adminId: opts.session.adminId,
         action: opts.action,
         entity: opts.entity,
         entityId: opts.entityId,
-        before: opts.before ? JSON.stringify(opts.before) : null,
-        after: opts.after ? JSON.stringify(opts.after) : null,
-        ipAddress: opts.req?.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || null,
-        userAgent: opts.req?.headers.get("user-agent") || null,
+        before: opts.before ? JSON.stringify(redactAuditSnapshot(opts.before)) : null,
+        after: opts.after ? JSON.stringify(redactAuditSnapshot(opts.after)) : null,
+        ipAddress: clientId === "anonymous" ? null : clientId,
+        userAgent: getSafeUserAgent(opts.req),
       },
     });
   } catch (e) {

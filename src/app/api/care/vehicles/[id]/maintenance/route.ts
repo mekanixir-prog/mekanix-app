@@ -4,6 +4,12 @@ import { requireAuth } from "@/lib/api-helpers";
 import { requireVehicleOwner } from "@/lib/auth";
 
 // GET /api/care/vehicles/[id]/maintenance — next service + recommendations
+function noStoreJson(body: unknown, init?: ResponseInit) {
+  const headers = new Headers(init?.headers);
+  headers.set("Cache-Control", "no-store");
+  return NextResponse.json(body, { ...init, headers });
+}
+
 export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const db = await getDbForLib();
   const session = await requireAuth(req);
@@ -17,7 +23,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
   const careProfile = await db.vehicleCareProfile.findUnique({ where: { vehicleId } });
   const vehicle = await db.vehicle.findUnique({ where: { id: vehicleId } });
 
-  if (!vehicle) return NextResponse.json({ error: "خودرو یافت نشد" }, { status: 404 });
+  if (!vehicle) return noStoreJson({ error: "خودرو یافت نشد" }, { status: 404 });
 
   const currentMileage = careProfile?.currentMileage ?? vehicle.engineHours ?? 0;
 
@@ -70,7 +76,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     orderBy: { dueDate: "asc" },
   });
 
-  return NextResponse.json({
+  return noStoreJson({
     vehicle: {
       id: vehicle.id,
       make: vehicle.make,

@@ -44,6 +44,7 @@ describe("GET /api/care/bookings/status", () => {
   it("returns COMMITTED only when booking, pricing snapshot, and creation event agree", async () => {
     const response = await GET(request());
     expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
     await expect(response.json()).resolves.toEqual({
       state: "COMMITTED",
       booking: { id: "booking-1", code: "CARE-ABC123" },
@@ -60,6 +61,7 @@ describe("GET /api/care/bookings/status", () => {
     mocks.booking.mockResolvedValue(null);
     const response = await GET(request());
     expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
     await expect(response.json()).resolves.toEqual({
       state: "NOT_COMMITTED",
       retryAllowed: true,
@@ -72,6 +74,7 @@ describe("GET /api/care/bookings/status", () => {
     mocks.snapshot.mockResolvedValue(null);
     const response = await GET(request());
     expect(response.status).toBe(409);
+    expect(response.headers.get("cache-control")).toBe("no-store");
     await expect(response.json()).resolves.toMatchObject({
       state: "RECONCILIATION_REQUIRED",
       bookingCode: "CARE-ABC123",
@@ -82,6 +85,7 @@ describe("GET /api/care/bookings/status", () => {
     mocks.booking.mockResolvedValue({ ...booking, userId: "user-2" });
     const response = await GET(request());
     expect(response.status).toBe(409);
+    expect(response.headers.get("cache-control")).toBe("no-store");
     await expect(response.json()).resolves.toEqual({ state: "KEY_CONFLICT" });
     expect(mocks.snapshot).not.toHaveBeenCalled();
   });
@@ -89,6 +93,7 @@ describe("GET /api/care/bookings/status", () => {
   it("validates the key before querying the database", async () => {
     const response = await GET(request("x"));
     expect(response.status).toBe(400);
+    expect(response.headers.get("cache-control")).toBe("no-store");
     expect(mocks.booking).not.toHaveBeenCalled();
   });
 });

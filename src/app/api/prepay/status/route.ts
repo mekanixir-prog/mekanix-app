@@ -7,17 +7,23 @@ import { validatePrepayRecordSet } from "@/lib/prepay-reconciliation";
 
 // Read-only reconciliation lookup. It verifies the job marker and all
 // four financial records written by recordPrepayAtomically().
+function noStoreJson(body: unknown, init?: ResponseInit) {
+  const headers = new Headers(init?.headers);
+  headers.set("Cache-Control", "no-store");
+  return NextResponse.json(body, { ...init, headers });
+}
+
 export async function GET(req: Request) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
 
   if (!["CUSTOMER", "TECHNICIAN", "ADMIN"].includes(session.role)) {
-    return NextResponse.json({ error: "دسترسی به وضعیت پرداخت مجاز نیست" }, { status: 403 });
+    return noStoreJson({ error: "دسترسی به وضعیت پرداخت مجاز نیست" }, { status: 403 });
   }
 
   const jobId = new URL(req.url).searchParams.get("jobId")?.trim() ?? "";
   if (!jobId || jobId.length > 128) {
-    return NextResponse.json({ error: "شناسه کار نامعتبر است" }, { status: 400 });
+    return noStoreJson({ error: "شناسه کار نامعتبر است" }, { status: 400 });
   }
 
   const access = await requireJobParticipant(session, jobId);
@@ -38,7 +44,7 @@ export async function GET(req: Request) {
       financialUnitStatus: true,
     },
   });
-  if (!job) return NextResponse.json({ error: "کار یافت نشد" }, { status: 404 });
+  if (!job) return noStoreJson({ error: "کار یافت نشد" }, { status: 404 });
 
   const safeJob = maskFinancialFields(job as unknown as Record<string, unknown>, [
     "inspectionFee", "travelFee", "platformCommission", "netEarnings",
@@ -73,7 +79,7 @@ export async function GET(req: Request) {
       commissionLedger,
     });
     if (!reconciliation.ok) {
-      return NextResponse.json({
+      return noStoreJson({
         state: "RECONCILIATION_REQUIRED",
         jobId: job.id,
         recordedFinancialRows: recordCount,
@@ -81,7 +87,7 @@ export async function GET(req: Request) {
         reason: reconciliation.reason,
       }, { status: 409 });
     }
-    return NextResponse.json({
+    return noStoreJson({
       state: "COMMITTED",
       prepay: {
         jobId: job.id,
@@ -97,7 +103,7 @@ export async function GET(req: Request) {
   }
 
   if (!job.prepayPaid && recordCount === 0) {
-    return NextResponse.json({
+    return noStoreJson({
       state: "NOT_COMMITTED",
       jobId: job.id,
       // Prepay remains a simulator-only route until issue #24 is completed.
@@ -105,7 +111,7 @@ export async function GET(req: Request) {
     });
   }
 
-  return NextResponse.json({
+  return noStoreJson({
     state: "RECONCILIATION_REQUIRED",
     jobId: job.id,
     recordedFinancialRows: recordCount,

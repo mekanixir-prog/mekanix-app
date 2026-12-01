@@ -16,6 +16,12 @@ const include = {
   tracking: { orderBy: { ts: "asc" } },
 } as const;
 
+function noStoreJson(body: unknown, init?: ResponseInit) {
+  const headers = new Headers(init?.headers);
+  headers.set("Cache-Control", "no-store");
+  return NextResponse.json(body, { ...init, headers });
+}
+
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
@@ -26,6 +32,6 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 
   const db = await getDbForLib();
   const job = await db.job.findUnique({ where: { id }, include });
-  if (!job) return NextResponse.json({ error: "Not found" }, { status: 404 });
-  return NextResponse.json(maskJobFinancialData(job as unknown as Record<string, unknown>));
+  if (!job) return noStoreJson({ error: "Not found" }, { status: 404 });
+  return noStoreJson(maskJobFinancialData(job as unknown as Record<string, unknown>));
 }

@@ -9,6 +9,12 @@ import { JobStatusConflictError, transitionJobStatusAtomically } from "@/lib/job
 // Amounts and currency are server-authoritative. PAID is written only by the
 // verified payment lifecycle. InvoiceStatus currently has no CANCELLED value;
 // unsupported cancellation is rejected rather than sending an invalid Prisma enum.
+function noStoreJson(body: unknown, init?: ResponseInit) {
+  const headers = new Headers(init?.headers);
+  headers.set("Cache-Control", "no-store");
+  return NextResponse.json(body, { ...init, headers });
+}
+
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
@@ -36,7 +42,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       },
     },
   });
-  if (!inv) return NextResponse.json({ error: "فاکتور یافت نشد" }, { status: 404 });
+  if (!inv) return noStoreJson({ error: "فاکتور یافت نشد" }, { status: 404 });
 
   const access = await requireJobParticipant(session, inv.jobId);
   if (access) return access;
@@ -45,10 +51,10 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   try {
     body = await req.json();
   } catch {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+    return noStoreJson({ error: "Invalid JSON body" }, { status: 400 });
   }
   if (!body || typeof body !== "object" || Array.isArray(body)) {
-    return NextResponse.json({ error: "بدنه درخواست نامعتبر است" }, { status: 400 });
+    return noStoreJson({ error: "بدنه درخواست نامعتبر است" }, { status: 400 });
   }
   const input = body as Record<string, unknown>;
   const allowedUpdates: Record<string, unknown> = {};
@@ -67,13 +73,13 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       } else {
         // In particular, CANCELLED is not a member of InvoiceStatus and PAID
         // must never be set through this route.
-        return NextResponse.json(
+        return noStoreJson(
           { error: "تغییر وضعیت فاکتور مجاز نیست — برای پرداخت از مسیر پرداخت تأییدشده استفاده کنید" },
           { status: 403 },
         );
       }
     } else if (session.role === "CUSTOMER" && input.status === "PAID") {
-      return NextResponse.json(
+      return noStoreJson(
         { error: "مشتری نمی‌تواند فاکتور را مستقیماً پرداخت‌شده علامت بزند" },
         { status: 403 },
       );
@@ -83,16 +89,16 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   const hasCustomerApproval = Object.prototype.hasOwnProperty.call(input, "customerApproved");
   if (hasCustomerApproval) {
     if (session.role !== "CUSTOMER") {
-      return NextResponse.json({ error: "فقط مشتری می‌تواند پیش‌فاکتور را تأیید کند" }, { status: 403 });
+      return noStoreJson({ error: "فقط مشتری می‌تواند پیش‌فاکتور را تأیید کند" }, { status: 403 });
     }
     if (input.customerApproved !== true || Object.keys(input).some((key) => key !== "customerApproved")) {
-      return NextResponse.json({ error: "تأیید مشتری باید به‌صورت Boolean واقعی و در درخواست مستقل ارسال شود" }, { status: 400 });
+      return noStoreJson({ error: "تأیید مشتری باید به‌صورت Boolean واقعی و در درخواست مستقل ارسال شود" }, { status: 400 });
     }
     if (inv.status !== "SENT" || inv.currency !== "IRR" || inv.financialUnitStatus !== "VERIFIED_IRR") {
-      return NextResponse.json({ error: "فقط پیش‌فاکتور معتبر و تأییدشده با وضعیت ارسال‌شده قابل تأیید است", code: "REPAIR_ESTIMATE_REQUIRED" }, { status: 409 });
+      return noStoreJson({ error: "فقط پیش‌فاکتور معتبر و تأییدشده با وضعیت ارسال‌شده قابل تأیید است", code: "REPAIR_ESTIMATE_REQUIRED" }, { status: 409 });
     }
     if (inv.job.status !== "WAITING_APPROVAL" || !inv.job.technicianId || !inv.job.requestId) {
-      return NextResponse.json({ error: "وضعیت کار برای تأیید پیش‌فاکتور آماده نیست", code: "CUSTOMER_APPROVAL_STATE_INVALID" }, { status: 409 });
+      return noStoreJson({ error: "وضعیت کار برای تأیید پیش‌فاکتور آماده نیست", code: "CUSTOMER_APPROVAL_STATE_INVALID" }, { status: 409 });
     }
     if (!inv.job.customerApproved) {
       try {
@@ -109,7 +115,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         });
       } catch (error) {
         if (error instanceof JobStatusConflictError) {
-          return NextResponse.json({ error: "وضعیت کار هم‌زمان تغییر کرده است؛ دوباره تلاش کنید" }, { status: 409 });
+          return noStoreJson({ error: "وضعیت کار هم‌زمان تغییر کرده است؛ دوباره تلاش کنید" }, { status: 409 });
         }
         throw error;
       }
@@ -118,7 +124,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       where: { id },
       include: { job: true, payment: true },
     });
-    return NextResponse.json(fresh ? maskInvoiceMoney(fresh) : null);
+    return noStoreJson(fresh ? maskInvoiceMoney(fresh) : null);
   }
 
   if (Object.keys(allowedUpdates).length === 0) {
@@ -126,7 +132,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       where: { id },
       include: { job: true, payment: true },
     });
-    return NextResponse.json(fresh ? maskInvoiceMoney(fresh) : null);
+    return noStoreJson(fresh ? maskInvoiceMoney(fresh) : null);
   }
 
   if (statusTransitionRequested) {
@@ -135,7 +141,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       data: allowedUpdates,
     });
     if (changed.count !== 1) {
-      return NextResponse.json(
+      return noStoreJson(
         { error: "وضعیت فاکتور هم‌زمان تغییر کرده است؛ صفحه را تازه‌سازی کنید" },
         { status: 409 },
       );
@@ -144,7 +150,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       where: { id },
       include: { job: true, payment: true },
     });
-    return NextResponse.json(fresh ? maskInvoiceMoney(fresh) : null);
+    return noStoreJson(fresh ? maskInvoiceMoney(fresh) : null);
   }
 
   const updated = await db.invoice.update({
@@ -152,5 +158,5 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     data: allowedUpdates,
     include: { job: true, payment: true },
   });
-  return NextResponse.json(maskInvoiceMoney(updated));
+  return noStoreJson(maskInvoiceMoney(updated));
 }

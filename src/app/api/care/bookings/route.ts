@@ -18,6 +18,12 @@ import {
 // Idempotency-Key is mandatory. The booking, frozen pricing snapshot, link,
 // and creation timeline event are committed as one unit on PostgreSQL/SQLite
 // and one D1 batch on Cloudflare Workers.
+function noStoreJson(body: unknown, init?: ResponseInit) {
+  const headers = new Headers(init?.headers);
+  headers.set("Cache-Control", "no-store");
+  return NextResponse.json(body, { ...init, headers });
+}
+
 export async function POST(req: Request) {
   const db = await getDbForLib();
   const session = await requireAuth(req);
@@ -25,7 +31,7 @@ export async function POST(req: Request) {
 
   const idempotencyKey = req.headers.get("Idempotency-Key")?.trim() ?? "";
   if (!/^[A-Za-z0-9._:-]{8,128}$/.test(idempotencyKey)) {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "هدر Idempotency-Key معتبر و الزامی است" },
       { status: 400 }
     );
@@ -41,15 +47,15 @@ export async function POST(req: Request) {
 
   const customer = await getCustomerFromSession(session);
   if (!customer) {
-    return NextResponse.json({ error: "پروفایل مشتری یافت نشد" }, { status: 403 });
+    return noStoreJson({ error: "پروفایل مشتری یافت نشد" }, { status: 403 });
   }
 
   const vehicle = await db.vehicle.findUnique({ where: { id: vehicleId } });
   if (!vehicle || vehicle.customerId !== customer.id) {
-    return NextResponse.json({ error: "خودرو متعلق به شما نیست" }, { status: 403 });
+    return noStoreJson({ error: "خودرو متعلق به شما نیست" }, { status: 403 });
   }
   if (!isVehicleInSupportedScope(vehicle.type, vehicle.make)) {
-    return NextResponse.json({ error: "این وسیله یا برند در محدوده خدمات و نرخ‌نامه تأییدشده MEKANIX نیست", code: "VEHICLE_OUT_OF_SCOPE" }, { status: 400 });
+    return noStoreJson({ error: "این وسیله یا برند در محدوده خدمات و نرخ‌نامه تأییدشده MEKANIX نیست", code: "VEHICLE_OUT_OF_SCOPE" }, { status: 400 });
   }
 
   const normalized = {
@@ -72,12 +78,12 @@ export async function POST(req: Request) {
   });
   if (existing) {
     if (existing.requestFingerprint !== fingerprint) {
-      return NextResponse.json(
+      return noStoreJson(
         { error: "این کلید قبلاً برای اطلاعات متفاوتی استفاده شده است" },
         { status: 409 }
       );
     }
-    return NextResponse.json(existing);
+    return noStoreJson(existing);
   }
 
   let pricing: Awaited<ReturnType<typeof calculatePrice>>;
@@ -91,13 +97,13 @@ export async function POST(req: Request) {
       isEmergency: false,
     });
   } catch (error) {
-    return NextResponse.json(
+    return noStoreJson(
       { error: error instanceof Error ? error.message : "محاسبه تعرفه ممکن نیست", code: "PRICING_NOT_AVAILABLE" },
       { status: 409 },
     );
   }
   if (expectedPricingVersion !== pricing.pricingVersion) {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "نرخ‌نامه پس از نمایش پیش‌فاکتور تغییر کرده است؛ لطفاً مبلغ جدید را بررسی کنید", code: "PRICING_VERSION_CHANGED" },
       { status: 409 },
     );
@@ -112,16 +118,16 @@ export async function POST(req: Request) {
       date: date ? new Date(date) : null,
       pricing,
     });
-    return NextResponse.json(booking);
+    return noStoreJson(booking);
   } catch (error) {
     if (error instanceof CareBookingIdempotencyConflict) {
-      return NextResponse.json(
+      return noStoreJson(
         { error: "این کلید قبلاً برای اطلاعات متفاوتی استفاده شده است" },
         { status: 409 }
       );
     }
     if (error instanceof CareBookingVehicleError) {
-      return NextResponse.json(
+      return noStoreJson(
         { error: "مالکیت یا محدوده مجاز وسیله هنگام ثبت رزرو تغییر کرده است؛ اطلاعات وسیله را بررسی کنید", code: "VEHICLE_SCOPE_CHANGED" },
         { status: 409 },
       );
@@ -150,5 +156,5 @@ export async function GET(req: Request) {
     ...booking,
     package: booking.package ? maskFinancialFields(booking.package, ["basePrice"]) : booking.package,
   }));
-  return NextResponse.json(liteResponse(maskedBookings, lite));
+  return noStoreJson(liteResponse(maskedBookings, lite));
 }

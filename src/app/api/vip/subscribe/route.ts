@@ -15,6 +15,12 @@ import { isSafeStoredIrrAmount, maskFinancialFields } from "@/lib/money/financia
 // 2. requireAuth — userId derived from session, never from body.
 // 3. paymentId validated server-side: must exist, belong to caller, have
 //    status SUCCEEDED, and cover plan price. Closes the free-VIP bypass.
+function noStoreJson(body: unknown, init?: ResponseInit) {
+  const headers = new Headers(init?.headers);
+  headers.set("Cache-Control", "no-store");
+  return NextResponse.json(body, { ...init, headers });
+}
+
 export async function POST(req: Request) {
   // 1. Production guard — fail closed. This route is dev-only simulation
   //    until a real payment gateway integration exists.
@@ -30,13 +36,13 @@ export async function POST(req: Request) {
   try {
     body = await req.json();
   } catch {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+    return noStoreJson({ error: "Invalid JSON body" }, { status: 400 });
   }
 
   const { planId, paymentId } = body;
   const userId = session.userId; // server-authoritative — NOT from body
   if (typeof planId !== "string" || !planId) {
-    return NextResponse.json({ error: "planId is required" }, { status: 400 });
+    return noStoreJson({ error: "planId is required" }, { status: 400 });
   }
 
   const db = await getDbForLib();
@@ -45,14 +51,14 @@ export async function POST(req: Request) {
   // deactivated or edited after payment; that must not invalidate an already-paid entitlement.
   const plan = await db.vipPlan.findUnique({ where: { id: planId } });
   if (!plan) {
-    return NextResponse.json({ error: "Plan not found" }, { status: 404 });
+    return noStoreJson({ error: "Plan not found" }, { status: 404 });
   }
 
   // 3. Validate paymentId — must be a real SUCCEEDED payment by this user
   //    that covers the plan price. This closes the free-VIP bypass.
   //    Note: VipPlan stores price as `priceIrr` (Decimal, Iranian Rial).
   if (typeof paymentId !== "string" || !paymentId) {
-    return NextResponse.json({ error: "paymentId is required" }, { status: 400 });
+    return noStoreJson({ error: "paymentId is required" }, { status: 400 });
   }
   const payment = await db.payment.findUnique({ where: { id: paymentId } });
   if (
@@ -64,7 +70,7 @@ export async function POST(req: Request) {
     payment.currency !== "IRR" ||
     !payment.gatewayLogId
   ) {
-    return NextResponse.json({ error: "Invalid or insufficient payment" }, { status: 400 });
+    return noStoreJson({ error: "Invalid or insufficient payment" }, { status: 400 });
   }
 
   // A successful Payment row alone is not proof that it was intended for VIP.
@@ -85,14 +91,14 @@ export async function POST(req: Request) {
     gatewayLog.currency !== payment.currency ||
     Number(gatewayLog.amount) !== Number(payment.amount)
   ) {
-    return NextResponse.json({ error: "Payment is not a verified VIP payment" }, { status: 400 });
+    return noStoreJson({ error: "Payment is not a verified VIP payment" }, { status: 400 });
   }
 
   // Entitlement duration is immutable: use the value captured at payment initiation,
   // never the mutable VipPlan.durationDays field.
   const durationSnapshot = gatewayLog.targetPlanDurationDays;
   if (typeof durationSnapshot !== "number" || !Number.isSafeInteger(durationSnapshot) || durationSnapshot <= 0 || durationSnapshot > 36500) {
-    return NextResponse.json({ error: "مدت ثبت‌شده برای این پرداخت معتبر نیست و نیاز به بررسی دارد", code: "VIP_DURATION_SNAPSHOT_MISSING" }, { status: 409 });
+    return noStoreJson({ error: "مدت ثبت‌شده برای این پرداخت معتبر نیست و نیاز به بررسی دارد", code: "VIP_DURATION_SNAPSHOT_MISSING" }, { status: 409 });
   }
   const durationDays = durationSnapshot;
 
@@ -105,14 +111,14 @@ export async function POST(req: Request) {
   });
   if (existingSub) {
     if (existingSub.userId !== userId || existingSub.planId !== planId) {
-      return NextResponse.json({ error: "پرداخت قبلاً به اشتراک دیگری متصل شده است" }, { status: 409 });
+      return noStoreJson({ error: "پرداخت قبلاً به اشتراک دیگری متصل شده است" }, { status: 409 });
     }
     const existingStart = existingSub.startedAt instanceof Date ? existingSub.startedAt.getTime() : Date.parse(String(existingSub.startedAt ?? ""));
     const existingExpiry = existingSub.expiresAt instanceof Date ? existingSub.expiresAt.getTime() : Date.parse(String(existingSub.expiresAt ?? ""));
     if (!Number.isFinite(existingStart) || !Number.isFinite(existingExpiry) || existingExpiry - existingStart !== durationDays * 24 * 60 * 60 * 1000) {
-      return NextResponse.json({ error: "مدت اشتراک ثبت‌شده با مدت خرید تطبیق ندارد و نیاز به بررسی دارد", code: "VIP_EXISTING_DURATION_MISMATCH" }, { status: 409 });
+      return noStoreJson({ error: "مدت اشتراک ثبت‌شده با مدت خرید تطبیق ندارد و نیاز به بررسی دارد", code: "VIP_EXISTING_DURATION_MISMATCH" }, { status: 409 });
     }
-    return NextResponse.json({
+    return noStoreJson({
       ok: true,
       alreadyProcessed: true,
       subscription: {
@@ -155,7 +161,7 @@ export async function POST(req: Request) {
         include: { plan: true },
       });
       if (racedSub && racedSub.userId === userId && racedSub.planId === planId) {
-        return NextResponse.json({
+        return noStoreJson({
           ok: true,
           alreadyProcessed: true,
           subscription: {
@@ -164,7 +170,7 @@ export async function POST(req: Request) {
           },
         });
       }
-      return NextResponse.json(
+      return noStoreJson(
         { error: "پرداخت قبلاً استفاده شده یا اشتراک فعال دیگری ثبت شده است" },
         { status: 409 }
       );
@@ -189,5 +195,5 @@ export async function POST(req: Request) {
     console.error("[vip/subscribe] Failed to create notification (subscription still created):", e);
   }
 
-  return NextResponse.json({ ok: true, subscription: sub ? { ...sub, plan: maskFinancialFields(sub.plan, ["priceIrr"]) } : sub });
+  return noStoreJson({ ok: true, subscription: sub ? { ...sub, plan: maskFinancialFields(sub.plan, ["priceIrr"]) } : sub });
 }

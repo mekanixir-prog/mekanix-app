@@ -60,6 +60,7 @@ describe("OTP send route SMS delivery handling", () => {
     mocks.ready.mockImplementation(() => { throw new Error("SMS provider not configured"); });
     const response = await POST(request());
     expect(response.status).toBe(503);
+    expect(response.headers.get("cache-control")).toBe("no-store");
     expect(mocks.createOtp).not.toHaveBeenCalled();
     expect(mocks.send).not.toHaveBeenCalled();
   });

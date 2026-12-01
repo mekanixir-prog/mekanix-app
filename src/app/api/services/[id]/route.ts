@@ -27,6 +27,12 @@ import { getServiceById } from "@/lib/service-unified";
 import { getTechnicianFromSession } from "@/lib/auth";
 import { maskFinancialFields, maskInvoiceFinancialData } from "@/lib/money/financial-read-mask";
 
+function noStoreJson(body: unknown, init?: ResponseInit) {
+  const headers = new Headers(init?.headers);
+  headers.set("Cache-Control", "no-store");
+  return NextResponse.json(body, { ...init, headers });
+}
+
 export async function GET(
   req: Request,
   ctx: { params: Promise<{ id: string }> }
@@ -38,7 +44,7 @@ export async function GET(
   const service = await getServiceById(id);
 
   if (!service) {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "سرویس یافت نشد" },
       { status: 404 }
     );
@@ -61,14 +67,14 @@ export async function GET(
     }
 
     if (!isOwner && !isAssignedTech) {
-      return NextResponse.json(
+      return noStoreJson(
         { error: "دسترسی مجاز نیست" },
         { status: 403 }
       );
     }
   }
 
-  return NextResponse.json({
+  return noStoreJson({
     ...service,
     invoice: service.invoice ? maskInvoiceFinancialData(service.invoice) : service.invoice,
     pricing: service.pricing ? maskFinancialFields(service.pricing, ["servicePrice", "visitPrice", "laborPrice", "partsPrice", "discount", "taxTotal", "total"], "currency") : service.pricing,

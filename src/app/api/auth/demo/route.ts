@@ -18,6 +18,12 @@ const TECHNICIAN_INCLUDE = {
   serviceAreas: true,
 } as const;
 
+function noStoreJson(body: unknown, init?: ResponseInit) {
+  const headers = new Headers(init?.headers);
+  headers.set("Cache-Control", "no-store");
+  return NextResponse.json(body, { ...init, headers });
+}
+
 export async function GET() {
   // Hard block in production — no DB access at all. Return a bare 404 so an
   // attacker can't even fingerprint the route (no JSON body, no headers
@@ -39,5 +45,5 @@ export async function GET() {
     orderBy: { createdAt: "asc" },
   });
   const admin = await db.user.findFirst({ where: { role: "ADMIN" }, select: AUTH_USER_SELECT });
-  return NextResponse.json({ CUSTOMER: customer, TECHNICIAN: technician, ADMIN: admin });
+  return noStoreJson({ CUSTOMER: customer, TECHNICIAN: technician, ADMIN: admin });
 }

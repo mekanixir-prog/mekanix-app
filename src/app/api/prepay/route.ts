@@ -33,6 +33,12 @@ function isHeavyMachine(type: string): boolean {
   return type !== "CAR";
 }
 
+function noStoreJson(body: unknown, init?: ResponseInit) {
+  const headers = new Headers(init?.headers);
+  headers.set("Cache-Control", "no-store");
+  return NextResponse.json(body, { ...init, headers });
+}
+
 export async function POST(req: Request) {
   // Hard block in production — simulator must not process real payments
   if (process.env.NODE_ENV === "production") {
@@ -43,13 +49,13 @@ export async function POST(req: Request) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
   if (session.role !== "CUSTOMER" && session.role !== "ADMIN") {
-    return NextResponse.json({ error: "فقط مشتری می‌تواند پیش‌پرداخت را ثبت کند" }, { status: 403 });
+    return noStoreJson({ error: "فقط مشتری می‌تواند پیش‌پرداخت را ثبت کند" }, { status: 403 });
   }
 
   const policyApproved = process.env.MEKANIX_PREPAY_POLICY_APPROVED === "true";
   const commissionRate = Number(process.env.MEKANIX_PREPAY_COMMISSION_RATE);
   if (!policyApproved || !Number.isFinite(commissionRate) || commissionRate < 0 || commissionRate > 1) {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "سیاست پیش‌پرداخت و کمیسیون هنوز تصویب و پیکربندی نشده است", code: "PREPAY_POLICY_UNAPPROVED" },
       { status: 503 },
     );
@@ -57,7 +63,7 @@ export async function POST(req: Request) {
 
   const body = await req.json();
   const { jobId, method, cardNumber, mobile } = body;
-  if (!jobId) return NextResponse.json({ error: "jobId is required" }, { status: 400 });
+  if (!jobId) return noStoreJson({ error: "jobId is required" }, { status: 400 });
 
   // Job ownership: caller must be a participant (customer who owns it, or admin)
   const access = await requireJobParticipant(session, jobId);
@@ -71,7 +77,7 @@ export async function POST(req: Request) {
       technician: { include: { wallet: true, user: { select: PARTICIPANT_USER_SELECT } } },
     },
   });
-  if (!job) return NextResponse.json({ error: "Job not found" }, { status: 404 });
+  if (!job) return noStoreJson({ error: "Job not found" }, { status: 404 });
 
   // A paid marker without all four idempotent financial records is a legacy
   // partial-write state. Do not guess whether to credit again; surface it for
@@ -91,7 +97,7 @@ export async function POST(req: Request) {
       commissionLedger,
     });
     if (!reconciliation.ok) {
-      return NextResponse.json({
+      return noStoreJson({
         error: "Pre-service payment requires financial reconciliation",
         reconciliationRequired: true,
         reason: reconciliation.reason,
@@ -99,7 +105,7 @@ export async function POST(req: Request) {
       }, { status: 409 });
     }
     const safeJob = maskFinancialFields(job, ["inspectionFee", "travelFee", "platformCommission", "netEarnings"]);
-    return NextResponse.json({
+    return noStoreJson({
       ok: true,
       alreadyPaid: true,
       job: safeJob,
@@ -110,7 +116,7 @@ export async function POST(req: Request) {
   }
 
   const tech = job.technician;
-  if (!tech) return NextResponse.json({ error: "No technician assigned" }, { status: 400 });
+  if (!tech) return noStoreJson({ error: "No technician assigned" }, { status: 400 });
 
   // Determine fee based on machine type (passenger CAR vs heavy)
   const machineType = job.request.vehicle.type;
@@ -118,7 +124,7 @@ export async function POST(req: Request) {
   const inspectionFeeRaw = heavy ? tech.inspectionFeeHeavy : tech.inspectionFee;
   const travelFeeRaw = tech.travelFeeBase;
   if (tech.financialUnitStatus !== "VERIFIED_IRR" || !isSafeStoredIrrAmount(inspectionFeeRaw) || !isSafeStoredIrrAmount(travelFeeRaw)) {
-    return NextResponse.json({ error: "تعرفه‌های مکانیک هنوز از نظر منشأ و واحد ریال تأیید نشده‌اند", code: "TECHNICIAN_FEE_PROVENANCE_UNVERIFIED" }, { status: 409 });
+    return noStoreJson({ error: "تعرفه‌های مکانیک هنوز از نظر منشأ و واحد ریال تأیید نشده‌اند", code: "TECHNICIAN_FEE_PROVENANCE_UNVERIFIED" }, { status: 409 });
   }
   const inspectionFee = Number(inspectionFeeRaw);
   const travelFee = Number(travelFeeRaw);
@@ -126,12 +132,12 @@ export async function POST(req: Request) {
   const commission = gross * commissionRate;
   const net = gross - commission;
   if (![inspectionFee, travelFee, gross, commission, net].every(isSafeStoredIrrAmount)) {
-    return NextResponse.json({ error: "مبالغ پیش‌پرداخت باید اعداد صحیح امن ریالی باشند؛ گردکردن خودکار انجام نمی‌شود", code: "PREPAY_AMOUNT_NOT_INTEGER_IRR" }, { status: 409 });
+    return noStoreJson({ error: "مبالغ پیش‌پرداخت باید اعداد صحیح امن ریالی باشند؛ گردکردن خودکار انجام نمی‌شود", code: "PREPAY_AMOUNT_NOT_INTEGER_IRR" }, { status: 409 });
   }
 
   // Simulate gateway success (in production: call Zarinpal/IDPay verify here)
   if (!cardNumber && method === "card") {
-    return NextResponse.json({ error: "Card number required" }, { status: 400 });
+    return noStoreJson({ error: "Card number required" }, { status: 400 });
   }
 
   // Record the paid marker, wallet transactions, ledger and aggregates atomically.
@@ -167,14 +173,14 @@ export async function POST(req: Request) {
         commissionLedger,
       });
       if (!reconciliation.ok) {
-        return NextResponse.json({
+        return noStoreJson({
           error: "Pre-service payment requires financial reconciliation",
           reconciliationRequired: true,
           reason: reconciliation.reason,
           jobId: currentJob.id,
         }, { status: 409 });
       }
-      return NextResponse.json({
+      return noStoreJson({
         ok: true,
         alreadyPaid: true,
         job: maskFinancialFields(currentJob, ["inspectionFee", "travelFee", "platformCommission", "netEarnings"]),
@@ -183,7 +189,7 @@ export async function POST(req: Request) {
         net: Number(currentJob.netEarnings),
       });
     }
-    return NextResponse.json({ error: "Pre-service payment could not be recorded; retry safely" }, { status: 409 });
+    return noStoreJson({ error: "Pre-service payment could not be recorded; retry safely" }, { status: 409 });
   }
 
   // Re-fetch with includes for the response after the financial transaction commits.
@@ -236,5 +242,5 @@ export async function POST(req: Request) {
     console.error("[prepay] financial commit succeeded but notification delivery failed", notificationError);
   }
 
-  return NextResponse.json({ ok: true, job: maskJobFinancialData(updatedJob as unknown as Record<string, unknown>), amount: gross, commission, net });
+  return noStoreJson({ ok: true, job: maskJobFinancialData(updatedJob as unknown as Record<string, unknown>), amount: gross, commission, net });
 }

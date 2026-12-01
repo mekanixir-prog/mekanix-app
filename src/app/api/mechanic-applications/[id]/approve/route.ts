@@ -26,14 +26,20 @@ function parseJsonArray(value: string | null | undefined): unknown[] {
 // PENDING -> APPROVING. The reject endpoint claims PENDING -> REJECTING.
 // D1 has no Prisma transaction support, so the claim is the serialization
 // point; provisioning is idempotent and APPROVING can be safely resumed.
+function noStoreJson(body: unknown, init?: ResponseInit) {
+  const headers = new Headers(init?.headers);
+  headers.set("Cache-Control", "no-store");
+  return NextResponse.json(body, { ...init, headers });
+}
+
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const auth = req.headers.get("authorization");
   if (!auth?.startsWith("Bearer ")) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    return noStoreJson({ error: "Unauthorized" }, { status: 401 });
   }
   const session = await verifySession(auth.slice(7));
   if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    return noStoreJson({ error: "Unauthorized" }, { status: 401 });
   }
   const forbidden = requireRole(session, "ADMIN");
   if (forbidden) return forbidden;
@@ -44,10 +50,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const db = await getDbForLib();
 
   let app = await db.mechanicApplication.findUnique({ where: { id } });
-  if (!app) return NextResponse.json({ error: "Application not found" }, { status: 404 });
+  if (!app) return noStoreJson({ error: "Application not found" }, { status: 404 });
 
   if (!["PENDING", "APPROVING", "APPROVED"].includes(app.status)) {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "Application cannot be approved from its current state", status: app.status },
       { status: 409 }
     );
@@ -69,7 +75,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     (user.role !== "CUSTOMER" && user.role !== "TECHNICIAN") ||
     user.status === "SUSPENDED"
   )) {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "Existing account cannot be converted to a technician", code: "ACCOUNT_ROLE_CONFLICT" },
       { status: 409 }
     );
@@ -89,7 +95,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     } else {
       app = await db.mechanicApplication.findUnique({ where: { id } });
       if (!app || (app.status !== "APPROVING" && app.status !== "APPROVED")) {
-        return NextResponse.json(
+        return noStoreJson(
           { error: "Application review was claimed by another decision", status: app?.status ?? "MISSING" },
           { status: 409 }
         );
@@ -181,7 +187,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   });
   if (!finalizedResult.ok) {
     app = await db.mechanicApplication.findUnique({ where: { id } });
-    return NextResponse.json(
+    return noStoreJson(
       {
         error: "Application approval or technician provisioning could not be finalized",
         code: "ACCOUNT_PROMOTION_CONFLICT",
@@ -193,7 +199,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const finalizedByThisRequest = finalizedResult.finalized;
   user = await db.user.findUnique({ where: { id: user.id }, select: AUTH_USER_SELECT });
   if (!user || user.role !== "TECHNICIAN" || user.status === "SUSPENDED") {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "Application approved but technician account is not ready", code: "ACCOUNT_PROMOTION_CONFLICT" },
       { status: 409 }
     );
@@ -220,5 +226,5 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     where: { id },
     include: { user: { select: { ...ADMIN_USER_SELECT, technician: true } } },
   });
-  return NextResponse.json({ application: updated, user, technician: tech });
+  return noStoreJson({ application: updated, user, technician: tech });
 }

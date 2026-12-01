@@ -24,20 +24,26 @@ const FULL_INCLUDE = {
 
 
 // GET: returns invoice by jobId. Caller must be a participant in the job (BOLA).
+function noStoreJson(body: unknown, init?: ResponseInit) {
+  const headers = new Headers(init?.headers);
+  headers.set("Cache-Control", "no-store");
+  return NextResponse.json(body, { ...init, headers });
+}
+
 export async function GET(req: Request) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
 
   const url = new URL(req.url);
   const jobId = url.searchParams.get("jobId");
-  if (!jobId) return NextResponse.json(null);
+  if (!jobId) return noStoreJson(null);
 
   const access = await requireJobParticipant(session, jobId);
   if (access) return access;
 
   const db = await getDbForLib();
   const inv = await db.invoice.findUnique({ where: { jobId }, include: FULL_INCLUDE });
-  return NextResponse.json(inv ? maskInvoiceMoney(inv) : null);
+  return noStoreJson(inv ? maskInvoiceMoney(inv) : null);
 }
 
 // POST: only the assigned technician or an admin may issue an invoice.
@@ -50,15 +56,15 @@ export async function POST(req: Request) {
   try {
     rawBody = await req.json();
   } catch {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+    return noStoreJson({ error: "Invalid JSON body" }, { status: 400 });
   }
   if (!rawBody || typeof rawBody !== "object" || Array.isArray(rawBody)) {
-    return NextResponse.json({ error: "بدنه درخواست نامعتبر است" }, { status: 400 });
+    return noStoreJson({ error: "بدنه درخواست نامعتبر است" }, { status: 400 });
   }
   const body = rawBody as Record<string, unknown>;
   const jobId = body.jobId;
   if (typeof jobId !== "string" || !jobId.trim()) {
-    return NextResponse.json({ error: "jobId الزامی است" }, { status: 400 });
+    return noStoreJson({ error: "jobId الزامی است" }, { status: 400 });
   }
 
   const access = await requireJobParticipant(session, jobId);
@@ -68,19 +74,19 @@ export async function POST(req: Request) {
   if (session.role === "TECHNICIAN") {
     const tech = await getTechnicianFromSession(session);
     const job = await db.job.findUnique({ where: { id: jobId }, select: { technicianId: true } });
-    if (!job) return NextResponse.json({ error: "کار یافت نشد" }, { status: 404 });
+    if (!job) return noStoreJson({ error: "کار یافت نشد" }, { status: 404 });
     if (!tech || tech.id !== job.technicianId) {
-      return NextResponse.json(
+      return noStoreJson(
         { error: "فقط مکانیک مسئول کار می‌تواند فاکتور صادر کند" },
         { status: 403 },
       );
     }
   } else if (session.role !== "ADMIN") {
-    return NextResponse.json({ error: "دسترسی مجاز نیست" }, { status: 403 });
+    return noStoreJson({ error: "دسترسی مجاز نیست" }, { status: 403 });
   }
 
   if (!isInvoicePricingPolicyApproved()) {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "سیاست نرخ‌گذاری ریالی هنوز تأیید نشده است؛ صدور فاکتور مسدود است", code: "INVOICE_PRICING_POLICY_UNAPPROVED" },
       { status: 409 },
     );
@@ -91,7 +97,7 @@ export async function POST(req: Request) {
     where: { jobId },
     include: FULL_INCLUDE,
   });
-  if (existingInvoice) return NextResponse.json(maskInvoiceMoney(existingInvoice));
+  if (existingInvoice) return noStoreJson(maskInvoiceMoney(existingInvoice));
 
   const job = await db.job.findUnique({
     where: { id: jobId },
@@ -102,22 +108,22 @@ export async function POST(req: Request) {
       request: { include: { vehicle: true } },
     },
   });
-  if (!job) return NextResponse.json({ error: "کار یافت نشد" }, { status: 404 });
+  if (!job) return noStoreJson({ error: "کار یافت نشد" }, { status: 404 });
   if (!areJobPartPriceSourcesVerified(job.parts)) {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "واحد قیمت قطعات قدیمی هنوز به ریال تطبیق داده نشده است؛ صدور فاکتور پس از تأیید سوابق قطعات فعال می‌شود", code: "JOB_PART_CURRENCY_UNVERIFIED" },
       { status: 409 },
     );
   }
   if (job.status !== "WAITING_APPROVAL" && job.status !== "COMPLETED") {
-    return NextResponse.json({ error: "فاکتور فقط پس از پایان عملیات تعمیر قابل صدور است" }, { status: 409 });
+    return noStoreJson({ error: "فاکتور فقط پس از پایان عملیات تعمیر قابل صدور است" }, { status: 409 });
   }
   if (!job.technician || !Array.isArray(job.parts) || !job.request?.vehicle) {
-    return NextResponse.json({ error: "اطلاعات مکانیک، وسیله یا قطعات کار کامل نیست" }, { status: 409 });
+    return noStoreJson({ error: "اطلاعات مکانیک، وسیله یا قطعات کار کامل نیست" }, { status: 409 });
   }
 
   if (!areTechnicianPriceSourcesVerified(job.technician)) {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "منشأ و واحد ریال هزینه‌های مکانیک تأیید نشده است؛ صدور فاکتور مسدود است", code: "TECHNICIAN_FEE_PROVENANCE_UNVERIFIED" },
       { status: 409 },
     );
@@ -132,12 +138,12 @@ export async function POST(req: Request) {
     return Number.isSafeInteger(next) ? next : Number.NaN;
   }, 0);
   if (!Number.isSafeInteger(partsTotal) || partsTotal < 0) {
-    return NextResponse.json({ error: "مبلغ قطعات باید ریال صحیح و تأییدشده باشد" }, { status: 409 });
+    return noStoreJson({ error: "مبلغ قطعات باید ریال صحیح و تأییدشده باشد" }, { status: 409 });
   }
 
   const serviceCode = serviceCodeFromCategory(job.request.category);
   if (!serviceCode) {
-    return NextResponse.json({ error: "دسته خدمت در نرخ‌نامه تعریف نشده است؛ پیش از صدور فاکتور باید خدمت به کد تعرفه متصل شود", code: "SERVICE_RATE_MAPPING_REQUIRED" }, { status: 409 });
+    return noStoreJson({ error: "دسته خدمت در نرخ‌نامه تعریف نشده است؛ پیش از صدور فاکتور باید خدمت به کد تعرفه متصل شود", code: "SERVICE_RATE_MAPPING_REQUIRED" }, { status: 409 });
   }
   // Charge extra distance only when a job-scoped route origin was recorded.
   // Do not use the technician's latest GPS point at invoice time: it may be
@@ -160,7 +166,7 @@ export async function POST(req: Request) {
       isEmergency: job.request.urgency === "EMERGENCY",
     });
   } catch (error) {
-    return NextResponse.json(
+    return noStoreJson(
       { error: error instanceof Error ? error.message : "محاسبه تعرفه ممکن نیست", code: "PRICING_NOT_AVAILABLE" },
       { status: 409 },
     );
@@ -181,7 +187,7 @@ export async function POST(req: Request) {
   try {
     commercialPolicySnapshot = await getCommercialPolicyInvoiceSnapshot();
   } catch (error) {
-    return NextResponse.json({ error: error instanceof Error ? error.message : "نسخه سیاست تجاری قابل ثبت نیست", code: "COMMERCIAL_POLICY_SNAPSHOT_INVALID" }, { status: 409 });
+    return noStoreJson({ error: error instanceof Error ? error.message : "نسخه سیاست تجاری قابل ثبت نیست", code: "COMMERCIAL_POLICY_SNAPSHOT_INVALID" }, { status: 409 });
   }
 
   const code = `INV-${crypto.randomUUID().replace(/-/g, "").slice(0, 12).toUpperCase()}`;
@@ -212,7 +218,7 @@ export async function POST(req: Request) {
   try {
     assertAtomicInvoiceInput(invoiceData, jobId);
   } catch {
-    return NextResponse.json({ error: "اجزای مالی فاکتور باید مبالغ صحیح و سازگار ریالی باشند", code: "INVOICE_IRR_COMPONENTS_INVALID" }, { status: 409 });
+    return noStoreJson({ error: "اجزای مالی فاکتور باید مبالغ صحیح و سازگار ریالی باشند", code: "INVOICE_IRR_COMPONENTS_INVALID" }, { status: 409 });
   }
 
   let invoice: any;
@@ -228,7 +234,7 @@ export async function POST(req: Request) {
       where: { jobId },
       include: FULL_INCLUDE,
     }).catch(() => null);
-    if (racedInvoice) return NextResponse.json(maskInvoiceMoney(racedInvoice));
+    if (racedInvoice) return noStoreJson(maskInvoiceMoney(racedInvoice));
     throw error;
   }
 
@@ -279,5 +285,5 @@ export async function POST(req: Request) {
       console.error("[invoices] invoice notification failed:", error);
     }
   }
-  return NextResponse.json(maskInvoiceMoney(invoice));
+  return noStoreJson(maskInvoiceMoney(invoice));
 }

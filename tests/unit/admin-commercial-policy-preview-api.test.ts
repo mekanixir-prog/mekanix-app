@@ -48,6 +48,7 @@ describe("admin commercial policy preview API", () => {
     mocks.admin.mockResolvedValue(null);
     const response = await POST(request({ input }));
     expect(response.status).toBe(401);
+    expect(response.headers.get("cache-control")).toBe("no-store");
     expect(mocks.getPolicy).not.toHaveBeenCalled();
   });
 
@@ -94,5 +95,6 @@ describe("admin commercial policy preview API", () => {
     mocks.getPolicy.mockRejectedValue(new Error("corrupt persisted policy"));
     const response = await POST(request({ input }));
     expect(response.status).toBe(503);
+    expect(response.headers.get("cache-control")).toBe("no-store");
   });
 });

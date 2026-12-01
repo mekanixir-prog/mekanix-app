@@ -53,6 +53,7 @@ describe("admin commercial policy API", () => {
     mocks.admin.mockResolvedValue(null);
     const response = await GET(new Request("https://mekanix.test/api/admin-panel/commercial-policy"));
     expect(response.status).toBe(401);
+    expect(response.headers.get("cache-control")).toBe("no-store");
     expect(mocks.findUnique).not.toHaveBeenCalled();
   });
 
@@ -69,6 +70,7 @@ describe("admin commercial policy API", () => {
     mocks.admin.mockResolvedValue(root);
     const response = await PUT(request({ policy: DEFAULT_COMMERCIAL_POLICY, expectedVersion: 1 }));
     expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
     const body = await response.json();
     expect(body.current.version).toBe(2);
     expect(body.history).toHaveLength(1);
@@ -113,6 +115,7 @@ describe("admin commercial policy API", () => {
     mocks.admin.mockResolvedValue({ adminId: "admin-1", username: "admin", role: "ADMIN" });
     const response = await GET(new Request("https://mekanix.test/api/admin-panel/commercial-policy"));
     expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
     const body = await response.json();
     expect(body.current.commission.passengerRateBps).toBe(1200);
     expect(body.current.tax.enabled).toBe(false);

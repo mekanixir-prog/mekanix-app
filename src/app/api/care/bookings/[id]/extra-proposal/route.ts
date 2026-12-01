@@ -35,6 +35,12 @@ function optionalText(
   return { ok: true, value: value.trim() };
 }
 
+function noStoreJson(body: unknown, init?: ResponseInit) {
+  const headers = new Headers(init?.headers);
+  headers.set("Cache-Control", "no-store");
+  return NextResponse.json(body, { ...init, headers });
+}
+
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const db = await getDbForLib();
   const session = await requireAuth(req);
@@ -51,19 +57,19 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     ? await getTechnicianFromSession(session)
     : null;
   if (session.role === "TECHNICIAN" && !actorTechnician?.id) {
-    return NextResponse.json({ error: "پروفایل مکانیک یافت نشد" }, { status: 403 });
+    return noStoreJson({ error: "پروفایل مکانیک یافت نشد" }, { status: 403 });
   }
 
   let rawBody: unknown;
   try {
     rawBody = await req.json();
   } catch {
-    return NextResponse.json({ error: "بدنه JSON نامعتبر است" }, { status: 400 });
+    return noStoreJson({ error: "بدنه JSON نامعتبر است" }, { status: 400 });
   }
 
   const validated = validateExtraProposalInput(rawBody);
   if (!validated.ok) {
-    return NextResponse.json({ error: validated.error }, { status: 400 });
+    return noStoreJson({ error: validated.error }, { status: 400 });
   }
   const body = rawBody as Record<string, unknown>;
   const proposal = validated.value;
@@ -78,20 +84,20 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     !description.ok || !partName.ok || !partBrand.ok || !partNumber.ok ||
     !imageUrl.ok || !technicianNote.ok
   ) {
-    return NextResponse.json({ error: "یکی از فیلدهای متنی پیشنهاد نامعتبر یا بیش از حد طولانی است" }, { status: 400 });
+    return noStoreJson({ error: "یکی از فیلدهای متنی پیشنهاد نامعتبر یا بیش از حد طولانی است" }, { status: 400 });
   }
 
   const partTypeValue = body.partType === undefined || body.partType === null || body.partType === ""
     ? "OEM"
     : body.partType;
   if (typeof partTypeValue !== "string" || !PART_TYPES.includes(partTypeValue as typeof PART_TYPES[number])) {
-    return NextResponse.json({ error: "نوع قطعه نامعتبر است" }, { status: 400 });
+    return noStoreJson({ error: "نوع قطعه نامعتبر است" }, { status: 400 });
   }
 
   let newFinding: CareExtraFindingInput | null = null;
   if (body.finding !== undefined && body.finding !== null) {
     if (typeof body.finding !== "object" || Array.isArray(body.finding)) {
-      return NextResponse.json({ error: "اطلاعات عیب نامعتبر است" }, { status: 400 });
+      return noStoreJson({ error: "اطلاعات عیب نامعتبر است" }, { status: 400 });
     }
     const finding = body.finding as Record<string, unknown>;
     const title = typeof finding.title === "string" ? finding.title.trim() : "";
@@ -105,7 +111,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       !FINDING_SEVERITIES.includes(severity as typeof FINDING_SEVERITIES[number]) ||
       !findingDescription.ok
     ) {
-      return NextResponse.json({ error: "اطلاعات عیب نامعتبر است" }, { status: 400 });
+      return noStoreJson({ error: "اطلاعات عیب نامعتبر است" }, { status: 400 });
     }
     newFinding = {
       category: category.trim(),
@@ -115,7 +121,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     };
   }
   if (proposal.findingId && newFinding) {
-    return NextResponse.json({ error: "هم‌زمان شناسه عیب و عیب جدید ارسال نکنید" }, { status: 400 });
+    return noStoreJson({ error: "هم‌زمان شناسه عیب و عیب جدید ارسال نکنید" }, { status: 400 });
   }
 
   const booking = await db.serviceBooking.findUnique({
@@ -123,11 +129,11 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     select: { id: true, status: true, userId: true },
   });
   if (!booking) {
-    return NextResponse.json({ error: "سفارش یافت نشد" }, { status: 404 });
+    return noStoreJson({ error: "سفارش یافت نشد" }, { status: 404 });
   }
 
   if (!EXTRA_PROPOSAL_ALLOWED_STATES.includes(booking.status as typeof EXTRA_PROPOSAL_ALLOWED_STATES[number])) {
-    return NextResponse.json(
+    return noStoreJson(
       {
         error: "در وضعیت فعلی سفارش امکان ثبت پیشنهاد هزینه اضافه وجود ندارد",
         currentStatus: booking.status,
@@ -138,7 +144,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   }
 
   if (!isValidTransition(session.role, booking.status, "WAITING_CUSTOMER_APPROVAL")) {
-    return NextResponse.json(
+    return noStoreJson(
       {
         error: `انتقال وضعیت مجاز نیست: ${booking.status} → WAITING_CUSTOMER_APPROVAL برای نقش ${session.role}`,
         currentStatus: booking.status,
@@ -186,10 +192,10 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       );
     }
 
-    return NextResponse.json(maskFinancialFields(approval, ["partPrice", "laborPrice", "totalPrice"]));
+    return noStoreJson(maskFinancialFields(approval, ["partPrice", "laborPrice", "totalPrice"]));
   } catch (error) {
     if (error instanceof CareExtraProposalConflictError) {
-      return NextResponse.json(
+      return noStoreJson(
         { error: "وضعیت سفارش یا عیب هم‌زمان تغییر کرده است؛ صفحه را تازه‌سازی کنید" },
         { status: 409 },
       );

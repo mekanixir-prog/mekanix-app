@@ -10,16 +10,28 @@ import { getPhoneLookupVariants, normalizePhoneForStorage } from "@/lib/phone-no
 // GET: list mechanic applications — ADMIN only
 const APPLICATION_STATUSES = ["PENDING", "APPROVING", "REJECTING", "APPROVED", "REJECTED", "ON_HOLD"] as const;
 
+function noStoreJson(body: unknown, init?: ResponseInit) {
+  const headers = new Headers(init?.headers);
+  headers.set("Cache-Control", "no-store");
+  return NextResponse.json(body, { ...init, headers });
+}
+
 export async function GET(req: Request) {
   const session = await requireAuth(req);
-  if (session instanceof NextResponse) return session;
+  if (session instanceof NextResponse) {
+    session.headers.set("Cache-Control", "no-store");
+    return session;
+  }
   const forbidden = requireRole(session, "ADMIN");
-  if (forbidden) return forbidden;
+  if (forbidden) {
+    forbidden.headers.set("Cache-Control", "no-store");
+    return forbidden;
+  }
 
   const url = new URL(req.url);
   const status = url.searchParams.get("status");
   if (status && !APPLICATION_STATUSES.includes(status as (typeof APPLICATION_STATUSES)[number])) {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "وضعیت درخواست نامعتبر است" },
       { status: 400, headers: { "Cache-Control": "no-store" } },
     );
@@ -31,7 +43,7 @@ export async function GET(req: Request) {
     orderBy: { createdAt: "desc" },
     include: { user: { select: { id: true, name: true, phone: true, email: true } } },
   });
-  return NextResponse.json(list, { headers: { "Cache-Control": "no-store" } });
+  return noStoreJson(list, { headers: { "Cache-Control": "no-store" } });
 }
 
 // POST: public — anyone can apply to become a mechanic.
@@ -55,13 +67,13 @@ export async function POST(req: Request) {
     RATE_LIMITS.MECHANIC_APPLICATION.windowMs,
   );
   if (rateLimit.unavailable) {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "سرویس ثبت درخواست موقتاً در دسترس نیست" },
       { status: 503, headers: { "Retry-After": "60" } },
     );
   }
   if (!rateLimit.success) {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "تعداد درخواست‌های همکاری بیش از حد مجاز است؛ بعداً دوباره تلاش کنید" },
       { status: 429, headers: { "Retry-After": String(Math.ceil(rateLimit.resetMs / 1000)) } },
     );
@@ -71,10 +83,10 @@ export async function POST(req: Request) {
   try {
     body = await req.json();
   } catch {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+    return noStoreJson({ error: "Invalid JSON body" }, { status: 400 });
   }
   if (!body || typeof body !== "object" || Array.isArray(body)) {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+    return noStoreJson({ error: "Invalid JSON body" }, { status: 400 });
   }
 
   // Mass-assignment protection
@@ -85,11 +97,11 @@ export async function POST(req: Request) {
 
   const { fullName, phone, email, city, experienceYears, specialties, certifications, bio, vehicleOwned } = safe;
   if (typeof fullName !== "string" || !fullName.trim() || typeof phone !== "string") {
-    return NextResponse.json({ error: "نام و شماره تلفن الزامی است" }, { status: 400 });
+    return noStoreJson({ error: "نام و شماره تلفن الزامی است" }, { status: 400 });
   }
   const phoneValidation = otpSendSchema.safeParse({ phone });
   if (!phoneValidation.success) {
-    return NextResponse.json({ error: phoneValidation.error.issues[0]?.message ?? "شماره موبایل نامعتبر است" }, { status: 400 });
+    return noStoreJson({ error: phoneValidation.error.issues[0]?.message ?? "شماره موبایل نامعتبر است" }, { status: 400 });
   }
 
   // Keep the application phone identical to the OTP identity key. This avoids
@@ -107,11 +119,11 @@ export async function POST(req: Request) {
   if (existingUser) {
     if (existingUser.status === "SUSPENDED" ||
         (existingUser.role !== "CUSTOMER" && existingUser.role !== "TECHNICIAN")) {
-      return NextResponse.json({ error: "این حساب امکان ثبت درخواست همکاری ندارد" }, { status: 409 });
+      return noStoreJson({ error: "این حساب امکان ثبت درخواست همکاری ندارد" }, { status: 409 });
     }
     const existingTech = await db.technician.findUnique({ where: { userId: existingUser.id } });
     if (existingTech) {
-      return NextResponse.json({ error: "شما قبلاً به عنوان مکانیک ثبت‌شده‌اید" }, { status: 409 });
+      return noStoreJson({ error: "شما قبلاً به عنوان مکانیک ثبت‌شده‌اید" }, { status: 409 });
     }
   }
 
@@ -165,10 +177,10 @@ export async function POST(req: Request) {
 
   if (existingApplication) {
     if (existingApplication.userId && existingUser && existingApplication.userId !== existingUser.id) {
-      return NextResponse.json({ error: "این شماره به حساب دیگری متصل است" }, { status: 409 });
+      return noStoreJson({ error: "این شماره به حساب دیگری متصل است" }, { status: 409 });
     }
     if (existingApplication.status !== "REJECTED" && existingApplication.status !== "ON_HOLD") {
-      return NextResponse.json(
+      return noStoreJson(
         { error: "درخواست شما در حال بررسی است یا قبلاً تعیین تکلیف شده است", status: existingApplication.status },
         { status: 409 }
       );
@@ -186,10 +198,10 @@ export async function POST(req: Request) {
       },
     });
     if (reopened.count !== 1) {
-      return NextResponse.json({ error: "وضعیت درخواست هم‌زمان تغییر کرده است؛ دوباره تلاش کنید" }, { status: 409 });
+      return noStoreJson({ error: "وضعیت درخواست هم‌زمان تغییر کرده است؛ دوباره تلاش کنید" }, { status: 409 });
     }
     const updated = await db.mechanicApplication.findUnique({ where: { id: existingApplication.id } });
-    return NextResponse.json({ ...updated, pendingReview: true });
+    return noStoreJson({ ...updated, pendingReview: true });
   }
 
   let created;
@@ -211,12 +223,12 @@ export async function POST(req: Request) {
       orderBy: { createdAt: "desc" },
     });
     if (!concurrentApplication) throw error;
-    return NextResponse.json(
+    return noStoreJson(
       { error: "برای این شماره تلفن درخواست همکاری ثبت شده است", status: concurrentApplication.status },
       { status: 409 },
     );
   }
 
   // A technician account/profile is never created by public submission.
-  return NextResponse.json({ ...created, pendingReview: true });
+  return noStoreJson({ ...created, pendingReview: true });
 }

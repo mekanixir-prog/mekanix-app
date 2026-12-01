@@ -4,13 +4,19 @@ import { getDbForLib } from "@/lib/db-access";
 import { requireAuth } from "@/lib/api-helpers";
 import { requireJobParticipant } from "@/lib/auth";
 
+function noStoreJson(body: unknown, init?: ResponseInit) {
+  const headers = new Headers(init?.headers);
+  headers.set("Cache-Control", "no-store");
+  return NextResponse.json(body, { ...init, headers });
+}
+
 export async function GET(req: Request) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
 
   const url = new URL(req.url);
   const jobId = url.searchParams.get("jobId");
-  if (!jobId) return NextResponse.json([]);
+  if (!jobId) return noStoreJson([]);
 
   // BOLA: must be participant in the job (or admin)
   const access = await requireJobParticipant(session, jobId);
@@ -22,7 +28,7 @@ export async function GET(req: Request) {
     include: { fromUser: { select: PARTICIPANT_USER_SELECT } },
     orderBy: { createdAt: "asc" },
   });
-  return NextResponse.json(list);
+  return noStoreJson(list);
 }
 
 export async function POST(req: Request) {
@@ -33,16 +39,16 @@ export async function POST(req: Request) {
   try {
     body = await req.json();
   } catch {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+    return noStoreJson({ error: "Invalid JSON body" }, { status: 400 });
   }
 
   const { jobId, body: text, kind } = body;
 
   if (typeof jobId !== "string" || !jobId) {
-    return NextResponse.json({ error: "jobId الزامی است" }, { status: 400 });
+    return noStoreJson({ error: "jobId الزامی است" }, { status: 400 });
   }
   if (typeof text !== "string" || !text.trim()) {
-    return NextResponse.json({ error: "متن پیام الزامی است" }, { status: 400 });
+    return noStoreJson({ error: "متن پیام الزامی است" }, { status: 400 });
   }
 
   // BOLA: must be participant in the job to send a message
@@ -90,5 +96,5 @@ export async function POST(req: Request) {
     console.error("[messages] Failed to create new-message notification (message still sent):", e);
   }
 
-  return NextResponse.json(msg);
+  return noStoreJson(msg);
 }

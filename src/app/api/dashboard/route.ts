@@ -8,14 +8,20 @@ import { sumVerifiedPositiveIrrAmounts } from "@/lib/money/financial-read-mask";
 // revenue/performance, and recent activity involving customer and technician names.
 export async function GET(req: Request) {
   const session = await requireAuth(req);
-  if (session instanceof NextResponse) return session;
+  if (session instanceof NextResponse) {
+    session.headers.set("Cache-Control", "no-store");
+    return session;
+  }
 
   // This endpoint contains platform-wide financial analytics, technician
   // performance/revenue, and recent customer/technician activity. It is an
   // internal administration surface and must not be exposed to customer or
   // technician sessions.
   if (session.role !== "ADMIN") {
-    return NextResponse.json({ error: "دسترسی مجاز نیست" }, { status: 403 });
+    return NextResponse.json(
+      { error: "دسترسی مجاز نیست" },
+      { status: 403, headers: { "Cache-Control": "no-store" } },
+    );
   }
 
   const now = Date.now();
@@ -156,5 +162,5 @@ export async function GET(req: Request) {
       techPerformance,
       recentActivity,
     },
-  });
+  }, { headers: { "Cache-Control": "no-store" } });
 }

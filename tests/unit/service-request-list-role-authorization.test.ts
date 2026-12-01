@@ -56,6 +56,7 @@ describe("GET /api/service-requests role scoping", () => {
     const response = await GET(request("OPEN"));
 
     expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
     expect(mocks.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: { status: "OPEN", customerId: "customer-1" },
     }));

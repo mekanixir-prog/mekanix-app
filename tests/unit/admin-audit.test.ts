@@ -4,7 +4,7 @@
 // Verifies the SEC-4 fix in src/app/api/admin/[resource]/[id]/route.ts:
 //   1. PATCH /api/admin/technicians/:id creates AuditLog with action UPDATE_TECHNICIAN
 //   2. PATCH /api/admin/customers/:id with status creates AuditLog with CHANGE_USER_STATUS
-//   3. Audit log failure does NOT block the mutation (best-effort audit)
+//   3. Non-sensitive profile edits remain best-effort; sensitive changes fail closed before mutation
 //
 // Additional coverage:
 //   - PATCH categories → UPDATE_CATEGORY
@@ -112,7 +112,7 @@ describe("SEC-4 — admin PATCH audit logging", () => {
     mockTechnicianFindUnique.mockResolvedValue(before);
     mockTechnicianUpdate.mockResolvedValue(after);
 
-    const req = makePatchRequest("technicians", "tech-1", { bio: "new bio", hourlyRate: 75 });
+    const req = makePatchRequest("technicians", "tech-1", { bio: "new bio" });
     const res = await PATCH(req, { params: Promise.resolve({ resource: "technicians", id: "tech-1" }) });
 
     expect(res.status).toBe(200);
@@ -147,7 +147,17 @@ describe("SEC-4 — admin PATCH audit logging", () => {
 
     expect(res.status).toBe(200);
 
-    // CHANGE_USER_STATUS audit log entry was created (for the user.status update)
+    // The durable attempt record must precede the status mutation.
+    expect(mockWriteAuditLog).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "ATTEMPT_CHANGE_USER_STATUS",
+        entity: "user",
+        entityId: "user-1",
+        strict: true,
+      })
+    );
+
+    // Outcome and customer-profile records are written after their mutations.
     expect(mockWriteAuditLog).toHaveBeenCalledWith(
       expect.objectContaining({
         action: "CHANGE_USER_STATUS",
@@ -155,8 +165,6 @@ describe("SEC-4 — admin PATCH audit logging", () => {
         entityId: "user-1",
       })
     );
-
-    // UPDATE_CUSTOMER audit log entry was also created (for the customer profile update)
     expect(mockWriteAuditLog).toHaveBeenCalledWith(
       expect.objectContaining({
         action: "UPDATE_CUSTOMER",
@@ -165,12 +173,12 @@ describe("SEC-4 — admin PATCH audit logging", () => {
       })
     );
 
-    // Total: 2 audit log entries (CHANGE_USER_STATUS + UPDATE_CUSTOMER)
-    expect(mockWriteAuditLog).toHaveBeenCalledTimes(2);
+    // Attempt + status outcome + customer profile outcome.
+    expect(mockWriteAuditLog).toHaveBeenCalledTimes(3);
   });
 
-  // ──────────── 3. Audit log failure does NOT block mutation ────────────
-  it("audit log failure does NOT block the mutation (best-effort audit)", async () => {
+  // ──────────── 3. Non-sensitive profile edits retain best-effort audit ────────────
+  it("audit log failure does NOT block a non-sensitive technician bio edit", async () => {
     // writeAuditLog rejects — but the PATCH should still succeed
     mockWriteAuditLog.mockRejectedValue(new Error("audit log service down"));
     const before = { id: "tech-1", bio: "old" };
@@ -187,6 +195,101 @@ describe("SEC-4 — admin PATCH audit logging", () => {
     expect(mockTechnicianUpdate).toHaveBeenCalledTimes(1);
     // writeAuditLog was attempted (even though it failed)
     expect(mockWriteAuditLog).toHaveBeenCalledTimes(1);
+  });
+
+  it("blocks technician verification changes when the required pre-mutation audit write fails", async () => {
+    mockWriteAuditLog.mockRejectedValue(new Error("audit store unavailable"));
+    mockTechnicianFindUnique.mockResolvedValue({ id: "tech-1", verified: false });
+    const req = makePatchRequest("technicians", "tech-1", { verified: true });
+    const res = await PATCH(req, { params: Promise.resolve({ resource: "technicians", id: "tech-1" }) });
+    const payload = await res.json();
+
+    expect(res.status).toBe(503);
+    expect(payload.code).toBe("ADMIN_AUDIT_UNAVAILABLE");
+    expect(mockTechnicianUpdate).not.toHaveBeenCalled();
+    expect(mockWriteAuditLog).toHaveBeenCalledWith(expect.objectContaining({
+      action: "ATTEMPT_CHANGE_TECHNICIAN_VERIFICATION",
+      strict: true,
+    }));
+  });
+
+  it("allows an admin to change technician verification only after a durable audit attempt", async () => {
+    const before = { id: "tech-1", verified: false };
+    const after = { id: "tech-1", verified: true, user: { id: "user-1" } };
+    mockTechnicianFindUnique.mockResolvedValue(before);
+    mockTechnicianUpdate.mockResolvedValue(after);
+    const req = makePatchRequest("technicians", "tech-1", { verified: true });
+    const res = await PATCH(req, { params: Promise.resolve({ resource: "technicians", id: "tech-1" }) });
+
+    expect(res.status).toBe(200);
+    expect(mockTechnicianUpdate).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ verified: true }),
+    }));
+    expect(mockWriteAuditLog).toHaveBeenNthCalledWith(1, expect.objectContaining({
+      action: "ATTEMPT_CHANGE_TECHNICIAN_VERIFICATION",
+      strict: true,
+      before: { id: "tech-1", verified: false },
+      after: { id: "tech-1", verified: true },
+    }));
+  });
+
+  it("rejects non-boolean technician verification values", async () => {
+    const req = makePatchRequest("technicians", "tech-1", { verified: "true" as any });
+    const res = await PATCH(req, { params: Promise.resolve({ resource: "technicians", id: "tech-1" }) });
+
+    expect(res.status).toBe(400);
+    expect(mockTechnicianUpdate).not.toHaveBeenCalled();
+    expect(mockWriteAuditLog).not.toHaveBeenCalled();
+  });
+
+  it("blocks technician fee changes when the required pre-mutation audit write fails", async () => {
+    mockWriteAuditLog.mockRejectedValue(new Error("audit store unavailable"));
+    mockTechnicianFindUnique.mockResolvedValue({ id: "tech-1", hourlyRate: 50 });
+    const req = makePatchRequest("technicians", "tech-1", { hourlyRate: 75 });
+    const res = await PATCH(req, { params: Promise.resolve({ resource: "technicians", id: "tech-1" }) });
+    const payload = await res.json();
+
+    expect(res.status).toBe(503);
+    expect(payload.code).toBe("ADMIN_AUDIT_UNAVAILABLE");
+    expect(mockTechnicianUpdate).not.toHaveBeenCalled();
+    expect(mockWriteAuditLog).toHaveBeenCalledWith(expect.objectContaining({
+      action: "ATTEMPT_UPDATE_TECHNICIAN_FEES",
+      strict: true,
+    }));
+  });
+
+  it("blocks customer status changes when the required pre-mutation audit write fails", async () => {
+    mockWriteAuditLog.mockRejectedValue(new Error("audit store unavailable"));
+    mockCustomerFindUnique.mockResolvedValueOnce({ userId: "user-1" });
+    mockUserFindUnique.mockResolvedValue({ id: "user-1", status: "ACTIVE" });
+    const req = makePatchRequest("customers", "cust-1", { status: "SUSPENDED" });
+    const res = await PATCH(req, { params: Promise.resolve({ resource: "customers", id: "cust-1" }) });
+    const payload = await res.json();
+
+    expect(res.status).toBe(503);
+    expect(payload.code).toBe("ADMIN_AUDIT_UNAVAILABLE");
+    expect(mockUserUpdate).not.toHaveBeenCalled();
+    expect(mockCustomerUpdate).not.toHaveBeenCalled();
+    expect(mockWriteAuditLog).toHaveBeenCalledWith(expect.objectContaining({
+      action: "ATTEMPT_CHANGE_USER_STATUS",
+      strict: true,
+    }));
+  });
+
+  it("blocks category base-price changes when the required pre-mutation audit write fails", async () => {
+    mockWriteAuditLog.mockRejectedValue(new Error("audit store unavailable"));
+    mockServiceCategoryFindUnique.mockResolvedValue({ id: "cat-1", basePrice: 100 });
+    const req = makePatchRequest("categories", "cat-1", { basePrice: 125 });
+    const res = await PATCH(req, { params: Promise.resolve({ resource: "categories", id: "cat-1" }) });
+    const payload = await res.json();
+
+    expect(res.status).toBe(503);
+    expect(payload.code).toBe("ADMIN_AUDIT_UNAVAILABLE");
+    expect(mockServiceCategoryUpdate).not.toHaveBeenCalled();
+    expect(mockWriteAuditLog).toHaveBeenCalledWith(expect.objectContaining({
+      action: "ATTEMPT_UPDATE_CATEGORY_BASE_PRICE",
+      strict: true,
+    }));
   });
 
   // ──────────── 4. categories → UPDATE_CATEGORY ────────────

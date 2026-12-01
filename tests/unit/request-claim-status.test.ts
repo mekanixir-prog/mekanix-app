@@ -46,6 +46,7 @@ describe("service request reconciliation status", () => {
   it("reports COMMITTED only when the linked vehicle belongs to the same customer", async () => {
     const response = await getServiceRequestStatus(request("/api/service-requests/status?key=retry-key-123"));
     expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
     await expect(response.json()).resolves.toMatchObject({
       state: "COMMITTED",
       request: { id: "request-1" },

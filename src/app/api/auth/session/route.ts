@@ -36,10 +36,16 @@ const SAFE_USER_SELECT = {
 } as const;
 
 // Resolve user session — JWT ONLY, no userId fallback
+function noStoreJson(body: unknown, init?: ResponseInit) {
+  const headers = new Headers(init?.headers);
+  headers.set("Cache-Control", "no-store");
+  return NextResponse.json(body, { ...init, headers });
+}
+
 export async function POST(req: Request) {
   const session = await getSessionFromRequest(req);
   if (!session) {
-    return NextResponse.json({ error: "احراز هویت نشده" }, { status: 401 });
+    return noStoreJson({ error: "احراز هویت نشده" }, { status: 401 });
   }
 
   const db = await getDbForLib();
@@ -53,7 +59,7 @@ export async function POST(req: Request) {
   });
 
   if (!user) {
-    return NextResponse.json({ error: "کاربر یافت نشد" }, { status: 404 });
+    return noStoreJson({ error: "کاربر یافت نشد" }, { status: 404 });
   }
 
   // Ensure customer record exists (for users created before customer profile was required)
@@ -69,18 +75,18 @@ export async function POST(req: Request) {
           technician: { include: TECHNICIAN_INCLUDE },
         },
       });
-      if (fresh) return NextResponse.json({ user: maskSessionFinancialData(fresh) });
+      if (fresh) return noStoreJson({ user: maskSessionFinancialData(fresh) });
     } catch {}
   }
 
-  return NextResponse.json({ user: maskSessionFinancialData(user) });
+  return noStoreJson({ user: maskSessionFinancialData(user) });
 }
 
 // GET also requires JWT
 export async function GET(req: Request) {
   const session = await getSessionFromRequest(req);
   if (!session) {
-    return NextResponse.json({ error: "احراز هویت نشده" }, { status: 401 });
+    return noStoreJson({ error: "احراز هویت نشده" }, { status: 401 });
   }
 
   const db = await getDbForLib();
@@ -94,8 +100,8 @@ export async function GET(req: Request) {
   });
 
   if (!user) {
-    return NextResponse.json({ error: "کاربر یافت نشد" }, { status: 404 });
+    return noStoreJson({ error: "کاربر یافت نشد" }, { status: 404 });
   }
 
-  return NextResponse.json({ user: maskSessionFinancialData(user) });
+  return noStoreJson({ user: maskSessionFinancialData(user) });
 }

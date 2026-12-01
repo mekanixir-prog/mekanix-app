@@ -9,6 +9,12 @@ import {
   ALLOWED_FIELDS,
 } from "@/lib/auth";
 
+function noStoreJson(body: unknown, init?: ResponseInit) {
+  const headers = new Headers(init?.headers);
+  headers.set("Cache-Control", "no-store");
+  return NextResponse.json(body, { ...init, headers });
+}
+
 export async function DELETE(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
@@ -19,7 +25,7 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
 
   const db = await getDbForLib();
   await db.vehicle.delete({ where: { id } });
-  return NextResponse.json({ ok: true });
+  return noStoreJson({ ok: true });
 }
 
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -41,12 +47,12 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   // that changes only the make must still respect the existing asset type.
   const db = await getDbForLib();
   const current = await db.vehicle.findUnique({ where: { id }, select: { type: true, make: true } });
-  if (!current) return NextResponse.json({ error: "وسیله یافت نشد" }, { status: 404 });
+  if (!current) return noStoreJson({ error: "وسیله یافت نشد" }, { status: 404 });
   const nextType = safe.type ?? current.type;
   const nextMake = safe.make ?? current.make;
   if (!isVehicleInSupportedScope(nextType, nextMake)) {
-    return NextResponse.json({ error: "این وسیله یا برند در محدوده خدمات و نرخ‌نامه تأییدشده MEKANIX نیست", code: "VEHICLE_OUT_OF_SCOPE" }, { status: 400 });
+    return noStoreJson({ error: "این وسیله یا برند در محدوده خدمات و نرخ‌نامه تأییدشده MEKANIX نیست", code: "VEHICLE_OUT_OF_SCOPE" }, { status: 400 });
   }
   const vehicle = await db.vehicle.update({ where: { id }, data: safe as any });
-  return NextResponse.json(vehicle);
+  return noStoreJson(vehicle);
 }

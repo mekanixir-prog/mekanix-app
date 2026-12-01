@@ -8,14 +8,20 @@ import { finalizeMechanicRejectionWithAudit, writeMechanicReviewClaimAudit } fro
 // Rejection claims PENDING -> REJECTING before finalizing. The approval route
 // uses the competing PENDING -> APPROVING transition, so only one decision can
 // win. REJECTING is resumable if a request is interrupted before finalization.
+function noStoreJson(body: unknown, init?: ResponseInit) {
+  const headers = new Headers(init?.headers);
+  headers.set("Cache-Control", "no-store");
+  return NextResponse.json(body, { ...init, headers });
+}
+
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const auth = req.headers.get("authorization");
   if (!auth?.startsWith("Bearer ")) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    return noStoreJson({ error: "Unauthorized" }, { status: 401 });
   }
   const session = await verifySession(auth.slice(7));
   if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    return noStoreJson({ error: "Unauthorized" }, { status: 401 });
   }
   const forbidden = requireRole(session, "ADMIN");
   if (forbidden) return forbidden;
@@ -26,11 +32,11 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const db = await getDbForLib();
 
   let app = await db.mechanicApplication.findUnique({ where: { id } });
-  if (!app) return NextResponse.json({ error: "Application not found" }, { status: 404 });
+  if (!app) return noStoreJson({ error: "Application not found" }, { status: 404 });
 
   if (app.status === "REJECTED") {
     // A retry after the original response was lost is an idempotent success.
-    return NextResponse.json(app);
+    return noStoreJson(app);
   }
 
   if (app.status === "PENDING") {
@@ -44,14 +50,14 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     if (claimCount !== 1) {
       app = await db.mechanicApplication.findUnique({ where: { id } });
       if (!app || app.status !== "REJECTING") {
-        return NextResponse.json(
+        return noStoreJson(
           { error: "Application review was claimed by another decision", status: app?.status ?? "MISSING" },
           { status: 409 }
         );
       }
     }
   } else if (app.status !== "REJECTING") {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "Application cannot be rejected from its current state", status: app.status },
       { status: 409 }
     );
@@ -65,12 +71,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   });
   if (!finalized.ok) {
     app = await db.mechanicApplication.findUnique({ where: { id } });
-    return NextResponse.json(
+    return noStoreJson(
       { error: "Application rejection could not be finalized", status: app?.status ?? "MISSING" },
       { status: 409 }
     );
   }
 
   const updated = await db.mechanicApplication.findUnique({ where: { id } });
-  return NextResponse.json(updated);
+  return noStoreJson(updated);
 }

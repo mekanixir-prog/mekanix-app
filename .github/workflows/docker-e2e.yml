@@ -252,14 +252,14 @@ jobs:
           python3 scripts/validate-k6-summary.py k6-reports/k6-full-load-summary.json
 
       - name: Run OWASP ZAP baseline against isolated Docker stack
-        if: always()
+        if: success()
         run: |
           mkdir -p zap-reports
           ZAP_DOCKER_NETWORK=host REPORT_DIR="$PWD/zap-reports" bash scripts/zap-scan.sh http://127.0.0.1:3000
 
 
       - name: Inject PostgreSQL outage and verify fail-closed recovery
-        if: always()
+        if: success()
         run: |
           docker compose -f /tmp/mekanix-build/docker-compose.yml stop db
           sleep 3

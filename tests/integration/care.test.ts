@@ -279,6 +279,7 @@ describe("integration — GET /api/care/admin/rules (ADMIN-only)", () => {
     const res = await rulesGET(req);
 
     expect(res.status).toBe(401);
+    expect(res.headers.get("cache-control")).toBe("no-store");
     expect(mockMaintenanceRuleFindMany).not.toHaveBeenCalled();
   });
 
@@ -288,6 +289,7 @@ describe("integration — GET /api/care/admin/rules (ADMIN-only)", () => {
     const res = await rulesGET(req);
 
     expect(res.status).toBe(403);
+    expect(res.headers.get("cache-control")).toBe("no-store");
     const body = await res.json();
     expect(body).toHaveProperty("error");
     expect(mockMaintenanceRuleFindMany).not.toHaveBeenCalled();
@@ -314,6 +316,7 @@ describe("integration — GET /api/care/admin/rules (ADMIN-only)", () => {
     const res = await rulesGET(req);
 
     expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("no-store");
     const body = await res.json();
     expect(Array.isArray(body)).toBe(true);
     expect(body).toHaveLength(2);

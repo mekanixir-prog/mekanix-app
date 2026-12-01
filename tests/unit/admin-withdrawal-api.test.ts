@@ -109,6 +109,7 @@ describe("admin withdrawal API", () => {
   it("lists withdrawal requests with technician identity", async () => {
     const response = await GET(request(), { params: Promise.resolve({ resource: "withdrawals" }) });
     expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
     expect(mocks.list).toHaveBeenCalledTimes(1);
   });
 

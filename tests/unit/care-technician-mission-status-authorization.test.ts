@@ -57,6 +57,7 @@ describe("PATCH /api/care/technician/missions/[id] assignment-bound CAS", () => 
     const response = await PATCH(request(), { params: Promise.resolve({ id: "booking-1" }) });
 
     expect(response.status).toBe(409);
+    expect(response.headers.get("cache-control")).toBe("no-store");
     expect(mocks.updateMany).toHaveBeenCalledWith({
       where: {
         id: "booking-1",
@@ -78,6 +79,7 @@ describe("PATCH /api/care/technician/missions/[id] assignment-bound CAS", () => 
     const response = await PATCH(request(), { params: Promise.resolve({ id: "booking-1" }) });
 
     expect(response.status).toBe(403);
+    expect(response.headers.get("cache-control")).toBe("no-store");
     expect(mocks.updateMany).not.toHaveBeenCalled();
     expect(mocks.timelineCreate).not.toHaveBeenCalled();
   });
@@ -89,6 +91,7 @@ describe("PATCH /api/care/technician/missions/[id] assignment-bound CAS", () => 
       const response = await PATCH(request(), { params: Promise.resolve({ id: "booking-1" }) });
 
       expect(response.status).toBe(403);
+    expect(response.headers.get("cache-control")).toBe("no-store");
       expect(mocks.db).not.toHaveBeenCalled();
       expect(mocks.findUnique).not.toHaveBeenCalled();
     },

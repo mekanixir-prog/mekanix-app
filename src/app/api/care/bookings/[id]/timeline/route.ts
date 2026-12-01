@@ -3,6 +3,12 @@ import { getDbForLib } from "@/lib/db-access";
 import { requireAuth } from "@/lib/api-helpers";
 import { requireBookingParticipant } from "@/lib/care-auth";
 
+function noStoreJson(body: unknown, init?: ResponseInit) {
+  const headers = new Headers(init?.headers);
+  headers.set("Cache-Control", "no-store");
+  return NextResponse.json(body, { ...init, headers });
+}
+
 export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const db = await getDbForLib();
   const session = await requireAuth(req);
@@ -16,5 +22,5 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
   if (authError) return authError;
 
   const events = await db.serviceTimelineEvent.findMany({ where: { bookingId: id }, orderBy: { timestamp: "asc" } });
-  return NextResponse.json(events);
+  return noStoreJson(events);
 }

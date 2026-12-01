@@ -23,6 +23,12 @@ import { getServicesForUser, getServiceStats } from "@/lib/service-unified";
 import { wantsLite, liteResponse } from "@/lib/lite-response";
 import { maskFinancialFields, maskInvoiceFinancialData } from "@/lib/money/financial-read-mask";
 
+function noStoreJson(body: unknown, init?: ResponseInit) {
+  const headers = new Headers(init?.headers);
+  headers.set("Cache-Control", "no-store");
+  return NextResponse.json(body, { ...init, headers });
+}
+
 export async function GET(req: Request) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
@@ -46,7 +52,7 @@ export async function GET(req: Request) {
   // ?stats=true — return aggregate counts for dashboard tiles.
   if (stats) {
     const s = await getServiceStats(session.userId);
-    return NextResponse.json(s);
+    return noStoreJson(s);
   }
 
   const services = await getServicesForUser(session.userId, {
@@ -62,5 +68,5 @@ export async function GET(req: Request) {
     approvals: service.approvals?.map((approval) => maskFinancialFields(approval, ["partPrice", "laborPrice", "totalPrice"])),
     findings: service.findings?.map((finding: any) => ({ ...finding, approvals: finding.approvals?.map((approval: any) => maskFinancialFields(approval, ["partPrice", "laborPrice", "totalPrice"])) })),
   }));
-  return NextResponse.json(liteResponse(maskedServices, lite));
+  return noStoreJson(liteResponse(maskedServices, lite));
 }

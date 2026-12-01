@@ -32,12 +32,18 @@ const HOLD_HOURS = 12;
 
 // The role transition matrix is shared with the atomic Prisma/D1 write boundary.
 
+function noStoreJson(body: unknown, init?: ResponseInit) {
+  const headers = new Headers(init?.headers);
+  headers.set("Cache-Control", "no-store");
+  return NextResponse.json(body, { ...init, headers });
+}
+
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
 
   if (session.role !== "CUSTOMER" && session.role !== "TECHNICIAN" && session.role !== "ADMIN") {
-    return NextResponse.json({ error: "دسترسی به تغییر وضعیت این کار مجاز نیست" }, { status: 403 });
+    return noStoreJson({ error: "دسترسی به تغییر وضعیت این کار مجاز نیست" }, { status: 403 });
   }
 
   const { id } = await params;
@@ -50,16 +56,16 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   try {
     body = await req.json();
   } catch {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+    return noStoreJson({ error: "Invalid JSON body" }, { status: 400 });
   }
 
   if (!body || typeof body !== "object" || Array.isArray(body)) {
-    return NextResponse.json({ error: "بدنه درخواست نامعتبر است" }, { status: 400 });
+    return noStoreJson({ error: "بدنه درخواست نامعتبر است" }, { status: 400 });
   }
   const { status, ...extra } = body;
   const hasCustomerApproval = Object.prototype.hasOwnProperty.call(extra, "customerApproved");
   if (hasCustomerApproval && extra.customerApproved !== true) {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "تأیید مشتری باید با مقدار Boolean واقعی true ارسال شود", code: "CUSTOMER_APPROVAL_INVALID" },
       { status: 400 },
     );
@@ -92,13 +98,13 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       invoice: { select: { id: true, status: true, currency: true, financialUnitStatus: true } },
     },
   });
-  if (!existing) return NextResponse.json({ error: "کار یافت نشد" }, { status: 404 });
+  if (!existing) return noStoreJson({ error: "کار یافت نشد" }, { status: 404 });
 
   // For technicians, ensure they are the ASSIGNED technician (requireJobParticipant already checked)
   // For customers, ensure they own the request (requireJobParticipant already checked)
 
   if (hasCustomerApproval && session.role !== "CUSTOMER") {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "فقط مشتری یا مدیر ناوگان می‌تواند برآورد تعمیر را تأیید کند", code: "CUSTOMER_APPROVAL_FORBIDDEN" },
       { status: 403 },
     );
@@ -110,14 +116,14 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   // from WAITING_APPROVAL until the customer has accepted the estimate.
   const targetStatus = status ?? existing.status;
   if (targetStatus === "WAITING_APPROVAL" && existing.status === "REPAIRING" && existing.invoice) {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "این پیش‌فاکتور قبلاً صادر شده است؛ برای ارسال مجدد از مسیر اطلاع‌رسانی فاکتور استفاده کنید", code: "ESTIMATE_ALREADY_ISSUED" },
       { status: 409 },
     );
   }
 
   if (targetStatus === "REPAIRING" && !["DIAGNOSING", "WAITING_APPROVAL"].includes(existing.status)) {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "برای ورود به مرحله تعمیر، ابتدا باید عیب‌یابی انجام شود و پیش‌فاکتور در مسیر مجاز بررسی شود", code: "REPAIR_ESTIMATE_REQUIRED" },
       { status: 409 },
     );
@@ -127,45 +133,45 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     existing.invoice.financialUnitStatus === "VERIFIED_IRR";
 
   if (targetStatus === "REPAIRING" && existing.status === "WAITING_APPROVAL" && !hasVerifiedEstimate) {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "پیش‌فاکتور معتبر با واحد ریال تأییدشده برای این کار یافت نشد", code: "REPAIR_ESTIMATE_REQUIRED" },
       { status: 409 },
     );
   }
   if (targetStatus === "REPAIRING" && existing.status === "DIAGNOSING" && existing.invoice) {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "این کار پیش‌فاکتور صادرشده دارد؛ تأیید مشتری باید از مسیر بررسی برآورد ثبت شود", code: "CUSTOMER_APPROVAL_REQUIRED" },
       { status: 409 },
     );
   }
   if (targetStatus === "REPAIRING" && existing.status === "WAITING_APPROVAL" && existing.customerApproved !== true) {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "شروع تعمیر تا زمان تأیید پیش‌فاکتور توسط مشتری مجاز نیست", code: "CUSTOMER_APPROVAL_REQUIRED" },
       { status: 409 },
     );
   }
   if (existing.status === "WAITING_APPROVAL" && targetStatus === "COMPLETED") {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "کار نمی‌تواند پیش از شروع و تأیید برآورد تکمیل شود", code: "REPAIR_NOT_STARTED" },
       { status: 409 },
     );
   }
 
   if (targetStatus === "COMPLETED" && existing.status === "REPAIRING" && !hasVerifiedEstimate) {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "تکمیل کار بدون پیش‌فاکتور معتبر و تأییدشده مجاز نیست", code: "REPAIR_ESTIMATE_REQUIRED" },
       { status: 409 },
     );
   }
   if (targetStatus === "COMPLETED" && existing.status === "REPAIRING" && existing.customerApproved !== true) {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "تکمیل کار پیش از تأیید پیش‌فاکتور توسط مشتری مجاز نیست", code: "CUSTOMER_APPROVAL_REQUIRED" },
       { status: 409 },
     );
   }
 
   if (hasCustomerApproval && !hasVerifiedEstimate) {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "برای تأیید مشتری، پیش‌فاکتور معتبر باید صادر شده باشد", code: "REPAIR_ESTIMATE_REQUIRED" },
       { status: 409 },
     );
@@ -173,13 +179,13 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
 
   // If neither status nor customerApproved is provided, nothing to do
   if (!status && customerApproved === undefined) {
-    return NextResponse.json({ error: "status یا customerApproved الزامی است" }, { status: 400 });
+    return noStoreJson({ error: "status یا customerApproved الزامی است" }, { status: 400 });
   }
 
   // Validate state-machine transition
   const allowed = isAllowedJobStatusTransition(session.role, existing.status, targetStatus, customerApproved);
   if (!allowed) {
-    return NextResponse.json(
+    return noStoreJson(
       { error: `انتقال مجاز نیست: ${existing.status} → ${targetStatus} برای نقش ${session.role}` },
       { status: 403 }
     );
@@ -193,7 +199,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     : null;
   if (session.role === "TECHNICIAN" &&
       (!actorTechnician?.id || actorTechnician.id !== existing.technicianId)) {
-    return NextResponse.json({ error: "فقط مکانیک مسئول این کار مجاز است" }, { status: 403 });
+    return noStoreJson({ error: "فقط مکانیک مسئول این کار مجاز است" }, { status: 403 });
   }
 
   // Legacy laborHours input is ignored: labor is priced as a fixed service unit.
@@ -201,22 +207,22 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   let invoiceInput: AtomicInvoiceInput | null = null;
   if (status === "WAITING_APPROVAL" && !existing.invoice) {
     if (!isInvoicePricingPolicyApproved()) {
-      return NextResponse.json(
+      return noStoreJson(
         { error: "سیاست نرخ‌گذاری ریالی هنوز تأیید نشده است؛ صدور پیش‌فاکتور مسدود است", code: "INVOICE_PRICING_POLICY_UNAPPROVED" },
         { status: 409 },
       );
     }
     if (!areTechnicianPriceSourcesVerified(existing.technician)) {
-      return NextResponse.json(
+      return noStoreJson(
         { error: "منشأ و واحد ریال هزینه‌های مکانیک تأیید نشده است؛ صدور پیش‌فاکتور مسدود است", code: "TECHNICIAN_FEE_PROVENANCE_UNVERIFIED" },
         { status: 409 },
       );
     }
     if (!existing.request?.vehicle?.type) {
-      return NextResponse.json({ error: "نوع وسیله برای محاسبه تعرفه مشخص نیست", code: "VEHICLE_RATE_CLASS_REQUIRED" }, { status: 409 });
+      return noStoreJson({ error: "نوع وسیله برای محاسبه تعرفه مشخص نیست", code: "VEHICLE_RATE_CLASS_REQUIRED" }, { status: 409 });
     }
     if (!areJobPartPriceSourcesVerified(existing.parts)) {
-      return NextResponse.json(
+      return noStoreJson(
         { error: "واحد قیمت قطعات هنوز به ریال تطبیق داده نشده است؛ صدور پیش‌فاکتور پس از تأیید سوابق قطعات فعال می‌شود", code: "JOB_PART_CURRENCY_UNVERIFIED" },
         { status: 409 },
       );
@@ -230,12 +236,12 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       return Number.isSafeInteger(next) ? next : Number.NaN;
     }, 0);
     if (!Number.isSafeInteger(partsTotal) || partsTotal < 0) {
-      return NextResponse.json({ error: "مبلغ قطعات باید ریال صحیح و تأییدشده باشد", code: "PART_AMOUNT_UNVERIFIED" }, { status: 409 });
+      return noStoreJson({ error: "مبلغ قطعات باید ریال صحیح و تأییدشده باشد", code: "PART_AMOUNT_UNVERIFIED" }, { status: 409 });
     }
 
     const serviceCode = serviceCodeFromCategory(existing.request.category);
     if (!serviceCode) {
-      return NextResponse.json(
+      return noStoreJson(
         { error: "دسته خدمت در نرخ‌نامه تعریف نشده است؛ پیش از تأیید برآورد باید خدمت به کد تعرفه متصل شود", code: "SERVICE_RATE_MAPPING_REQUIRED" },
         { status: 409 },
       );
@@ -259,7 +265,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         isEmergency: existing.request.urgency === "EMERGENCY",
       });
     } catch (error) {
-      return NextResponse.json(
+      return noStoreJson(
         { error: error instanceof Error ? error.message : "محاسبه تعرفه ممکن نیست", code: "PRICING_NOT_AVAILABLE" },
         { status: 409 },
       );
@@ -273,7 +279,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     try {
       commercialPolicySnapshot = await getCommercialPolicyInvoiceSnapshot();
     } catch (error) {
-      return NextResponse.json({ error: error instanceof Error ? error.message : "نسخه سیاست تجاری قابل ثبت نیست", code: "COMMERCIAL_POLICY_SNAPSHOT_INVALID" }, { status: 409 });
+      return noStoreJson({ error: error instanceof Error ? error.message : "نسخه سیاست تجاری قابل ثبت نیست", code: "COMMERCIAL_POLICY_SNAPSHOT_INVALID" }, { status: 409 });
     }
 
     invoiceInput = {
@@ -336,7 +342,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     });
   } catch (error) {
     if (error instanceof JobStatusConflictError) {
-      return NextResponse.json(
+      return noStoreJson(
         { error: "وضعیت کار یا درخواست هم‌زمان تغییر کرده است — لطفاً دوباره تلاش کنید" },
         { status: 409 },
       );
@@ -346,7 +352,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
 
   // Fetch updated job with relations
   const job = await db.job.findUnique({ where: { id }, include });
-  if (!job) return NextResponse.json({ error: "کار یافت نشد" }, { status: 404 });
+  if (!job) return noStoreJson({ error: "کار یافت نشد" }, { status: 404 });
   const cust = job.request.customer.user;
   const tech = job.technician.user;
 
@@ -456,5 +462,5 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   }
   }
 
-  return NextResponse.json(maskJobFinancialData(job as unknown as Record<string, unknown>));
+  return noStoreJson(maskJobFinancialData(job as unknown as Record<string, unknown>));
 }

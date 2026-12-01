@@ -230,6 +230,7 @@ describe("care-auth — validateTransition()", () => {
     const err = validateTransition("TECHNICIAN", "REQUESTED", "COMPLETED");
     expect(err).not.toBeNull();
     expect(err!.status).toBe(409);
+    expect(err!.headers.get("cache-control")).toBe("no-store");
     const body = await err!.json();
     expect(body).toHaveProperty("error");
     expect(body.currentStatus).toBe("REQUESTED");

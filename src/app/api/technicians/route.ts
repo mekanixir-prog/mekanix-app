@@ -24,6 +24,12 @@ const PUBLIC_USER_FIELDS = {
 
 // GET /api/technicians — public listing (no auth required).
 // Selects only safe fields (no password, no sensitive data).
+function noStoreJson(body: unknown, init?: ResponseInit) {
+  const headers = new Headers(init?.headers);
+  headers.set("Cache-Control", "no-store");
+  return NextResponse.json(body, { ...init, headers });
+}
+
 export async function GET(req: Request) {
   const clientId = getClientId(req);
   const limited = await rateLimitAsync(
@@ -32,13 +38,13 @@ export async function GET(req: Request) {
     RATE_LIMITS.API_DEFAULT.windowMs,
   );
   if (limited.unavailable) {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "سرویس جست‌وجوی تعمیرکاران موقتاً در دسترس نیست" },
       { status: 503, headers: { "Retry-After": "30" } },
     );
   }
   if (!limited.success) {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "تعداد درخواست‌های جست‌وجو بیش از حد مجاز است" },
       { status: 429, headers: { "Retry-After": String(Math.ceil(limited.resetMs / 1000)) } },
     );
@@ -67,7 +73,7 @@ export async function GET(req: Request) {
       !Number.isFinite(parsedLat) || parsedLat < -90 || parsedLat > 90 ||
       !Number.isFinite(parsedLng) || parsedLng < -180 || parsedLng > 180
     ) {
-      return NextResponse.json({ error: "موقعیت جغرافیایی نامعتبر است" }, { status: 400 });
+      return noStoreJson({ error: "موقعیت جغرافیایی نامعتبر است" }, { status: 400 });
     }
     customerPoint = { lat: parsedLat, lng: parsedLng };
   }
@@ -115,7 +121,7 @@ export async function GET(req: Request) {
       return publicTech;
     });
 
-  return NextResponse.json(safeTechs);
+  return noStoreJson(safeTechs);
 }
 
 // POST: create technician profile — ADMIN ONLY
@@ -149,5 +155,5 @@ export async function POST(req: Request) {
       ...techInclude,
     },
   });
-  return NextResponse.json(maskFinancialFields(tech, ["hourlyRate", "travelFeeBase", "inspectionFee", "inspectionFeeHeavy"]));
+  return noStoreJson(maskFinancialFields(tech, ["hourlyRate", "travelFeeBase", "inspectionFee", "inspectionFeeHeavy"]));
 }

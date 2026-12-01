@@ -3,13 +3,19 @@ import { getDbForLib } from "@/lib/db-access";
 import { requireAuth } from "@/lib/api-helpers";
 
 // A claim is COMMITTED only when both the claim and its policy state agree.
+function noStoreJson(body: unknown, init?: ResponseInit) {
+  const headers = new Headers(init?.headers);
+  headers.set("Cache-Control", "no-store");
+  return NextResponse.json(body, { ...init, headers });
+}
+
 export async function GET(req: Request) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
 
   const rawKey = new URL(req.url).searchParams.get("key")?.trim() ?? "";
   if (!/^[A-Za-z0-9._:-]{8,128}$/.test(rawKey)) {
-    return NextResponse.json({ error: "کلید خسارت نامعتبر است" }, { status: 400 });
+    return noStoreJson({ error: "کلید خسارت نامعتبر است" }, { status: 400 });
   }
 
   const db = await getDbForLib();
@@ -25,21 +31,21 @@ export async function GET(req: Request) {
   });
 
   if (!claim) {
-    return NextResponse.json({ state: "NOT_COMMITTED", retryAllowed: true });
+    return noStoreJson({ state: "NOT_COMMITTED", retryAllowed: true });
   }
 
   if (session.role !== "ADMIN" && claim.policy.userId !== session.userId) {
-    return NextResponse.json({ state: "KEY_CONFLICT" }, { status: 409 });
+    return noStoreJson({ state: "KEY_CONFLICT" }, { status: 409 });
   }
 
   if (claim.policy.status !== "claimed") {
-    return NextResponse.json(
+    return noStoreJson(
       { state: "RECONCILIATION_REQUIRED", claimCode: claim.code, policyStatus: claim.policy.status },
       { status: 409 }
     );
   }
 
-  return NextResponse.json({
+  return noStoreJson({
     state: "COMMITTED",
     claim: { id: claim.id, code: claim.code, policyId: claim.policyId },
   });

@@ -16,6 +16,12 @@ import { revokeSession } from "@/lib/auth";
 // `mekanix-token` cookie (matching `getSessionFromRequest`). The token is
 // extracted the same way so we can hash it and find the Session DB row.
 
+function noStoreJson(body: unknown, init?: ResponseInit) {
+  const headers = new Headers(init?.headers);
+  headers.set("Cache-Control", "no-store");
+  return NextResponse.json(body, { ...init, headers });
+}
+
 export async function POST(req: Request) {
   // 1. Authenticate the request (also applies default API rate limit).
   //    `requireAuth` from `@/lib/api-helpers` returns either the Session
@@ -44,7 +50,7 @@ export async function POST(req: Request) {
   }
 
   // 4. Clear the HttpOnly cookie so the browser drops the token too.
-  const response = NextResponse.json({ ok: true });
+  const response = noStoreJson({ ok: true });
   response.cookies.delete("mekanix-token");
   return response;
 }

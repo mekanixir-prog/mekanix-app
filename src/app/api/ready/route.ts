@@ -121,6 +121,12 @@ export function checkProductionGates(): GateResult[] {
   return gates;
 }
 
+function noStoreJson(body: unknown, init?: ResponseInit) {
+  const headers = new Headers(init?.headers);
+  headers.set("Cache-Control", "no-store");
+  return NextResponse.json(body, { ...init, headers });
+}
+
 export async function GET() {
   const checks: Record<string, boolean> = {};
   const errors: string[] = [];
@@ -187,7 +193,7 @@ export async function GET() {
   const publicChecks = process.env.NODE_ENV === "production"
     ? { database: checks.database }
     : checks;
-  return NextResponse.json(
+  return noStoreJson(
     {
       ok,
       checks: publicChecks,

@@ -41,18 +41,24 @@ function parseInput(value: unknown): CommercialPolicyPreviewInput {
   };
 }
 
+function noStoreJson(body: unknown, init?: ResponseInit) {
+  const headers = new Headers(init?.headers);
+  headers.set("Cache-Control", "no-store");
+  return NextResponse.json(body, { ...init, headers });
+}
+
 export async function POST(req: Request) {
   const session = await getAdminFromRequest(req);
-  if (!session) return NextResponse.json({ error: "احراز هویت مدیر الزامی است" }, { status: 401 });
+  if (!session) return noStoreJson({ error: "احراز هویت مدیر الزامی است" }, { status: 401 });
   if (!hasValidAdminCookieCsrf(req)) {
-    return NextResponse.json({ error: "درخواست از مبدأ نامعتبر است" }, { status: 403 });
+    return noStoreJson({ error: "درخواست از مبدأ نامعتبر است" }, { status: 403 });
   }
 
   let body: unknown;
   try {
     body = await req.json();
   } catch {
-    return NextResponse.json({ error: "بدنه درخواست نامعتبر است" }, { status: 400 });
+    return noStoreJson({ error: "بدنه درخواست نامعتبر است" }, { status: 400 });
   }
 
   let input: CommercialPolicyPreviewInput;
@@ -63,18 +69,18 @@ export async function POST(req: Request) {
     input = parseInput((body as { input: unknown }).input);
   } catch (error) {
     const message = error instanceof Error ? error.message : "ورودی پیش‌نمایش نامعتبر است";
-    return NextResponse.json({ error: message }, { status: 400 });
+    return noStoreJson({ error: message }, { status: 400 });
   }
 
   try {
     const policy = await getCommercialPolicy();
     const preview = calculateCommercialPolicyPreview(policy, input);
-    return NextResponse.json({
+    return noStoreJson({
       ...preview,
       displayCurrency: "TOMAN",
       policyUpdatedAt: policy.updatedAt,
     }, { headers: { "Cache-Control": "no-store" } });
   } catch {
-    return NextResponse.json({ error: "سیاست ذخیره‌شده معتبر نیست یا پیش‌نمایش در دسترس نیست" }, { status: 503 });
+    return noStoreJson({ error: "سیاست ذخیره‌شده معتبر نیست یا پیش‌نمایش در دسترس نیست" }, { status: 503 });
   }
 }

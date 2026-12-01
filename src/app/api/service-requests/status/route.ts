@@ -5,13 +5,19 @@ import { getCustomerFromSession } from "@/lib/auth";
 
 // Read-only proof used by offline reconciliation. A request is committed only
 // when its required vehicle relation exists and belongs to the same customer.
+function noStoreJson(body: unknown, init?: ResponseInit) {
+  const headers = new Headers(init?.headers);
+  headers.set("Cache-Control", "no-store");
+  return NextResponse.json(body, { ...init, headers });
+}
+
 export async function GET(req: Request) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
 
   const rawKey = new URL(req.url).searchParams.get("key")?.trim() ?? "";
   if (!/^[A-Za-z0-9._:-]{8,128}$/.test(rawKey)) {
-    return NextResponse.json({ error: "کلید درخواست نامعتبر است" }, { status: 400 });
+    return noStoreJson({ error: "کلید درخواست نامعتبر است" }, { status: 400 });
   }
 
   const db = await getDbForLib();
@@ -28,25 +34,25 @@ export async function GET(req: Request) {
   });
 
   if (!request) {
-    return NextResponse.json({ state: "NOT_COMMITTED", retryAllowed: true });
+    return noStoreJson({ state: "NOT_COMMITTED", retryAllowed: true });
   }
 
   if (session.role !== "ADMIN") {
     const customer = await getCustomerFromSession(session);
     if (!customer || customer.id !== request.customerId) {
-      return NextResponse.json({ state: "KEY_CONFLICT" }, { status: 409 });
+      return noStoreJson({ state: "KEY_CONFLICT" }, { status: 409 });
     }
   }
 
   if (!request.vehicle || request.vehicle.id !== request.vehicleId ||
       request.vehicle.customerId !== request.customerId) {
-    return NextResponse.json(
+    return noStoreJson(
       { state: "RECONCILIATION_REQUIRED", requestCode: request.code },
       { status: 409 }
     );
   }
 
-  return NextResponse.json({
+  return noStoreJson({
     state: "COMMITTED",
     request: { id: request.id, code: request.code },
   });

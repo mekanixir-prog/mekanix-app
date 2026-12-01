@@ -126,7 +126,7 @@ describe.skipIf(!postgresConfigured)("admin audit PostgreSQL atomicity integrati
     const finalEnvelope = JSON.parse(finalEvent!.after!);
     expect(finalEnvelope.actor).toEqual(actor);
     expect(finalEnvelope.outcome).toBe("SUCCESS");
-    expect(finalEnvelope.snapshot).toMatchObject({ id: application.id, status: "APPROVED", technicianUserId: user.id });
+    expect(finalEnvelope.snapshot).toEqual({ id: application.id, status: "APPROVED" });
     expect(await finalizeMechanicApprovalWithAudit(db as never, {
       applicationId: application.id, userId: user.id, actor, req, notes: "reviewed",
     })).toEqual({ ok: true, finalized: false });

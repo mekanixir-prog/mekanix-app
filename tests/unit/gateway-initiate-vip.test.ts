@@ -63,6 +63,7 @@ describe("VIP gateway initiation", () => {
     }));
 
     expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
     const body = await response.json();
     expect(body.amount).toBe(125_000);
     expect(body.currency).toBe("IRR");

@@ -9,19 +9,25 @@ import { addJobPartBeforeInvoice, removeJobPartBeforeInvoice, JobPartAmountValid
 async function ensureAssignedTechOrAdmin(session: any, jobId: string) {
   if (session.role === "ADMIN") return null;
   if (session.role !== "TECHNICIAN") {
-    return NextResponse.json({ error: "دسترسی مجاز نیست" }, { status: 403 });
+    return noStoreJson({ error: "دسترسی مجاز نیست" }, { status: 403 });
   }
   const tech = await getTechnicianFromSession(session);
   const db = await getDbForLib();
   const job = await db.job.findUnique({ where: { id: jobId }, select: { technicianId: true } });
-  if (!job) return NextResponse.json({ error: "کار یافت نشد" }, { status: 404 });
+  if (!job) return noStoreJson({ error: "کار یافت نشد" }, { status: 404 });
   if (!tech || tech.id !== job.technicianId) {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "فقط مکانیک مسئول این کار مجاز است" },
       { status: 403 }
     );
   }
   return null;
+}
+
+function noStoreJson(body: unknown, init?: ResponseInit) {
+  const headers = new Headers(init?.headers);
+  headers.set("Cache-Control", "no-store");
+  return NextResponse.json(body, { ...init, headers });
 }
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -40,25 +46,25 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   try {
     body = await req.json();
   } catch {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+    return noStoreJson({ error: "Invalid JSON body" }, { status: 400 });
   }
 
   if (!body || typeof body !== "object" || Array.isArray(body)) {
-    return NextResponse.json({ error: "بدنه درخواست نامعتبر است" }, { status: 400 });
+    return noStoreJson({ error: "بدنه درخواست نامعتبر است" }, { status: 400 });
   }
   if (typeof body.name !== "string" || !body.name.trim()) {
-    return NextResponse.json({ error: "نام قطعه الزامی است" }, { status: 400 });
+    return noStoreJson({ error: "نام قطعه الزامی است" }, { status: 400 });
   }
 
   const amountError = getJobPartAmountError(body.quantity, body.unitPrice);
   if (amountError === "PART_QUANTITY_MUST_BE_POSITIVE_INTEGER") {
-    return NextResponse.json({ error: "تعداد قطعه باید عدد صحیح مثبت باشد", code: amountError }, { status: 400 });
+    return noStoreJson({ error: "تعداد قطعه باید عدد صحیح مثبت باشد", code: amountError }, { status: 400 });
   }
   if (amountError === "PART_UNIT_PRICE_MUST_BE_NON_NEGATIVE_INTEGER_IRR") {
-    return NextResponse.json({ error: "قیمت واحد قطعه باید عدد صحیح نامنفی به ریال باشد", code: amountError }, { status: 400 });
+    return noStoreJson({ error: "قیمت واحد قطعه باید عدد صحیح نامنفی به ریال باشد", code: amountError }, { status: 400 });
   }
   if (amountError === "PART_LINE_TOTAL_EXCEEDS_SAFE_INTEGER_IRR") {
-    return NextResponse.json({ error: "مبلغ کل قطعه از محدوده عدد صحیح امن ریال بیشتر است", code: amountError }, { status: 400 });
+    return noStoreJson({ error: "مبلغ کل قطعه از محدوده عدد صحیح امن ریال بیشتر است", code: amountError }, { status: 400 });
   }
 
   const db = await getDbForLib();
@@ -70,16 +76,16 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       quantity: body.quantity,
       unitPrice: body.unitPrice,
     });
-    return NextResponse.json(maskFinancialFields(part, ["unitPrice"]));
+    return noStoreJson(maskFinancialFields(part, ["unitPrice"]));
   } catch (error) {
     if (error instanceof JobPartAmountValidationError) {
-      return NextResponse.json(
+      return noStoreJson(
         { error: "مبلغ یا تعداد قطعه باید عدد صحیح امن ریال باشد", code: error.code },
         { status: 400 },
       );
     }
     if (error instanceof JobPartMutationConflictError) {
-      return NextResponse.json(
+      return noStoreJson(
         { error: "ثبت یا تغییر قطعه فقط در مرحله آماده‌سازی برآورد و پیش از صدور پیش‌فاکتور مجاز است؛ تغییرات بعدی نیازمند برآورد و تأیید جداگانه است", code: "PARTS_LOCKED_AFTER_ESTIMATE" },
         { status: 409 },
       );
@@ -103,23 +109,23 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
   try {
     body = await req.json();
   } catch {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+    return noStoreJson({ error: "Invalid JSON body" }, { status: 400 });
   }
 
   if (typeof body.partId !== "string" || !body.partId) {
-    return NextResponse.json({ error: "partId الزامی است" }, { status: 400 });
+    return noStoreJson({ error: "partId الزامی است" }, { status: 400 });
   }
 
   const db = await getDbForLib();
   try {
     await removeJobPartBeforeInvoice(db, jobId, body.partId);
-    return NextResponse.json({ ok: true });
+    return noStoreJson({ ok: true });
   } catch (error) {
     if (error instanceof JobPartNotFoundError) {
-      return NextResponse.json({ error: "قطعه متعلق به این کار نیست" }, { status: 404 });
+      return noStoreJson({ error: "قطعه متعلق به این کار نیست" }, { status: 404 });
     }
     if (error instanceof JobPartMutationConflictError) {
-      return NextResponse.json(
+      return noStoreJson(
         { error: "حذف قطعه پس از صدور پیش‌فاکتور مجاز نیست؛ تغییرات بعدی نیازمند برآورد و تأیید جداگانه است", code: "PARTS_LOCKED_AFTER_ESTIMATE" },
         { status: 409 },
       );

@@ -17,14 +17,19 @@ export function AdminVerification() {
   useEffect(() => { load(); }, []);
 
   const verifyTech = async (tk: Technician) => {
-    await api.adminUpdate("technicians", tk.id, { verified: !tk.verified });
-    toast.success(tk.verified ? t("admin.technicians.unverifiedToastName").replace("{name}", tk.user.name) : t("admin.technicians.verifiedToastName").replace("{name}", tk.user.name));
-    load();
+    try {
+      await api.adminUpdate("technicians", tk.id, { verified: !tk.verified });
+      toast.success(tk.verified ? t("admin.technicians.unverifiedToastName").replace("{name}", tk.user.name) : t("admin.technicians.verifiedToastName").replace("{name}", tk.user.name));
+      load();
+    } catch (e: any) {
+      toast.error(e.message || t("admin.technicians.updateFailed"));
+      load();
+    }
   };
   const verifyCert = async (tk: Technician, certId: string, verified: boolean) => {
-    // Update certification via technician update (certifications are nested; use direct patch through admin)
+    // Use the technician-scoped admin endpoint; generic nested writes are not accepted.
     try {
-      await api.adminUpdate("technicians", tk.id, { certifications: { update: { where: { id: certId }, data: { verified: !verified } } } } as any);
+      await api.adminUpdateTechnicianCertification(tk.id, certId, !verified);
       toast.success(t("admin.verification.certUpdated"));
       load();
     } catch (e: any) {
