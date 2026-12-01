@@ -8,10 +8,16 @@ import {
 } from "@/lib/admin-auth";
 import { writeAuditLog } from "@/lib/admin-api";
 
+function noStoreJson(body: unknown, init?: ResponseInit) {
+  const headers = new Headers(init?.headers);
+  headers.set("Cache-Control", "no-store");
+  return NextResponse.json(body, { ...init, headers });
+}
+
 export async function POST(req: Request) {
   const hasCookie = Boolean(getAdminCookieToken(req));
   if (hasCookie && !isSameOriginRequest(req)) {
-    return NextResponse.json({ error: "درخواست از مبدأ نامعتبر است" }, { status: 403 });
+    return noStoreJson({ error: "درخواست از مبدأ نامعتبر است" }, { status: 403 });
   }
 
   const session = hasCookie ? await getAdminFromRequest(req) : null;
@@ -33,7 +39,7 @@ export async function POST(req: Request) {
     }
   }
 
-  const response = NextResponse.json({ ok: true });
+  const response = noStoreJson({ ok: true });
   clearAdminSessionCookie(response, req);
   return response;
 }
