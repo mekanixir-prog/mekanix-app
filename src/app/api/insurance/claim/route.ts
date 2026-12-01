@@ -8,6 +8,12 @@ import { maskFinancialFields } from "@/lib/money/financial-read-mask";
 
 // Claim + policy status are one atomic business operation. Notifications are
 // post-commit best-effort side effects and cannot change the claim result.
+function noStoreJson(body: unknown, init?: ResponseInit) {
+  const headers = new Headers(init?.headers);
+  headers.set("Cache-Control", "no-store");
+  return NextResponse.json(body, { ...init, headers });
+}
+
 export async function POST(req: Request) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
@@ -16,23 +22,23 @@ export async function POST(req: Request) {
   try {
     body = await req.json();
   } catch {
-    return NextResponse.json({ error: "بدنه درخواست معتبر نیست" }, { status: 400 });
+    return noStoreJson({ error: "بدنه درخواست معتبر نیست" }, { status: 400 });
   }
 
   const rawKey = readIdempotencyKey(req);
   if (!rawKey) {
-    return NextResponse.json({ error: "هدر Idempotency-Key معتبر و الزامی است" }, { status: 400 });
+    return noStoreJson({ error: "هدر Idempotency-Key معتبر و الزامی است" }, { status: 400 });
   }
 
   const { policyId, jobId, description, amount } = body;
   if (typeof policyId !== "string" || !policyId) {
-    return NextResponse.json({ error: "policyId الزامی است" }, { status: 400 });
+    return noStoreJson({ error: "policyId الزامی است" }, { status: 400 });
   }
   if (typeof description !== "string" || description.trim().length < 5) {
-    return NextResponse.json({ error: "توضیحات حداقل ۵ نویسه باشد" }, { status: 400 });
+    return noStoreJson({ error: "توضیحات حداقل ۵ نویسه باشد" }, { status: 400 });
   }
   if (typeof amount !== "number" || !Number.isSafeInteger(amount) || amount <= 0) {
-    return NextResponse.json({ error: "amount باید بیشتر از صفر باشد" }, { status: 400 });
+    return noStoreJson({ error: "amount باید بیشتر از صفر باشد" }, { status: 400 });
   }
 
   const access = await requirePolicyOwner(session, policyId);
@@ -43,12 +49,12 @@ export async function POST(req: Request) {
     where: { id: policyId },
     select: { id: true, userId: true, status: true, financialUnitStatus: true },
   });
-  if (!policy) return NextResponse.json({ error: "بیمه‌نامه یافت نشد" }, { status: 404 });
+  if (!policy) return noStoreJson({ error: "بیمه‌نامه یافت نشد" }, { status: 404 });
   if (policy.financialUnitStatus !== "VERIFIED_IRR") {
-    return NextResponse.json({ error: "منشأ مالی بیمه‌نامه تأیید نشده است؛ ثبت خسارت مالی تا زمان تطبیق مسدود است", code: "INSURANCE_POLICY_PROVENANCE_UNVERIFIED" }, { status: 409 });
+    return noStoreJson({ error: "منشأ مالی بیمه‌نامه تأیید نشده است؛ ثبت خسارت مالی تا زمان تطبیق مسدود است", code: "INSURANCE_POLICY_PROVENANCE_UNVERIFIED" }, { status: 409 });
   }
   if (policy.status === "expired" || policy.status === "cancelled") {
-    return NextResponse.json({ error: "این بیمه‌نامه فعال نیست" }, { status: 400 });
+    return noStoreJson({ error: "این بیمه‌نامه فعال نیست" }, { status: 400 });
   }
 
   let normalizedJobId: string | null = null;
@@ -57,7 +63,7 @@ export async function POST(req: Request) {
       where: { id: jobId.trim() },
       select: { request: { select: { customerId: true } }, technicianId: true },
     });
-    if (!job) return NextResponse.json({ error: "کار موردنظر یافت نشد" }, { status: 404 });
+    if (!job) return noStoreJson({ error: "کار موردنظر یافت نشد" }, { status: 404 });
 
     const customer = await db.customer.findUnique({ where: { userId: session.userId } });
     const technician = await db.technician.findUnique({ where: { userId: session.userId } });
@@ -66,7 +72,7 @@ export async function POST(req: Request) {
       (customer && job.request.customerId === customer.id) ||
       (technician && job.technicianId === technician.id);
     if (!isParticipant) {
-      return NextResponse.json({ error: "کار متعلق به این کاربر نیست" }, { status: 403 });
+      return noStoreJson({ error: "کار متعلق به این کاربر نیست" }, { status: 403 });
     }
     normalizedJobId = jobId.trim();
   }
@@ -111,13 +117,13 @@ export async function POST(req: Request) {
       }
     }
 
-    return NextResponse.json({ ok: true, claim: maskFinancialFields(claim, ["amount"]) }, { status: result.created ? 201 : 200 });
+    return noStoreJson({ ok: true, claim: maskFinancialFields(claim, ["amount"]) }, { status: result.created ? 201 : 200 });
   } catch (error) {
     if (error instanceof InsurancePolicyInactiveError) {
-      return NextResponse.json({ error: "این بیمه‌نامه دیگر فعال نیست" }, { status: 409 });
+      return noStoreJson({ error: "این بیمه‌نامه دیگر فعال نیست" }, { status: 409 });
     }
     if (error instanceof IdempotencyConflictError) {
-      return NextResponse.json(
+      return noStoreJson(
         { error: "این کلید قبلاً برای اطلاعات متفاوتی استفاده شده است" },
         { status: 409 }
       );
