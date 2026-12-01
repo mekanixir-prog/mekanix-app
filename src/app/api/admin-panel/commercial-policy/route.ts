@@ -28,40 +28,46 @@ function decodeStored(value: string | null | undefined): Stored {
   };
 }
 
+function noStoreJson(body: unknown, init?: ResponseInit) {
+  const headers = new Headers(init?.headers);
+  headers.set("Cache-Control", "no-store");
+  return NextResponse.json(body, { ...init, headers });
+}
+
 export async function GET(req: Request) {
-  if (!await getAdminFromRequest(req)) return NextResponse.json({ error: "احراز هویت مدیر الزامی است" }, { status: 401 });
+  if (!await getAdminFromRequest(req)) return noStoreJson({ error: "احراز هویت مدیر الزامی است" }, { status: 401 });
   try {
     const db = await getDbForLib();
     const row = await db.platformSetting.findUnique({ where: { key: COMMERCIAL_POLICY_KEY } });
-    return NextResponse.json(decodeStored(row?.value), { headers: { "Cache-Control": "no-store" } });
+    return noStoreJson(decodeStored(row?.value), { headers: { "Cache-Control": "no-store" } });
   } catch {
-    return NextResponse.json({ error: "خواندن سیاست مالی ناموفق بود" }, { status: 500 });
+    return noStoreJson({ error: "خواندن سیاست مالی ناموفق بود" }, { status: 500 });
   }
 }
 
 export async function PUT(req: Request) {
-  if (!hasValidAdminCookieCsrf(req)) return NextResponse.json({ error: "درخواست از مبدأ نامعتبر است" }, { status: 403 });
+  if (!hasValidAdminCookieCsrf(req)) return noStoreJson({ error: "درخواست از مبدأ نامعتبر است" }, { status: 403 });
   const session = await getAdminFromRequest(req);
-  if (!session) return NextResponse.json({ error: "احراز هویت مدیر الزامی است" }, { status: 401 });
-  if (session.role !== "SUPER_ADMIN") return NextResponse.json({ error: "تغییر سیاست مالی فقط برای مدیر ارشد مجاز است" }, { status: 403 });
+  if (!session) return noStoreJson({ error: "احراز هویت مدیر الزامی است" }, { status: 401 });
+  if (session.role !== "SUPER_ADMIN") return noStoreJson({ error: "تغییر سیاست مالی فقط برای مدیر ارشد مجاز است" }, { status: 403 });
 
   let body: unknown;
-  try { body = await req.json(); } catch { return NextResponse.json({ error: "بدنه درخواست نامعتبر است" }, { status: 400 }); }
+  try { body = await req.json(); } catch { return noStoreJson({ error: "بدنه درخواست نامعتبر است" }, { status: 400 }); }
   if (!body || typeof body !== "object" || Array.isArray(body) || !("policy" in body) || !("expectedVersion" in body)) {
-    return NextResponse.json({ error: "سیاست مالی یا نسخه مورد انتظار ارسال نشده است" }, { status: 400 });
+    return noStoreJson({ error: "سیاست مالی یا نسخه مورد انتظار ارسال نشده است" }, { status: 400 });
   }
 
   try {
     const expectedVersion = (body as { expectedVersion: unknown }).expectedVersion;
     if (typeof expectedVersion !== "number" || !Number.isSafeInteger(expectedVersion) || expectedVersion < 1) {
-      return NextResponse.json({ error: "نسخه مورد انتظار نامعتبر است" }, { status: 400 });
+      return noStoreJson({ error: "نسخه مورد انتظار نامعتبر است" }, { status: 400 });
     }
     const clean = validateCommercialPolicy((body as { policy: unknown }).policy);
     const db = await getDbForLib();
     const existing = await db.platformSetting.findUnique({ where: { key: COMMERCIAL_POLICY_KEY } });
     const before = decodeStored(existing?.value);
     if (before.current.version !== expectedVersion) {
-      return NextResponse.json({ error: "سیاست مالی هم‌زمان تغییر کرده است؛ صفحه را تازه‌سازی کنید" }, { status: 409 });
+      return noStoreJson({ error: "سیاست مالی هم‌زمان تغییر کرده است؛ صفحه را تازه‌سازی کنید" }, { status: 409 });
     }
 
     const now = new Date().toISOString();
@@ -89,7 +95,7 @@ export async function PUT(req: Request) {
         strict: true,
       });
     } catch {
-      return NextResponse.json({ error: "ثبت سابقه حسابرسی ممکن نیست؛ سیاست مالی ذخیره نشد" }, { status: 503 });
+      return noStoreJson({ error: "ثبت سابقه حسابرسی ممکن نیست؛ سیاست مالی ذخیره نشد" }, { status: 503 });
     }
 
     if (existing) {
@@ -97,18 +103,18 @@ export async function PUT(req: Request) {
         where: { key: COMMERCIAL_POLICY_KEY, value: existing.value },
         data: { value: JSON.stringify(next), description: "MEKANIX versioned commercial policy", updatedBy: session.adminId },
       });
-      if (result.count !== 1) return NextResponse.json({ error: "سیاست مالی هم‌زمان تغییر کرده است؛ صفحه را تازه‌سازی کنید" }, { status: 409 });
+      if (result.count !== 1) return noStoreJson({ error: "سیاست مالی هم‌زمان تغییر کرده است؛ صفحه را تازه‌سازی کنید" }, { status: 409 });
     } else {
       try {
         await db.platformSetting.create({
           data: { key: COMMERCIAL_POLICY_KEY, value: JSON.stringify(next), description: "MEKANIX versioned commercial policy", updatedBy: session.adminId },
         });
       } catch {
-        return NextResponse.json({ error: "سیاست مالی هم‌زمان ایجاد شده است؛ صفحه را تازه‌سازی کنید" }, { status: 409 });
+        return noStoreJson({ error: "سیاست مالی هم‌زمان ایجاد شده است؛ صفحه را تازه‌سازی کنید" }, { status: 409 });
       }
     }
-    return NextResponse.json(next);
+    return noStoreJson(next);
   } catch (error) {
-    return NextResponse.json({ error: error instanceof Error ? error.message : "ذخیره سیاست مالی ناموفق بود" }, { status: 400 });
+    return noStoreJson({ error: error instanceof Error ? error.message : "ذخیره سیاست مالی ناموفق بود" }, { status: 400 });
   }
 }
