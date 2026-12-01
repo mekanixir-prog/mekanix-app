@@ -12,9 +12,15 @@ const APPLICATION_STATUSES = ["PENDING", "APPROVING", "REJECTING", "APPROVED", "
 
 export async function GET(req: Request) {
   const session = await requireAuth(req);
-  if (session instanceof NextResponse) return session;
+  if (session instanceof NextResponse) {
+    session.headers.set("Cache-Control", "no-store");
+    return session;
+  }
   const forbidden = requireRole(session, "ADMIN");
-  if (forbidden) return forbidden;
+  if (forbidden) {
+    forbidden.headers.set("Cache-Control", "no-store");
+    return forbidden;
+  }
 
   const url = new URL(req.url);
   const status = url.searchParams.get("status");
