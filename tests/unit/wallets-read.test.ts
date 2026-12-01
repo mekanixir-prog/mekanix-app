@@ -53,6 +53,7 @@ describe("GET /api/wallets financial provenance", () => {
 
       const response = await GET(new Request("https://mekanix.test/api/wallets"));
       expect(response.status).toBe(200);
+      expect(response.headers.get("cache-control")).toBe("no-store");
       const payload = await response.json();
       expect(payload.financialUnitStatus).toBe("QUARANTINED");
       expect(payload.balance).toBeNull();
