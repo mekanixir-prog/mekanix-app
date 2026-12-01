@@ -12,6 +12,12 @@ const PUBLIC_USER_FIELDS = {
 
 // GET /api/technicians/[id] — public profile (no auth required).
 // Selects only safe fields.
+function noStoreJson(body: unknown, init?: ResponseInit) {
+  const headers = new Headers(init?.headers);
+  headers.set("Cache-Control", "no-store");
+  return NextResponse.json(body, { ...init, headers });
+}
+
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const session = await getSessionFromRequest(req);
@@ -26,7 +32,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
       reviews: { include: { fromUser: { select: PUBLIC_USER_FIELDS } }, orderBy: { createdAt: "desc" }, take: 20 },
     },
   });
-  if (!tech) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!tech) return noStoreJson({ error: "Not found" }, { status: 404 });
 
   const isOwner = session?.role === "TECHNICIAN" &&
     session.userId === tech.userId &&
@@ -42,7 +48,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   // Offline profiles are hidden from the public, but an authenticated owner
   // can still open their own profile/reviews while offline.
   if (!isOwner && !isAdmin && !isPubliclyDiscoverable) {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+    return noStoreJson({ error: "Not found" }, { status: 404 });
   }
 
   // Never expose exact technician coordinates, internal user IDs, service-area
@@ -56,7 +62,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     serviceAreas: serviceAreas.map(({ name, radiusKm }) => ({ name, radiusKm })),
   }, ["hourlyRate", "travelFeeBase", "inspectionFee", "inspectionFeeHeavy"]);
   const { financialUnitStatus: _financialUnitStatus, ...publicTech } = masked;
-  return NextResponse.json(publicTech);
+  return noStoreJson(publicTech);
 }
 
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -68,12 +74,12 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   // Authorization: only the owner of this technician profile (or admin)
   if (session.role !== "ADMIN") {
     if (session.role !== "TECHNICIAN") {
-      return NextResponse.json({ error: "دسترسی مجاز نیست" }, { status: 403 });
+      return noStoreJson({ error: "دسترسی مجاز نیست" }, { status: 403 });
     }
     const tech = await (await getDbForLib()).technician.findUnique({ where: { id }, select: { userId: true } });
-    if (!tech) return NextResponse.json({ error: "مکانیک یافت نشد" }, { status: 404 });
+    if (!tech) return noStoreJson({ error: "مکانیک یافت نشد" }, { status: 404 });
     if (tech.userId !== session.userId) {
-      return NextResponse.json({ error: "شما فقط می‌توانید پروفایل خودتان را ویرایش کنید" }, { status: 403 });
+      return noStoreJson({ error: "شما فقط می‌توانید پروفایل خودتان را ویرایش کنید" }, { status: 403 });
     }
   }
 
@@ -81,7 +87,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   try {
     body = await req.json();
   } catch {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+    return noStoreJson({ error: "Invalid JSON body" }, { status: 400 });
   }
 
   // Availability and live location are controlled exclusively by the dedicated
@@ -89,7 +95,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   // clients bypass its eligibility, GPS validation, active-job and CAS guards.
   const availabilityFields = ["availableNow", "lat", "lng", "heading"];
   if (availabilityFields.some((key) => Object.prototype.hasOwnProperty.call(body, key))) {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "وضعیت حضور و موقعیت مکانی فقط از مسیر اختصاصی حضور قابل تغییر است", code: "USE_AVAILABILITY_ENDPOINT" },
       { status: 400 },
     );
@@ -115,7 +121,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
 
   const safe = sanitizeInput(body, ALLOWED_FIELDS.technician);
   if (Object.keys(safe).length === 0) {
-    return NextResponse.json({ error: "هیچ فیلد قابل ویرایشی ارسال نشده" }, { status: 400 });
+    return noStoreJson({ error: "هیچ فیلد قابل ویرایشی ارسال نشده" }, { status: 400 });
   }
 
   const updated = await (await getDbForLib()).technician.update({
@@ -126,5 +132,5 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       specialties: true,
     },
   });
-  return NextResponse.json(maskFinancialFields(updated, ["hourlyRate", "travelFeeBase", "inspectionFee", "inspectionFeeHeavy"]));
+  return noStoreJson(maskFinancialFields(updated, ["hourlyRate", "travelFeeBase", "inspectionFee", "inspectionFeeHeavy"]));
 }
