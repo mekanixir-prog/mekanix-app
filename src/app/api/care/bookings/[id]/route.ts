@@ -7,6 +7,12 @@ import { requireBookingParticipant } from "@/lib/care-auth";
 import { maskFinancialFields } from "@/lib/money/financial-read-mask";
 
 // GET /api/care/bookings/[id] — booking details
+function noStoreJson(body: unknown, init?: ResponseInit) {
+  const headers = new Headers(init?.headers);
+  headers.set("Cache-Control", "no-store");
+  return NextResponse.json(body, { ...init, headers });
+}
+
 export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const db = await getDbForLib();
   const session = await requireAuth(req);
@@ -32,7 +38,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
   });
 
   if (!booking) {
-    return NextResponse.json({ error: "سفارش یافت نشد" }, { status: 404 });
+    return noStoreJson({ error: "سفارش یافت نشد" }, { status: 404 });
   }
 
   // Get pricing snapshot if exists
@@ -53,5 +59,5 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     })),
   };
   const maskedPricing = pricing ? maskFinancialFields(pricing, ["servicePrice", "visitPrice", "laborPrice", "partsPrice", "discount", "taxTotal", "total"], "currency") : pricing;
-  return NextResponse.json({ ...maskedBooking, pricing: maskedPricing });
+  return noStoreJson({ ...maskedBooking, pricing: maskedPricing });
 }
