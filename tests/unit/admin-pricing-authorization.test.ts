@@ -56,6 +56,7 @@ describe("admin pricing authorization", () => {
     mocks.getAdmin.mockResolvedValue({ adminId: "admin-1", username: "admin", role: "ADMIN" });
     const response = await GET(new Request("https://mekanix.test/api/admin-panel/pricing"));
     expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
     expect(mocks.findUnique).toHaveBeenCalledTimes(1);
   });
 
@@ -76,6 +77,7 @@ describe("admin pricing authorization", () => {
       rateCard: DEFAULT_PRICING_RATE_CARD,
     }));
     expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
     const body = await response.json();
     expect(body.current.version).toBe(2);
     expect(body.current.updatedBy).toBe("root");
