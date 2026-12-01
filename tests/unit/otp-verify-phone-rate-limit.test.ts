@@ -69,6 +69,7 @@ describe("OTP verification phone rate limit", () => {
     }));
 
     expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
     const payload = await response.json();
     expect(payload.user.technician).toMatchObject({
       financialUnitStatus: "UNVERIFIED",
