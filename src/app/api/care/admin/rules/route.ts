@@ -33,6 +33,18 @@ export async function POST(req: Request) {
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     return NextResponse.json({ error: "بدنه درخواست نامعتبر است" }, { status: 400 });
   }
-  const rule = await createMaintenanceRuleWithAudit(db, { brand: body.brand, model: body.model || null, yearFrom: body.yearFrom ?? null, yearTo: body.yearTo ?? null, engine: body.engine ?? null, mileageInterval: body.mileageInterval ?? null, timeInterval: body.timeInterval ?? null, category: body.category, priority: body.priority || "REQUIRED", version: body.version || "1.0" }, { id: session.userId, role: session.role }, req);
+  const input = body as Record<string, unknown>;
+  const rule = await createMaintenanceRuleWithAudit(db, {
+    brand: input.brand as string,
+    model: (input.model as string | null | undefined) ?? null,
+    yearFrom: (input.yearFrom as number | null | undefined) ?? null,
+    yearTo: (input.yearTo as number | null | undefined) ?? null,
+    engine: (input.engine as string | null | undefined) ?? null,
+    mileageInterval: (input.mileageInterval as number | null | undefined) ?? null,
+    timeInterval: (input.timeInterval as number | null | undefined) ?? null,
+    category: input.category as string,
+    priority: (input.priority as string | undefined) || "REQUIRED",
+    version: (input.version as string | undefined) || "1.0",
+  }, { id: session.userId, role: session.role }, req);
   return NextResponse.json(rule);
 }
