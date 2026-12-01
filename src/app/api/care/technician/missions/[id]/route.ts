@@ -14,6 +14,12 @@ import {
 } from "@/lib/care-auth";
 import { recordCareStatusTransition } from "@/lib/care-status-atomic";
 
+function noStoreJson(body: unknown, init?: ResponseInit) {
+  const headers = new Headers(init?.headers);
+  headers.set("Cache-Control", "no-store");
+  return NextResponse.json(body, { ...init, headers });
+}
+
 export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const db = await getDbForLib();
   const session = await requireAuth(req);
@@ -36,9 +42,9 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     },
   });
   if (!mission) {
-    return NextResponse.json({ error: "سفارش یافت نشد" }, { status: 404 });
+    return noStoreJson({ error: "سفارش یافت نشد" }, { status: 404 });
   }
-  return NextResponse.json({
+  return noStoreJson({
     ...mission,
     package: mission.package ? maskFinancialFields(mission.package, ["basePrice"]) : mission.package,
     findings: mission.findings.map((finding) => ({
@@ -53,7 +59,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
   if (session.role !== "TECHNICIAN" && session.role !== "ADMIN") {
-    return NextResponse.json({ error: "این عملیات فقط برای مکانیک یا مدیر مجاز است" }, { status: 403 });
+    return noStoreJson({ error: "این عملیات فقط برای مکانیک یا مدیر مجاز است" }, { status: 403 });
   }
 
   const { id } = await ctx.params;
@@ -65,7 +71,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   if (session.role === "TECHNICIAN") {
     const technician = await getTechnicianFromSession(session);
     if (!technician) {
-      return NextResponse.json({ error: "پروفایل مکانیک یافت نشد" }, { status: 403 });
+      return noStoreJson({ error: "پروفایل مکانیک یافت نشد" }, { status: 403 });
     }
     actorTechnicianId = technician.id;
   }
@@ -75,24 +81,24 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
     select: { id: true, status: true, technicianId: true, updatedAt: true },
   });
   if (!existing) {
-    return NextResponse.json({ error: "سفارش یافت نشد" }, { status: 404 });
+    return noStoreJson({ error: "سفارش یافت نشد" }, { status: 404 });
   }
   if (actorTechnicianId && existing.technicianId !== actorTechnicianId) {
-    return NextResponse.json({ error: "شما به این سفارش اختصاص ندارید" }, { status: 403 });
+    return noStoreJson({ error: "شما به این سفارش اختصاص ندارید" }, { status: 403 });
   }
 
   let body: unknown;
   try {
     body = await req.json();
   } catch {
-    return NextResponse.json({ error: "بدنه درخواست نامعتبر است" }, { status: 400 });
+    return noStoreJson({ error: "بدنه درخواست نامعتبر است" }, { status: 400 });
   }
   if (!body || typeof body !== "object" || Array.isArray(body)) {
-    return NextResponse.json({ error: "بدنه درخواست نامعتبر است" }, { status: 400 });
+    return noStoreJson({ error: "بدنه درخواست نامعتبر است" }, { status: 400 });
   }
   const { status } = body as { status?: unknown };
   if (!status || typeof status !== "string") {
-    return NextResponse.json({ error: "فیلد status الزامی است" }, { status: 400 });
+    return noStoreJson({ error: "فیلد status الزامی است" }, { status: 400 });
   }
 
   const transitionError = validateTransition(session.role, existing.status, status);
@@ -110,15 +116,15 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
       actorId: session.userId,
     });
     if (!updated) {
-      return NextResponse.json(
+      return noStoreJson(
         { error: "وضعیت یا تخصیص سفارش هم‌زمان تغییر کرده است؛ صفحه را بازخوانی و دوباره تلاش کنید" },
         { status: 409 }
       );
     }
-    return NextResponse.json(updated);
+    return noStoreJson(updated);
   } catch (err) {
     if (err instanceof Error && /unique|constraint|malformed JSON/i.test(err.message)) {
-      return NextResponse.json(
+      return noStoreJson(
         { error: "ثبت تغییر وضعیت انجام نشد؛ سفارش را بازخوانی و دوباره تلاش کنید" },
         { status: 409 }
       );
