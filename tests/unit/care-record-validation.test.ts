@@ -36,6 +36,44 @@ describe("CARE record request validation", () => {
     }), 32)).rejects.toBeInstanceOf(CareRecordValidationError);
   });
 
+  it("stops reading and cancels a chunked body when it exceeds the limit without Content-Length", async () => {
+    let cancelled = false;
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode("x".repeat(20)));
+        controller.enqueue(new TextEncoder().encode("y".repeat(20)));
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const request = {
+      headers: new Headers(),
+      body: stream,
+    } as unknown as Request;
+
+    await expect(readCareJsonRequest(request, 32))
+      .rejects.toBeInstanceOf(CareRecordValidationError);
+    expect(cancelled).toBe(true);
+  });
+
+  it("parses a bounded JSON body delivered in multiple chunks", async () => {
+    const encoder = new TextEncoder();
+    const parts = [encoder.encode('{"status":'), encoder.encode('"ok"}')];
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const part of parts) controller.enqueue(part);
+        controller.close();
+      },
+    });
+    const request = {
+      headers: new Headers(),
+      body: stream,
+    } as unknown as Request;
+
+    await expect(readCareJsonRequest(request, 32)).resolves.toEqual({ status: "ok" });
+  });
+
   it("validates finding required fields, severity and bounded JSON evidence", () => {
     expect(validateFindingPayload({
       category: "engine",
