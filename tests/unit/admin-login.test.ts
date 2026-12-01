@@ -119,6 +119,7 @@ describe("SEC-13 — admin login user enumeration mitigation", () => {
     const req = makeLoginRequest("nonexistent@example.com", "anypassword");
     const res = await POST(req);
     expect(res.status).toBe(401);
+    expect(res.headers.get("cache-control")).toBe("no-store");
     const body = await res.json();
     expect(body.error).toBe(UNAUTH_MSG);
   });
@@ -196,6 +197,7 @@ describe("SEC-13 — admin login user enumeration mitigation", () => {
     const req = makeLoginRequest("admin", "admin12345");
     const res = await POST(req);
     expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("no-store");
     const body = await res.json();
     expect(body.token).toBeUndefined();
     expect(res.headers.get("set-cookie")).toContain("mekanix_admin_session=");
@@ -237,6 +239,7 @@ describe("SEC-5 — admin login rate limit + audit log", () => {
     const req = makeLoginRequest("admin@mekanix.ir", "wrong");
     const res = await POST(req);
     expect(res.status).toBe(429);
+    expect(res.headers.get("cache-control")).toBe("no-store");
     // Retry-After header should be present (in seconds)
     expect(res.headers.get("retry-after")).toBeTruthy();
     const retryAfter = Number(res.headers.get("retry-after"));
