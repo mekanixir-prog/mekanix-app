@@ -23,6 +23,12 @@ type OtpUser = Prisma.UserGetPayload<{
   };
 }>;
 
+function noStoreJson(body: unknown, init?: ResponseInit) {
+  const headers = new Headers(init?.headers);
+  headers.set("Cache-Control", "no-store");
+  return NextResponse.json(body, { ...init, headers });
+}
+
 export async function POST(req: Request) {
   // Rate limit by client IP (5 verify attempts per minute) — uses the
   // D1-backed `rateLimitAsync()` so the budget is shared across Worker isolates.
@@ -34,13 +40,13 @@ export async function POST(req: Request) {
     RATE_LIMITS.OTP_VERIFY.windowMs
   );
   if (limited.unavailable) {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "سرویس محدودسازی درخواست موقتاً در دسترس نیست" },
       { status: 503, headers: { "Retry-After": "30" } }
     );
   }
   if (!limited.success) {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "تعداد تلاش‌ها بیش از حد است، بعداً تلاش کنید" },
       { status: 429, headers: { "Retry-After": String(Math.ceil(limited.resetMs / 1000)) } }
     );
@@ -64,7 +70,7 @@ export async function POST(req: Request) {
   try {
     phoneRateLimitKey = hashOtpPhone(phone);
   } catch {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "سرویس احراز هویت موقتاً آماده نیست" },
       { status: 503, headers: { "Retry-After": "60" } }
     );
@@ -76,13 +82,13 @@ export async function POST(req: Request) {
     10 * 60 * 1000
   );
   if (phoneLimited.unavailable) {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "سرویس محدودسازی درخواست موقتاً در دسترس نیست" },
       { status: 503, headers: { "Retry-After": "30" } }
     );
   }
   if (!phoneLimited.success) {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "تعداد تلاش‌های کد تأیید برای این شماره بیش از حد است" },
       { status: 429, headers: { "Retry-After": String(Math.ceil(phoneLimited.resetMs / 1000)) } }
     );
@@ -95,7 +101,7 @@ export async function POST(req: Request) {
   try {
     codeHash = hashOtpCode(code);
   } catch {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "سرویس احراز هویت موقتاً آماده نیست" },
       { status: 503, headers: { "Retry-After": "60" } }
     );
@@ -127,7 +133,7 @@ export async function POST(req: Request) {
   });
 
   if (consumed.count === 0) {
-    return NextResponse.json({ error: "Invalid or expired code" }, { status: 400 });
+    return noStoreJson({ error: "Invalid or expired code" }, { status: 400 });
   }
 
   // Always try the canonical identity first. Then inspect bounded legacy
@@ -146,7 +152,7 @@ export async function POST(req: Request) {
     });
     if (!match) continue;
     if (user && user.id !== match.id) {
-      return NextResponse.json(
+      return noStoreJson(
         { error: "چند حساب با قالب‌های مختلف این شماره وجود دارد؛ برای یکسان‌سازی حساب‌ها با پشتیبانی تماس بگیرید" },
         { status: 409 },
       );
@@ -164,7 +170,7 @@ export async function POST(req: Request) {
     } catch (error) {
       const value = error as { code?: string } | null;
       if (value?.code === "P2002") {
-        return NextResponse.json(
+        return noStoreJson(
           { error: "برای این شماره بیش از یک حساب ثبت شده است؛ برای یکسان‌سازی با پشتیبانی تماس بگیرید" },
           { status: 409 },
         );
@@ -223,7 +229,7 @@ export async function POST(req: Request) {
   const safeUser = user?.technician
     ? { ...user, technician: maskTechnicianFinancialData(user.technician) }
     : user;
-  const response = NextResponse.json({ user: safeUser, created });
+  const response = noStoreJson({ user: safeUser, created });
   response.cookies.set("mekanix-token", token, {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
