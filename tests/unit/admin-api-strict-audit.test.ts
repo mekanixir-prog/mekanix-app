@@ -170,6 +170,9 @@ describe("strict admin audit writes", () => {
         username: "private-user",
         city: "Tehran",
         plateNumber: "12A345-67",
+        apiKey: "private-api-key",
+        privateKey: "private-signing-key",
+        paymentGatewayPayload: { cardNumber: "0000-0000-0000-0000" },
         status: "ACTIVE",
       },
     });
