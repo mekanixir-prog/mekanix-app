@@ -2,7 +2,7 @@ const sensitiveTokens = new Set([
   "password", "passwd", "otp", "secret", "token", "authorization", "cookie",
   "cvv", "cvc", "iban", "sheba", "balance", "amount", "price", "rate", "fee", "financial",
   "phone", "mobile", "email", "national", "identity", "address", "location", "license", "vin", "serial",
-  "postal", "postcode", "zip", "latitude", "longitude", "lat", "lng", "birth", "birthdate", "dob",
+  "postal", "postcode", "zip", "latitude", "longitude", "lat", "lng", "city", "plate", "birth", "birthdate", "dob",
 ]);
 
 function isSensitiveAuditKey(key: string): boolean {
@@ -13,6 +13,8 @@ function isSensitiveAuditKey(key: string): boolean {
   const tokens = normalized.split("_").filter(Boolean);
   if (tokens.some((token) => sensitiveTokens.has(token))) return true;
   return (
+    /^(name|username|user_name|admin_username|full_name|first_name|last_name|display_name|given_name|family_name)$/.test(normalized) ||
+    /(^|_)(user|customer|technician|driver|owner|first|last|full|display|given|family)_name$/.test(normalized) ||
     /(^|_)(card|account|payment|gateway)_(number|payload)(_|$)/.test(normalized) ||
     /(^|_)bank_account(_(number|id))?(_|$)/.test(normalized) ||
     /(^|_)session_(id|key)(_|$)/.test(normalized) ||
