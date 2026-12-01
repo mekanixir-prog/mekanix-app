@@ -47,21 +47,27 @@ function sanitizeOnboardingUpdate(body: Record<string, any>): Record<string, any
   return safe;
 }
 
+function noStoreJson(body: unknown, init?: ResponseInit) {
+  const headers = new Headers(init?.headers);
+  headers.set("Cache-Control", "no-store");
+  return NextResponse.json(body, { ...init, headers });
+}
+
 export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }> }) {
-  if (!hasValidAdminCookieCsrf(req)) return NextResponse.json({ error: "درخواست از مبدأ نامعتبر است" }, { status: 403 });
+  if (!hasValidAdminCookieCsrf(req)) return noStoreJson({ error: "درخواست از مبدأ نامعتبر است" }, { status: 403 });
   const session = await getAdminFromRequest(req);
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!session) return noStoreJson({ error: "Unauthorized" }, { status: 401 });
   const { id } = await ctx.params;
   const db = await getDbForLib();
 
   const before = await db.onboardingSlide.findUnique({ where: { id } });
-  if (!before) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!before) return noStoreJson({ error: "Not found" }, { status: 404 });
 
   const parsed = await readOnboardingJson(req);
-  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: parsed.status, headers: { "Cache-Control": "no-store" } });
+  if (!parsed.ok) return noStoreJson({ error: parsed.error }, { status: parsed.status, headers: { "Cache-Control": "no-store" } });
   const body = parsed.value;
   const { imageBase64, ...rest } = body;
-  if (imageBase64 !== undefined && typeof imageBase64 !== "string") return NextResponse.json({ error: "داده تصویر نامعتبر است" }, { status: 400 });
+  if (imageBase64 !== undefined && typeof imageBase64 !== "string") return noStoreJson({ error: "داده تصویر نامعتبر است" }, { status: 400 });
 
   const imageWasProvided = Object.prototype.hasOwnProperty.call(rest, "image") ||
     (typeof imageBase64 === "string" && imageBase64.length > 0);
@@ -69,7 +75,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   if (imageWasProvided) {
     const candidate = typeof imageBase64 === "string" && imageBase64 ? imageBase64 : rest.image;
     const imageResult = validateOnboardingImage(candidate);
-    if (!imageResult.ok) return NextResponse.json({ error: imageResult.error }, { status: 400 });
+    if (!imageResult.ok) return noStoreJson({ error: imageResult.error }, { status: 400 });
     validatedImage = imageResult.value;
   }
 
@@ -80,7 +86,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   delete safe.image;
   if (validatedImage !== undefined) safe.image = validatedImage;
   if (Object.keys(safe).length === 0) {
-    return NextResponse.json({ error: "هیچ فیلد معتبری برای به‌روزرسانی ارسال نشده است" }, { status: 400 });
+    return noStoreJson({ error: "هیچ فیلد معتبری برای به‌روزرسانی ارسال نشده است" }, { status: 400 });
   }
 
   try {
@@ -102,23 +108,23 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
       strict: true,
     });
   } catch {
-    return NextResponse.json({ error: "ثبت سابقه حسابرسی ممکن نیست؛ اسلاید ویرایش نشد" }, { status: 503, headers: { "Cache-Control": "no-store" } });
+    return noStoreJson({ error: "ثبت سابقه حسابرسی ممکن نیست؛ اسلاید ویرایش نشد" }, { status: 503, headers: { "Cache-Control": "no-store" } });
   }
 
   const updated = await db.onboardingSlide.update({ where: { id }, data: safe });
   await writeAuditLog({ session, action: "UPDATE_ONBOARDING_SLIDE", entity: "OnboardingSlide", entityId: id, before: auditSlide(before), after: auditSlide(updated), req });
-  return NextResponse.json(updated, { headers: { "Cache-Control": "no-store" } });
+  return noStoreJson(updated, { headers: { "Cache-Control": "no-store" } });
 }
 
 export async function DELETE(req: Request, ctx: { params: Promise<{ id: string }> }) {
-  if (!hasValidAdminCookieCsrf(req)) return NextResponse.json({ error: "درخواست از مبدأ نامعتبر است" }, { status: 403 });
+  if (!hasValidAdminCookieCsrf(req)) return noStoreJson({ error: "درخواست از مبدأ نامعتبر است" }, { status: 403 });
   const session = await getAdminFromRequest(req);
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!session) return noStoreJson({ error: "Unauthorized" }, { status: 401 });
   const { id } = await ctx.params;
   const db = await getDbForLib();
 
   const before = await db.onboardingSlide.findUnique({ where: { id } });
-  if (!before) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!before) return noStoreJson({ error: "Not found" }, { status: 404 });
   try {
     await writeAuditLog({
       session,
@@ -130,10 +136,10 @@ export async function DELETE(req: Request, ctx: { params: Promise<{ id: string }
       strict: true,
     });
   } catch {
-    return NextResponse.json({ error: "ثبت سابقه حسابرسی ممکن نیست؛ اسلاید حذف نشد" }, { status: 503, headers: { "Cache-Control": "no-store" } });
+    return noStoreJson({ error: "ثبت سابقه حسابرسی ممکن نیست؛ اسلاید حذف نشد" }, { status: 503, headers: { "Cache-Control": "no-store" } });
   }
 
   await db.onboardingSlide.delete({ where: { id } });
   await writeAuditLog({ session, action: "DELETE_ONBOARDING_SLIDE", entity: "OnboardingSlide", entityId: id, before: auditSlide(before), req });
-  return NextResponse.json({ ok: true }, { headers: { "Cache-Control": "no-store" } });
+  return noStoreJson({ ok: true }, { headers: { "Cache-Control": "no-store" } });
 }
