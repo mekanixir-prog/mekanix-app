@@ -82,6 +82,20 @@ describe("PATCH /api/care/technician/missions/[id] assignment-bound CAS", () => 
     expect(mocks.timelineCreate).not.toHaveBeenCalled();
   });
 
+  it("rejects an oversized status body before transition validation or writes", async () => {
+    const oversized = new Request("https://mekanix.test/api/care/technician/missions/booking-1", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ status: "x".repeat(2048) }),
+    });
+    const response = await PATCH(oversized, { params: Promise.resolve({ id: "booking-1" }) });
+
+    expect(response.status).toBe(400);
+    expect(mocks.validateTransition).not.toHaveBeenCalled();
+    expect(mocks.updateMany).not.toHaveBeenCalled();
+    expect(mocks.timelineCreate).not.toHaveBeenCalled();
+  });
+
   it.each(["FLEET_MANAGER", "PARTNER"] as const)(
     "denies unscoped role %s before opening the database",
     async (role) => {
