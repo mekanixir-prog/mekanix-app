@@ -5,11 +5,17 @@ import { requireAuth } from "@/lib/api-helpers";
 // PATCH /api/technicians/[id]/availability
 // A technician may control only their own availability. Exact coordinates are
 // accepted from the authenticated technician but are never exposed publicly.
+function noStoreJson(body: unknown, init?: ResponseInit) {
+  const headers = new Headers(init?.headers);
+  headers.set("Cache-Control", "no-store");
+  return NextResponse.json(body, { ...init, headers });
+}
+
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
   if (session.role !== "TECHNICIAN" && session.role !== "ADMIN") {
-    return NextResponse.json({ error: "دسترسی مجاز نیست" }, { status: 403 });
+    return noStoreJson({ error: "دسترسی مجاز نیست" }, { status: 403 });
   }
 
   const { id } = await params;
@@ -17,15 +23,15 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   try {
     body = await req.json();
   } catch {
-    return NextResponse.json({ error: "بدنه JSON نامعتبر است" }, { status: 400 });
+    return noStoreJson({ error: "بدنه JSON نامعتبر است" }, { status: 400 });
   }
   if (!body || typeof body !== "object" || Array.isArray(body)) {
-    return NextResponse.json({ error: "بدنه درخواست نامعتبر است" }, { status: 400 });
+    return noStoreJson({ error: "بدنه درخواست نامعتبر است" }, { status: 400 });
   }
 
   const input = body as Record<string, unknown>;
   if (typeof input.availableNow !== "boolean") {
-    return NextResponse.json({ error: "وضعیت availability باید مشخص باشد" }, { status: 400 });
+    return noStoreJson({ error: "وضعیت availability باید مشخص باشد" }, { status: 400 });
   }
 
   const db = await getDbForLib();
@@ -33,10 +39,10 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     where: { id },
     include: { user: { select: { id: true, role: true, status: true } } },
   });
-  if (!tech) return NextResponse.json({ error: "پروفایل تعمیرکار یافت نشد" }, { status: 404 });
+  if (!tech) return noStoreJson({ error: "پروفایل تعمیرکار یافت نشد" }, { status: 404 });
 
   if (session.role === "TECHNICIAN" && tech.userId !== session.userId) {
-    return NextResponse.json({ error: "شما فقط می‌توانید وضعیت خودتان را تغییر دهید" }, { status: 403 });
+    return noStoreJson({ error: "شما فقط می‌توانید وضعیت خودتان را تغییر دهید" }, { status: 403 });
   }
 
   const [activeJobs, activeBookings] = await Promise.all([
@@ -54,7 +60,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     }),
   ]);
   if (activeJobs + activeBookings > 0) {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "تا زمان تعیین تکلیف سفارش فعال، تغییر وضعیت حضور مجاز نیست", code: "ACTIVE_JOB_PRESENT" },
       { status: 409 }
     );
@@ -63,7 +69,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   let data: { status: "ONLINE" | "OFFLINE"; availableNow: boolean; lat?: number | null; lng?: number | null; heading?: number | null };
   if (input.availableNow) {
     if (!tech.verified || tech.user.status !== "ACTIVE" || tech.user.role !== "TECHNICIAN") {
-      return NextResponse.json(
+      return noStoreJson(
         { error: "حساب تعمیرکار هنوز تأیید یا فعال نشده است", code: "TECHNICIAN_NOT_ELIGIBLE" },
         { status: 409 }
       );
@@ -74,7 +80,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       typeof lat !== "number" || !Number.isFinite(lat) || lat < -90 || lat > 90 ||
       typeof lng !== "number" || !Number.isFinite(lng) || lng < -180 || lng > 180
     ) {
-      return NextResponse.json(
+      return noStoreJson(
         { error: "برای آنلاین شدن، دسترسی موقعیت مکانی معتبر لازم است", code: "LOCATION_REQUIRED" },
         { status: 400 }
       );
@@ -96,13 +102,13 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     data,
   });
   if (updated.count !== 1) {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "وضعیت تعمیرکار هم‌زمان تغییر کرده است؛ دوباره تلاش کنید", code: "AVAILABILITY_CONFLICT" },
       { status: 409 }
     );
   }
 
-  return NextResponse.json({
+  return noStoreJson({
     ok: true,
     status: data.status,
     availableNow: data.availableNow,
