@@ -18,25 +18,31 @@ async function read(db: Awaited<ReturnType<typeof getDbForLib>>): Promise<Stored
   const row = await db.platformSetting.findUnique({ where: { key: PRICING_RATE_CARD_KEY } });
   return decodeStored(row);
 }
+function noStoreJson(body: unknown, init?: ResponseInit) {
+  const headers = new Headers(init?.headers);
+  headers.set("Cache-Control", "no-store");
+  return NextResponse.json(body, { ...init, headers });
+}
+
 export async function GET(req: Request) {
-  if (!await getAdminFromRequest(req)) return NextResponse.json({ error: "احراز هویت مدیر الزامی است" }, { status: 401 });
-  try { return NextResponse.json(await read(await getDbForLib()), { headers: { "Cache-Control": "no-store" } }); }
-  catch { return NextResponse.json({ error: "خواندن نرخ‌نامه ناموفق بود" }, { status: 500 }); }
+  if (!await getAdminFromRequest(req)) return noStoreJson({ error: "احراز هویت مدیر الزامی است" }, { status: 401 });
+  try { return noStoreJson(await read(await getDbForLib()), { headers: { "Cache-Control": "no-store" } }); }
+  catch { return noStoreJson({ error: "خواندن نرخ‌نامه ناموفق بود" }, { status: 500 }); }
 }
 export async function PUT(req: Request) {
-  if (!hasValidAdminCookieCsrf(req)) return NextResponse.json({ error: "درخواست از مبدأ نامعتبر است" }, { status: 403 });
+  if (!hasValidAdminCookieCsrf(req)) return noStoreJson({ error: "درخواست از مبدأ نامعتبر است" }, { status: 403 });
   const session = await getAdminFromRequest(req);
-  if (!session) return NextResponse.json({ error: "احراز هویت مدیر الزامی است" }, { status: 401 });
+  if (!session) return noStoreJson({ error: "احراز هویت مدیر الزامی است" }, { status: 401 });
   if (session.role !== "SUPER_ADMIN") {
-    return NextResponse.json({ error: "تغییر نرخ‌نامه فقط برای مدیر ارشد مجاز است" }, { status: 403 });
+    return noStoreJson({ error: "تغییر نرخ‌نامه فقط برای مدیر ارشد مجاز است" }, { status: 403 });
   }
   let body: unknown;
-  try { body = await req.json(); } catch { return NextResponse.json({ error: "بدنه درخواست نامعتبر است" }, { status: 400 }); }
-  if (!body || typeof body !== "object" || Array.isArray(body) || !("rateCard" in body) || !("expectedVersion" in body)) return NextResponse.json({ error: "نرخ‌نامه یا نسخه مورد انتظار ارسال نشده است" }, { status: 400 });
+  try { body = await req.json(); } catch { return noStoreJson({ error: "بدنه درخواست نامعتبر است" }, { status: 400 }); }
+  if (!body || typeof body !== "object" || Array.isArray(body) || !("rateCard" in body) || !("expectedVersion" in body)) return noStoreJson({ error: "نرخ‌نامه یا نسخه مورد انتظار ارسال نشده است" }, { status: 400 });
   try {
     const expectedVersion = (body as { expectedVersion: unknown }).expectedVersion;
     if (typeof expectedVersion !== "number" || !Number.isSafeInteger(expectedVersion) || expectedVersion < 1) {
-      return NextResponse.json({ error: "نسخه مورد انتظار نامعتبر است" }, { status: 400 });
+      return noStoreJson({ error: "نسخه مورد انتظار نامعتبر است" }, { status: 400 });
     }
     const db = await getDbForLib();
     // Keep the exact row used for both version derivation and the later CAS.
@@ -45,7 +51,7 @@ export async function PUT(req: Request) {
     const existingRow = await db.platformSetting.findUnique({ where: { key: PRICING_RATE_CARD_KEY } });
     const before = decodeStored(existingRow);
     if (before.current.version !== expectedVersion) {
-      return NextResponse.json({ error: "نرخ‌نامه توسط مدیر دیگری تغییر کرده است؛ صفحه را تازه‌سازی کنید" }, { status: 409 });
+      return noStoreJson({ error: "نرخ‌نامه توسط مدیر دیگری تغییر کرده است؛ صفحه را تازه‌سازی کنید" }, { status: 409 });
     }
     const clean = validatePricingRateCard((body as { rateCard: unknown }).rateCard);
     const now = new Date().toISOString();
@@ -57,25 +63,25 @@ export async function PUT(req: Request) {
     try {
       await writeAuditLog({ session, action: "ATTEMPT_UPDATE_PRICING_RATE_CARD", entity: "PricingRateCard", entityId: String(current.version), before: before.current, after: current, req, strict: true });
     } catch {
-      return NextResponse.json({ error: "ثبت سابقه حسابرسی ممکن نیست؛ نرخ‌نامه ذخیره نشد" }, { status: 503 });
+      return noStoreJson({ error: "ثبت سابقه حسابرسی ممکن نیست؛ نرخ‌نامه ذخیره نشد" }, { status: 503 });
     }
     if (existingRow) {
       const changed = await db.platformSetting.updateMany({
         where: { key: PRICING_RATE_CARD_KEY, value: existingRow.value },
         data: { value: JSON.stringify(next), description: "MEKANIX editable versioned IRR rate card", updatedBy: session.adminId },
       });
-      if (changed.count !== 1) return NextResponse.json({ error: "نرخ‌نامه هم‌زمان توسط مدیر دیگری تغییر کرده است؛ صفحه را تازه‌سازی کنید" }, { status: 409 });
+      if (changed.count !== 1) return noStoreJson({ error: "نرخ‌نامه هم‌زمان توسط مدیر دیگری تغییر کرده است؛ صفحه را تازه‌سازی کنید" }, { status: 409 });
     } else {
       try {
         await db.platformSetting.create({
           data: { key: PRICING_RATE_CARD_KEY, value: JSON.stringify(next), description: "MEKANIX editable versioned IRR rate card", updatedBy: session.adminId },
         });
       } catch {
-        return NextResponse.json({ error: "نرخ‌نامه هم‌زمان ایجاد شده است؛ صفحه را تازه‌سازی کنید" }, { status: 409 });
+        return noStoreJson({ error: "نرخ‌نامه هم‌زمان ایجاد شده است؛ صفحه را تازه‌سازی کنید" }, { status: 409 });
       }
     }
-    return NextResponse.json(next);
+    return noStoreJson(next);
   } catch (error) {
-    return NextResponse.json({ error: error instanceof Error ? error.message : "ذخیره نرخ‌نامه ناموفق بود" }, { status: 400 });
+    return noStoreJson({ error: error instanceof Error ? error.message : "ذخیره نرخ‌نامه ناموفق بود" }, { status: 400 });
   }
 }
