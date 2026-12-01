@@ -1,6 +1,7 @@
 // MEKANIX CARE — Extra cost proposal (technician → customer)
 
 import { NextResponse } from "next/server";
+import { CareRecordValidationError, readCareJsonRequest } from "@/lib/care-record-validation";
 import { getDbForLib } from "@/lib/db-access";
 import { requireAuth } from "@/lib/api-helpers";
 import { maskFinancialFields } from "@/lib/money/financial-read-mask";
@@ -56,9 +57,12 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
 
   let rawBody: unknown;
   try {
-    rawBody = await req.json();
-  } catch {
-    return NextResponse.json({ error: "بدنه JSON نامعتبر است" }, { status: 400 });
+    rawBody = await readCareJsonRequest(req, 64 * 1024);
+  } catch (error) {
+    return NextResponse.json(
+      { error: error instanceof CareRecordValidationError ? error.message : "بدنه JSON نامعتبر است" },
+      { status: 400 }
+    );
   }
 
   const validated = validateExtraProposalInput(rawBody);
