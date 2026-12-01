@@ -6,6 +6,12 @@ import { maskFinancialFields } from "@/lib/money/financial-read-mask";
 
 // GET: list insurance policies for the authenticated user (+ their claims).
 // userId is derived from session — the `userId` query param is IGNORED (BOLA protection).
+function noStoreJson(body: unknown, init?: ResponseInit) {
+  const headers = new Headers(init?.headers);
+  headers.set("Cache-Control", "no-store");
+  return NextResponse.json(body, { ...init, headers });
+}
+
 export async function GET(req: Request) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
@@ -25,7 +31,7 @@ export async function GET(req: Request) {
     orderBy: { createdAt: "desc" },
     include: { vehicle: true, claims: { orderBy: { createdAt: "desc" } } },
   });
-  return NextResponse.json(policies.map((policy) => ({
+  return noStoreJson(policies.map((policy) => ({
     ...maskFinancialFields(policy, ["premiumAmount", "coverageAmount"]),
     claims: policy.claims.map((claim) => maskFinancialFields(claim, ["amount"])),
   })));
@@ -42,12 +48,12 @@ export async function POST(req: Request) {
   try {
     body = await req.json();
   } catch {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+    return noStoreJson({ error: "Invalid JSON body" }, { status: 400 });
   }
 
   const safe = sanitizeInput(body, ALLOWED_FIELDS.insurance);
   if (!safe.provider || !safe.policyNumber || !safe.startDate || !safe.endDate) {
-    return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
+    return noStoreJson({ error: "Missing required fields" }, { status: 400 });
   }
 
   const db = await getDbForLib();
@@ -58,11 +64,11 @@ export async function POST(req: Request) {
       where: { id: safe.vehicleId },
       select: { customerId: true },
     });
-    if (!vehicle) return NextResponse.json({ error: "خودرو یافت نشد" }, { status: 404 });
+    if (!vehicle) return noStoreJson({ error: "خودرو یافت نشد" }, { status: 404 });
     // Look up the customer profile for this user
     const customer = await db.customer.findUnique({ where: { userId: session.userId } });
     if (!customer || vehicle.customerId !== customer.id) {
-      return NextResponse.json({ error: "خودرو متعلق به این کاربر نیست" }, { status: 403 });
+      return noStoreJson({ error: "خودرو متعلق به این کاربر نیست" }, { status: 403 });
     }
   }
 
@@ -70,7 +76,7 @@ export async function POST(req: Request) {
   const startDate = new Date(safe.startDate);
   const endDate = new Date(safe.endDate);
   if (isNaN(startDate.getTime()) || isNaN(endDate.getTime())) {
-    return NextResponse.json({ error: "تاریخ نامعتبر" }, { status: 400 });
+    return noStoreJson({ error: "تاریخ نامعتبر" }, { status: 400 });
   }
 
   const policy = await db.insurancePolicy.create({
@@ -90,5 +96,5 @@ export async function POST(req: Request) {
     },
     include: { vehicle: true },
   });
-  return NextResponse.json(maskFinancialFields(policy, ["premiumAmount", "coverageAmount"]));
+  return noStoreJson(maskFinancialFields(policy, ["premiumAmount", "coverageAmount"]));
 }
