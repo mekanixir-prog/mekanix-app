@@ -34,6 +34,14 @@ export async function POST(req: Request) {
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     return NextResponse.json({ error: "بدنه درخواست نامعتبر است" }, { status: 400 });
   }
-  const pkg = await createCarePackageWithAudit(db, { name: body.name, nameFa: body.nameFa || body.name, description: body.description ?? null, category: body.category || "periodic", basePrice: body.basePrice || 0, order: body.order || 0 }, { id: session.userId, role: session.role }, req);
+  const input = body as Record<string, unknown>;
+  const pkg = await createCarePackageWithAudit(db, {
+    name: input.name as string,
+    nameFa: (input.nameFa as string | undefined) || (input.name as string),
+    description: (input.description as string | null | undefined) ?? null,
+    category: (input.category as string | undefined) || "periodic",
+    basePrice: (input.basePrice as number | undefined) || 0,
+    order: (input.order as number | undefined) || 0,
+  }, { id: session.userId, role: session.role }, req);
   return NextResponse.json(maskFinancialFields(pkg, ["basePrice"]));
 }
