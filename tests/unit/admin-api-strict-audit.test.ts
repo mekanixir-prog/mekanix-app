@@ -156,6 +156,13 @@ describe("strict admin audit writes", () => {
         emailAddress: "customer@example.test",
         nationalCode: "0012345678",
         address: "private address",
+        postalCode: "1234567890",
+        userId: "user-private-id",
+        customerId: "customer-private-id",
+        technicianId: "technician-private-id",
+        latitude: 35.7,
+        longitude: 51.4,
+        birthDate: "1990-01-01",
         status: "ACTIVE",
       },
     });
