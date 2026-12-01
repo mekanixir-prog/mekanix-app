@@ -8,41 +8,47 @@ import { requireJobParticipant, getCustomerFromSession } from "@/lib/auth";
 // Only the owning customer may review the assigned technician after a job is
 // completed and customer-approved. The database unique key on (jobId, fromUserId)
 // is the final concurrency guard; P2002 is normalized to a 409 response.
+function noStoreJson(body: unknown, init?: ResponseInit) {
+  const headers = new Headers(init?.headers);
+  headers.set("Cache-Control", "no-store");
+  return NextResponse.json(body, { ...init, headers });
+}
+
 export async function POST(req: Request) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
 
   if (session.role !== "CUSTOMER") {
-    return NextResponse.json({ error: "فقط مشتری این کار می‌تواند نظر ثبت کند" }, { status: 403 });
+    return noStoreJson({ error: "فقط مشتری این کار می‌تواند نظر ثبت کند" }, { status: 403 });
   }
 
   let body: unknown;
   try {
     body = await req.json();
   } catch {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+    return noStoreJson({ error: "Invalid JSON body" }, { status: 400 });
   }
   if (!body || typeof body !== "object" || Array.isArray(body)) {
-    return NextResponse.json({ error: "بدنه درخواست نامعتبر است" }, { status: 400 });
+    return noStoreJson({ error: "بدنه درخواست نامعتبر است" }, { status: 400 });
   }
 
   const input = body as Record<string, unknown>;
   const { jobId, technicianId, rating } = input;
   if (typeof jobId !== "string" || !jobId.trim() || jobId.length > 128) {
-    return NextResponse.json({ error: "jobId الزامی است" }, { status: 400 });
+    return noStoreJson({ error: "jobId الزامی است" }, { status: 400 });
   }
   if (typeof technicianId !== "string" || !technicianId.trim() || technicianId.length > 128) {
-    return NextResponse.json({ error: "technicianId الزامی است" }, { status: 400 });
+    return noStoreJson({ error: "technicianId الزامی است" }, { status: 400 });
   }
   if (typeof rating !== "number" || !Number.isInteger(rating) || rating < 1 || rating > 5) {
-    return NextResponse.json({ error: "rating باید بین ۱ تا ۵ باشد" }, { status: 400 });
+    return noStoreJson({ error: "rating باید بین ۱ تا ۵ باشد" }, { status: 400 });
   }
 
   const access = await requireJobParticipant(session, jobId);
   if (access) return access;
 
   const customer = await getCustomerFromSession(session);
-  if (!customer) return NextResponse.json({ error: "پروفایل مشتری یافت نشد" }, { status: 403 });
+  if (!customer) return noStoreJson({ error: "پروفایل مشتری یافت نشد" }, { status: 403 });
 
   const db = await getDbForLib();
   const job = await db.job.findUnique({
@@ -54,20 +60,20 @@ export async function POST(req: Request) {
       technicianId: true,
     },
   });
-  if (!job) return NextResponse.json({ error: "کار یافت نشد" }, { status: 404 });
+  if (!job) return noStoreJson({ error: "کار یافت نشد" }, { status: 404 });
   if (job.request.customerId !== customer.id) {
-    return NextResponse.json({ error: "فقط مشتری این کار می‌تواند نظر ثبت کند" }, { status: 403 });
+    return noStoreJson({ error: "فقط مشتری این کار می‌تواند نظر ثبت کند" }, { status: 403 });
   }
   if (job.status !== "COMPLETED" || job.customerApproved !== true) {
-    return NextResponse.json({ error: "ثبت نظر پس از تکمیل و تأیید کار امکان‌پذیر است", code: "REVIEW_JOB_NOT_COMPLETED" }, { status: 409 });
+    return noStoreJson({ error: "ثبت نظر پس از تکمیل و تأیید کار امکان‌پذیر است", code: "REVIEW_JOB_NOT_COMPLETED" }, { status: 409 });
   }
   if (job.technicianId !== technicianId) {
-    return NextResponse.json({ error: "technicianId با مکانیک مسئول کار مطابقت ندارد" }, { status: 400 });
+    return noStoreJson({ error: "technicianId با مکانیک مسئول کار مطابقت ندارد" }, { status: 400 });
   }
 
   const existing = await db.review.findFirst({ where: { jobId, fromUserId: session.userId } });
   if (existing) {
-    return NextResponse.json({ error: "شما قبلاً برای این کار نظر ثبت کرده‌اید" }, { status: 409 });
+    return noStoreJson({ error: "شما قبلاً برای این کار نظر ثبت کرده‌اید" }, { status: 409 });
   }
 
   const tags = Array.isArray(input.tags)
@@ -88,7 +94,7 @@ export async function POST(req: Request) {
     });
   } catch (error) {
     if ((error as { code?: string })?.code === "P2002") {
-      return NextResponse.json({ error: "شما قبلاً برای این کار نظر ثبت کرده‌اید" }, { status: 409 });
+      return noStoreJson({ error: "شما قبلاً برای این کار نظر ثبت کرده‌اید" }, { status: 409 });
     }
     throw error;
   }
@@ -103,5 +109,5 @@ export async function POST(req: Request) {
       completedJobs: { increment: 1 },
     },
   });
-  return NextResponse.json(review);
+  return noStoreJson(review);
 }
