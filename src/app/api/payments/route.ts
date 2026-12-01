@@ -28,6 +28,12 @@ import { toSafeIntegerIrr } from "@/lib/money/provenance";
 //
 // MIGRATION: Uses getDbForLib() instead of direct db import.
 
+function noStoreJson(body: unknown, init?: ResponseInit) {
+  const headers = new Headers(init?.headers);
+  headers.set("Cache-Control", "no-store");
+  return NextResponse.json(body, { ...init, headers });
+}
+
 export async function POST(req: Request) {
   if (process.env.NODE_ENV === "production") {
     return new NextResponse(null, { status: 404 });
@@ -43,13 +49,13 @@ export async function POST(req: Request) {
     RATE_LIMITS.PAYMENT.windowMs
   );
   if (rl.unavailable) {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "سرویس محدودسازی درخواست موقتاً در دسترس نیست" },
       { status: 503, headers: { "Retry-After": "30" } }
     );
   }
   if (!rl.success) {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "درخواست‌های پرداخت بیش از حد، بعداً دوباره تلاش کنید" },
       { status: 429, headers: { "Retry-After": String(Math.ceil(rl.resetMs / 1000)) } }
     );
@@ -59,12 +65,12 @@ export async function POST(req: Request) {
   try {
     body = await req.json();
   } catch {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+    return noStoreJson({ error: "Invalid JSON body" }, { status: 400 });
   }
 
   const { invoiceId, method } = body;
   if (typeof invoiceId !== "string" || !invoiceId) {
-    return NextResponse.json({ error: "invoiceId الزامی است" }, { status: 400 });
+    return noStoreJson({ error: "invoiceId الزامی است" }, { status: 400 });
   }
 
   const db = await getDbForLib();
@@ -72,7 +78,7 @@ export async function POST(req: Request) {
     where: { id: invoiceId },
     include: { job: { include: { request: { include: { customer: true } }, technician: true } } },
   });
-  if (!inv) return NextResponse.json({ error: "فاکتور یافت نشد" }, { status: 404 });
+  if (!inv) return noStoreJson({ error: "فاکتور یافت نشد" }, { status: 404 });
 
   // Resolve payer from SESSION — server-authoritative
   if (session.role === "ADMIN") {
@@ -81,36 +87,36 @@ export async function POST(req: Request) {
     // The customer paying must own this invoice's job's request
     const job = inv.job;
     if (!job || !job.request || !job.request.customer) {
-      return NextResponse.json({ error: "نمی‌توان پرداخت‌کننده را تشخیص داد" }, { status: 400 });
+      return noStoreJson({ error: "نمی‌توان پرداخت‌کننده را تشخیص داد" }, { status: 400 });
     }
     if (job.request.customer.userId !== session.userId) {
-      return NextResponse.json(
+      return noStoreJson(
         { error: "شما مالک این فاکتور نیستید" },
         { status: 403 }
       );
     }
   } else {
-    return NextResponse.json({ error: "دسترسی مجاز نیست" }, { status: 403 });
+    return noStoreJson({ error: "دسترسی مجاز نیست" }, { status: 403 });
   }
 
   const userId = session.userId;
-  if (!userId) return NextResponse.json({ error: "Unable to resolve payer" }, { status: 400 });
+  if (!userId) return noStoreJson({ error: "Unable to resolve payer" }, { status: 400 });
 
   // The invoice is the server-authoritative source, but its amount is payable
   // only when both currency and integer-unit provenance match the IRR contract.
   if (inv.financialUnitStatus !== "VERIFIED_IRR") {
-    return NextResponse.json({ error: "منشأ مالی فاکتور تأیید نشده است؛ پرداخت تا زمان تطبیق مالی مسدود است", code: "INVOICE_FINANCIAL_PROVENANCE_UNVERIFIED" }, { status: 409 });
+    return noStoreJson({ error: "منشأ مالی فاکتور تأیید نشده است؛ پرداخت تا زمان تطبیق مالی مسدود است", code: "INVOICE_FINANCIAL_PROVENANCE_UNVERIFIED" }, { status: 409 });
   }
   const invoiceAmount = toSafeIntegerIrr(inv.total);
   const amountError = getInvoicePaymentAmountError(inv.currency, invoiceAmount);
   if (amountError === "PAYMENT_CURRENCY_NOT_IRR") {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "واحد پول فاکتور برای پرداخت ریالی معتبر نیست", code: amountError },
       { status: 409 },
     );
   }
   if (amountError === "PAYMENT_AMOUNT_NOT_INTEGER_IRR" || invoiceAmount === null) {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "مبلغ فاکتور باید عدد صحیح مثبت و امن به ریال باشد", code: "PAYMENT_AMOUNT_NOT_INTEGER_IRR" },
       { status: 409 },
     );
@@ -118,7 +124,7 @@ export async function POST(req: Request) {
 
   // Check if invoice is already paid — prevent duplicate payment
   if (inv.status === "PAID") {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "این فاکتور قبلاً پرداخت شده است", alreadyPaid: true, invoiceId },
       { status: 409 }
     );
@@ -141,7 +147,7 @@ export async function POST(req: Request) {
       invoiceAmount === null ||
       existingAmount !== invoiceAmount
     ) {
-      return NextResponse.json(
+      return noStoreJson(
         { error: "سابقه پرداخت موجود با فاکتور تأییدشده تطبیق ندارد و نیازمند بررسی مالی است", code: "PAYMENT_FINANCIAL_PROVENANCE_UNVERIFIED" },
         { status: 409 },
       );
@@ -184,7 +190,7 @@ export async function POST(req: Request) {
         }
       }
     }
-    return NextResponse.json(maskFinancialFields(updated as unknown as Record<string, unknown>, ["amount"], "currency"));
+    return noStoreJson(maskFinancialFields(updated as unknown as Record<string, unknown>, ["amount"], "currency"));
   }
 
   // Create new payment record — amount from invoice.total (server-authoritative)
@@ -231,5 +237,5 @@ export async function POST(req: Request) {
       }
     }
   }
-  return NextResponse.json(maskFinancialFields(pay as unknown as Record<string, unknown>, ["amount"], "currency"));
+  return noStoreJson(maskFinancialFields(pay as unknown as Record<string, unknown>, ["amount"], "currency"));
 }
