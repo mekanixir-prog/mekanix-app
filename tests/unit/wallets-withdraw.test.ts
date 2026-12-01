@@ -50,6 +50,7 @@ describe("atomic withdrawal route", () => {
       .mockResolvedValueOnce({ id: "wallet-1", balance: 500, financialUnitStatus: "VERIFIED_IRR" });
     const response = await POST(request({ amount: 500 }));
     expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
     expect((await response.json()).newBalance).toBe(500);
     expect(atomic).toHaveBeenCalledTimes(1);
     expect(db.notification.create).toHaveBeenCalledTimes(1);
