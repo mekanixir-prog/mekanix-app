@@ -4,6 +4,12 @@ import { maskFinancialFields } from "@/lib/money/financial-read-mask";
 import { requireAuth } from "@/lib/api-helpers";
 
 // Get the current active VIP subscription — userId derived from JWT session
+function noStoreJson(body: unknown, init?: ResponseInit) {
+  const headers = new Headers(init?.headers);
+  headers.set("Cache-Control", "no-store");
+  return NextResponse.json(body, { ...init, headers });
+}
+
 export async function GET(req: Request) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
@@ -24,5 +30,5 @@ export async function GET(req: Request) {
     orderBy: { createdAt: "desc" },
   });
 
-  return NextResponse.json({ subscription: subscription ? { ...subscription, plan: maskFinancialFields(subscription.plan, ["priceIrr"]) } : subscription });
+  return noStoreJson({ subscription: subscription ? { ...subscription, plan: maskFinancialFields(subscription.plan, ["priceIrr"]) } : subscription });
 }
