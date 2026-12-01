@@ -57,6 +57,7 @@ describe("admin technician certification verification", () => {
   it("writes a strict attempt, performs a technician-scoped compare-and-set, then records the outcome", async () => {
     const response = await PATCH(request(), context);
     expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
     expect(mocks.audit).toHaveBeenNthCalledWith(1, expect.objectContaining({
       action: "ATTEMPT_CHANGE_TECHNICIAN_CERTIFICATION_VERIFICATION",
       strict: true,
@@ -76,6 +77,7 @@ describe("admin technician certification verification", () => {
     const response = await PATCH(request(), context);
     const payload = await response.json();
     expect(response.status).toBe(503);
+    expect(response.headers.get("cache-control")).toBe("no-store");
     expect(payload.code).toBe("ADMIN_AUDIT_UNAVAILABLE");
     expect(mocks.updateMany).not.toHaveBeenCalled();
   });
@@ -85,6 +87,7 @@ describe("admin technician certification verification", () => {
     mocks.findFirst.mockResolvedValue(null);
     const response = await PATCH(request(), context);
     expect(response.status).toBe(404);
+    expect(response.headers.get("cache-control")).toBe("no-store");
     expect(mocks.updateMany).not.toHaveBeenCalled();
     expect(mocks.audit).not.toHaveBeenCalled();
   });
@@ -92,6 +95,7 @@ describe("admin technician certification verification", () => {
   it("rejects malformed verification values", async () => {
     const response = await PATCH(request({ verified: "true" }), context);
     expect(response.status).toBe(400);
+    expect(response.headers.get("cache-control")).toBe("no-store");
     expect(mocks.findFirst).not.toHaveBeenCalled();
     expect(mocks.updateMany).not.toHaveBeenCalled();
   });
