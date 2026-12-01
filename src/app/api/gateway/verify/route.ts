@@ -7,6 +7,12 @@ import { recordVerifiedGatewayPaymentAtomically } from "@/lib/payment-verificati
 
 // Verify a payment (simulated Shaparak OTP flow).
 // Simulator-only: real provider callbacks must use provider signature verification.
+function noStoreJson(body: unknown, init?: ResponseInit) {
+  const headers = new Headers(init?.headers);
+  headers.set("Cache-Control", "no-store");
+  return NextResponse.json(body, { ...init, headers });
+}
+
 export async function POST(req: Request) {
   if (!isPaymentSimulatorRouteEnabled()) {
     return new NextResponse(null, { status: 404 });
@@ -19,35 +25,35 @@ export async function POST(req: Request) {
   try {
     body = await req.json();
   } catch {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+    return noStoreJson({ error: "Invalid JSON body" }, { status: 400 });
   }
 
   if (!body || typeof body !== "object" || Array.isArray(body)) {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+    return noStoreJson({ error: "Invalid JSON body" }, { status: 400 });
   }
   const { code, otp } = body as Record<string, unknown>;
   if (typeof code !== "string" || !code.trim()) {
-    return NextResponse.json({ error: "code is required" }, { status: 400 });
+    return noStoreJson({ error: "code is required" }, { status: 400 });
   }
   if (otp !== "1234") {
-    return NextResponse.json({ error: "کد آزمایشی نامعتبر است", code: "SIMULATOR_OTP_INVALID" }, { status: 400 });
+    return noStoreJson({ error: "کد آزمایشی نامعتبر است", code: "SIMULATOR_OTP_INVALID" }, { status: 400 });
   }
 
   const db = await getDbForLib();
   const normalizedCode = code.trim();
   const log = await db.paymentGatewayLog.findUnique({ where: { code: normalizedCode } });
-  if (!log) return NextResponse.json({ error: "Payment log not found" }, { status: 404 });
+  if (!log) return noStoreJson({ error: "Payment log not found" }, { status: 404 });
   if (log.userId !== session.userId) {
-    return NextResponse.json({ error: "این درخواست متعلق به شما نیست" }, { status: 403 });
+    return noStoreJson({ error: "این درخواست متعلق به شما نیست" }, { status: 403 });
   }
   if (log.currency !== "IRR" || log.financialUnitStatus !== "VERIFIED_IRR" || !isSafeStoredIrrAmount(log.amount) || Number(log.amount) <= 0) {
-    return NextResponse.json({ error: "مبلغ درگاه از نظر واحد و منشأ ریال تأیید نشده است", code: "GATEWAY_IRR_PROVENANCE_UNVERIFIED" }, { status: 409 });
+    return noStoreJson({ error: "مبلغ درگاه از نظر واحد و منشأ ریال تأیید نشده است", code: "GATEWAY_IRR_PROVENANCE_UNVERIFIED" }, { status: 409 });
   }
 
   // This simulator endpoint supports VIP only. The plan identity and amount
   // are persisted at initiation; client purpose/amount never select fulfillment.
   if (log.purpose !== "vip" || !log.targetPlanId) {
-    return NextResponse.json({ error: "این تلاش پرداخت به طرح VIP معتبر متصل نیست", code: "GATEWAY_PURPOSE_UNBOUND" }, { status: 409 });
+    return noStoreJson({ error: "این تلاش پرداخت به طرح VIP معتبر متصل نیست", code: "GATEWAY_PURPOSE_UNBOUND" }, { status: 409 });
   }
   const targetPlan = await db.vipPlan.findUnique({ where: { id: log.targetPlanId } });
   if (
@@ -55,10 +61,10 @@ export async function POST(req: Request) {
     Number(log.targetPlanDurationDays) > 36500 ||
     !targetPlan
   ) {
-    return NextResponse.json({ error: "طرح یا مبلغ تلاش پرداخت دیگر قابل تأیید نیست", code: "VIP_PLAN_SNAPSHOT_MISMATCH" }, { status: 409 });
+    return noStoreJson({ error: "طرح یا مبلغ تلاش پرداخت دیگر قابل تأیید نیست", code: "VIP_PLAN_SNAPSHOT_MISMATCH" }, { status: 409 });
   }
   if (log.status === "FAILED" || log.status === "CANCELLED") {
-    return NextResponse.json({ error: "این پرداخت ناموفق یا لغو شده است" }, { status: 409 });
+    return noStoreJson({ error: "این پرداخت ناموفق یا لغو شده است" }, { status: 409 });
   }
 
   // Recover safely if a prior request persisted the Payment. The helper also
@@ -66,7 +72,7 @@ export async function POST(req: Request) {
   const existingPayment = await db.payment.findUnique({ where: { gatewayLogId: log.id } });
   if (existingPayment) {
     if (existingPayment.userId !== session.userId || existingPayment.status !== "SUCCEEDED" || existingPayment.currency !== "IRR" || existingPayment.financialUnitStatus !== "VERIFIED_IRR" || !isSafeStoredIrrAmount(existingPayment.amount) || Number(existingPayment.amount) !== Number(log.amount)) {
-      return NextResponse.json({ error: "وضعیت پرداخت قابل تأیید نیست" }, { status: 409 });
+      return noStoreJson({ error: "وضعیت پرداخت قابل تأیید نیست" }, { status: 409 });
     }
     const paymentId = await recordVerifiedGatewayPaymentAtomically(db, {
       gatewayLogId: log.id,
@@ -78,7 +84,7 @@ export async function POST(req: Request) {
       durationDays: log.targetPlanDurationDays!,
       verifiedAt: log.verifiedAt ?? new Date(),
     });
-    return NextResponse.json({ ok: true, paymentId, amount: Number(existingPayment.amount), purpose: log.purpose, alreadyVerified: true });
+    return noStoreJson({ ok: true, paymentId, amount: Number(existingPayment.amount), purpose: log.purpose, alreadyVerified: true });
   }
 
   // Legacy simulator callbacks marked the log VERIFIED before creating and
@@ -87,14 +93,14 @@ export async function POST(req: Request) {
   // legacy paymentId proves which Payment belongs to this attempt.
   if (log.status === "VERIFIED") {
     if (!log.paymentId) {
-      return NextResponse.json(
+      return noStoreJson(
         { error: "وضعیت پرداخت قدیمی مبهم است و نیاز به بررسی دستی دارد" },
         { status: 409 }
       );
     }
     const legacyPayment = await db.payment.findUnique({ where: { id: log.paymentId } });
     if (!legacyPayment || legacyPayment.userId !== session.userId || legacyPayment.status !== "SUCCEEDED" || legacyPayment.currency !== "IRR" || legacyPayment.financialUnitStatus !== "VERIFIED_IRR" || !isSafeStoredIrrAmount(legacyPayment.amount) || Number(legacyPayment.amount) !== Number(log.amount)) {
-      return NextResponse.json({ error: "رکورد پرداخت قبلی قابل تطبیق نیست؛ بررسی دستی لازم است" }, { status: 409 });
+      return noStoreJson({ error: "رکورد پرداخت قبلی قابل تطبیق نیست؛ بررسی دستی لازم است" }, { status: 409 });
     }
     const paymentId = await recordVerifiedGatewayPaymentAtomically(db, {
       gatewayLogId: log.id,
@@ -107,7 +113,7 @@ export async function POST(req: Request) {
       durationDays: log.targetPlanDurationDays!,
       verifiedAt: log.verifiedAt ?? new Date(),
     });
-    return NextResponse.json({
+    return noStoreJson({
       ok: true, paymentId, amount: Number(legacyPayment.amount),
       purpose: log.purpose, alreadyVerified: true,
     });
@@ -148,5 +154,5 @@ export async function POST(req: Request) {
 
   const payment = await db.payment.findUnique({ where: { id: paymentId } });
   if (!payment) throw new Error("Verified Payment disappeared after atomic persistence");
-  return NextResponse.json({ ok: true, paymentId: payment.id, amount: Number(payment.amount), purpose: log.purpose });
+  return noStoreJson({ ok: true, paymentId: payment.id, amount: Number(payment.amount), purpose: log.purpose });
 }
