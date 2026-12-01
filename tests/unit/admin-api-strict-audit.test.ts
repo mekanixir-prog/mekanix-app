@@ -163,6 +163,13 @@ describe("strict admin audit writes", () => {
         latitude: 35.7,
         longitude: 51.4,
         birthDate: "1990-01-01",
+        fullName: "Private Customer",
+        firstName: "Private",
+        lastName: "Customer",
+        displayName: "Private Customer",
+        username: "private-user",
+        city: "Tehran",
+        plateNumber: "12A345-67",
         status: "ACTIVE",
       },
     });
