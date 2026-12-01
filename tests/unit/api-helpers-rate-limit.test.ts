@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 const mocks = vi.hoisted(() => ({
   rateLimitAsync: vi.fn(),
@@ -16,7 +17,7 @@ vi.mock("@/lib/auth", () => ({
   getSessionFromRequest: mocks.getSessionFromRequest,
 }));
 
-import { requireAuth } from "@/lib/api-helpers";
+import { requireAuth, validateBody } from "@/lib/api-helpers";
 
 const req = new Request("https://mekanix.test/api/private", {
   headers: { "x-forwarded-for": "203.0.113.20" },
@@ -53,5 +54,41 @@ describe("requireAuth shared rate-limit failure behavior", () => {
     const response = await requireAuth(req);
     expect(response).toEqual({ userId: "u1", role: "CUSTOMER" });
     expect(mocks.getSessionFromRequest).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("validateBody bounded streaming parser", () => {
+  it("cancels oversized chunked bodies without relying on Content-Length", async () => {
+    let cancelled = false;
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode("x".repeat(20)));
+        controller.enqueue(new TextEncoder().encode("y".repeat(20)));
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const request = { headers: new Headers(), body: stream } as unknown as Request;
+
+    const result = await validateBody(request, z.object({ status: z.string() }), 32);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.response.status).toBe(413);
+    expect(cancelled).toBe(true);
+  });
+
+  it("parses bounded JSON delivered across multiple chunks", async () => {
+    const encoder = new TextEncoder();
+    const chunks = [encoder.encode('{"status":'), encoder.encode('"ok"}')];
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const chunk of chunks) controller.enqueue(chunk);
+        controller.close();
+      },
+    });
+    const request = { headers: new Headers(), body: stream } as unknown as Request;
+
+    await expect(validateBody(request, z.object({ status: z.string() }), 32))
+      .resolves.toEqual({ ok: true, data: { status: "ok" } });
   });
 });

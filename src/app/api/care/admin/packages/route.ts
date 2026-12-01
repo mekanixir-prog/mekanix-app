@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
+import { CareRecordValidationError, readCareJsonRequest } from "@/lib/care-record-validation";
 import { getDbForLib } from "@/lib/db-access";
 import { requireAuth } from "@/lib/api-helpers";
 import { requireRole } from "@/lib/auth";
+import { maskFinancialFields } from "@/lib/money/financial-read-mask";
+import { createCarePackageWithAudit } from "@/lib/admin-audit-atomic";
 
 export async function GET(req: Request) {
   const db = await getDbForLib();
@@ -10,7 +13,7 @@ export async function GET(req: Request) {
   const forbidden = requireRole(session, "ADMIN");
   if (forbidden) return forbidden;
   const packages = await db.servicePackage.findMany({ include: { items: true }, orderBy: { order: "asc" } });
-  return NextResponse.json(packages);
+  return NextResponse.json(packages.map((pkg) => maskFinancialFields(pkg, ["basePrice"])));
 }
 
 export async function POST(req: Request) {
@@ -19,7 +22,26 @@ export async function POST(req: Request) {
   if (session instanceof NextResponse) return session;
   const forbidden = requireRole(session, "ADMIN");
   if (forbidden) return forbidden;
-  const body = await req.json();
-  const pkg = await db.servicePackage.create({ data: { name: body.name, nameFa: body.nameFa || body.name, description: body.description, category: body.category || "periodic", basePrice: body.basePrice || 0, order: body.order || 0 } });
-  return NextResponse.json(pkg);
+  let body: unknown;
+  try {
+    body = await readCareJsonRequest(req, 16 * 1024);
+  } catch (error) {
+    return NextResponse.json(
+      { error: error instanceof CareRecordValidationError ? error.message : "بدنه درخواست نامعتبر است" },
+      { status: 400 }
+    );
+  }
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return NextResponse.json({ error: "بدنه درخواست نامعتبر است" }, { status: 400 });
+  }
+  const input = body as Record<string, unknown>;
+  const pkg = await createCarePackageWithAudit(db, {
+    name: input.name as string,
+    nameFa: (input.nameFa as string | undefined) || (input.name as string),
+    description: (input.description as string | null | undefined) ?? null,
+    category: (input.category as string | undefined) || "periodic",
+    basePrice: (input.basePrice as number | undefined) || 0,
+    order: (input.order as number | undefined) || 0,
+  }, { id: session.userId, role: session.role }, req);
+  return NextResponse.json(maskFinancialFields(pkg, ["basePrice"]));
 }
