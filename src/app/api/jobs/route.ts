@@ -17,12 +17,18 @@ const include = {
   tracking: { orderBy: { ts: "asc" } },
 } as const;
 
+function noStoreJson(body: unknown, init?: ResponseInit) {
+  const headers = new Headers(init?.headers);
+  headers.set("Cache-Control", "no-store");
+  return NextResponse.json(body, { ...init, headers });
+}
+
 export async function GET(req: Request) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
 
   if (!["CUSTOMER", "TECHNICIAN", "ADMIN"].includes(session.role)) {
-    return NextResponse.json({ error: "دسترسی مجاز نیست" }, { status: 403 });
+    return noStoreJson({ error: "دسترسی مجاز نیست" }, { status: 403 });
   }
 
   const url = new URL(req.url);
@@ -34,11 +40,11 @@ export async function GET(req: Request) {
   // BOLA protection: derive customer/technician from session, NEVER from query
   if (session.role === "CUSTOMER") {
     const customer = await getCustomerFromSession(session);
-    if (!customer) return NextResponse.json({ error: "پروفایل مشتری یافت نشد" }, { status: 403 });
+    if (!customer) return noStoreJson({ error: "پروفایل مشتری یافت نشد" }, { status: 403 });
     where.request = { customerId: customer.id };
   } else if (session.role === "TECHNICIAN") {
     const technician = await getTechnicianFromSession(session);
-    if (!technician) return NextResponse.json({ error: "پروفایل مکانیک یافت نشد" }, { status: 403 });
+    if (!technician) return noStoreJson({ error: "پروفایل مکانیک یافت نشد" }, { status: 403 });
     where.technicianId = technician.id;
   }
   // ADMIN: no filter — sees all jobs
@@ -51,5 +57,5 @@ export async function GET(req: Request) {
   });
   const lite = wantsLite(req);
   const maskedList = list.map((job) => maskJobFinancialData(job as unknown as Record<string, unknown>));
-  return NextResponse.json(liteResponse(maskedList, lite));
+  return noStoreJson(liteResponse(maskedList, lite));
 }
