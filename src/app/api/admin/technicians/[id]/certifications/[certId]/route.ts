@@ -7,24 +7,30 @@ type CertificationRouteContext = {
   params: Promise<{ id: string; certId: string }>;
 };
 
+function noStoreJson(body: unknown, init?: ResponseInit) {
+  const headers = new Headers(init?.headers);
+  headers.set("Cache-Control", "no-store");
+  return NextResponse.json(body, { ...init, headers });
+}
+
 export async function PATCH(req: Request, { params }: CertificationRouteContext) {
   if (!hasValidAdminCookieCsrf(req)) {
-    return NextResponse.json({ error: "درخواست از مبدأ نامعتبر است" }, { status: 403 });
+    return noStoreJson({ error: "درخواست از مبدأ نامعتبر است" }, { status: 403 });
   }
 
   const session = await getAdminFromRequest(req);
   if (!session) {
-    return NextResponse.json({ error: "احراز هویت مدیر الزامی است" }, { status: 401 });
+    return noStoreJson({ error: "احراز هویت مدیر الزامی است" }, { status: 401 });
   }
 
   let body: unknown;
   try {
     body = await req.json();
   } catch {
-    return NextResponse.json({ error: "بدنه درخواست نامعتبر است" }, { status: 400 });
+    return noStoreJson({ error: "بدنه درخواست نامعتبر است" }, { status: 400 });
   }
   if (!body || typeof body !== "object" || Array.isArray(body) || typeof (body as Record<string, unknown>).verified !== "boolean") {
-    return NextResponse.json({ error: "وضعیت تأیید مدرک باید بولی باشد" }, { status: 400 });
+    return noStoreJson({ error: "وضعیت تأیید مدرک باید بولی باشد" }, { status: 400 });
   }
 
   const { id: technicianId, certId } = await params;
@@ -35,11 +41,11 @@ export async function PATCH(req: Request, { params }: CertificationRouteContext)
     select: { id: true, technicianId: true, name: true, issuer: true, year: true, verified: true },
   });
   if (!before) {
-    return NextResponse.json({ error: "مدرک متعلق به این تکنسین پیدا نشد" }, { status: 404 });
+    return noStoreJson({ error: "مدرک متعلق به این تکنسین پیدا نشد" }, { status: 404 });
   }
 
   if (before.verified === requestedVerified) {
-    return NextResponse.json(before);
+    return noStoreJson(before);
   }
 
   try {
@@ -54,7 +60,7 @@ export async function PATCH(req: Request, { params }: CertificationRouteContext)
       strict: true,
     });
   } catch {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "ثبت سابقه حسابرسی ممکن نیست؛ وضعیت مدرک تغییر نکرد", code: "ADMIN_AUDIT_UNAVAILABLE" },
       { status: 503 },
     );
@@ -65,7 +71,7 @@ export async function PATCH(req: Request, { params }: CertificationRouteContext)
     data: { verified: requestedVerified },
   });
   if (changed.count !== 1) {
-    return NextResponse.json({ error: "وضعیت مدرک هم‌زمان تغییر کرده است؛ فهرست را تازه‌سازی کنید" }, { status: 409 });
+    return noStoreJson({ error: "وضعیت مدرک هم‌زمان تغییر کرده است؛ فهرست را تازه‌سازی کنید" }, { status: 409 });
   }
 
   const updated = await db.certification.findFirst({
@@ -86,5 +92,5 @@ export async function PATCH(req: Request, { params }: CertificationRouteContext)
     console.error("[technician certification audit outcome failed]", error);
   }
 
-  return NextResponse.json(updated);
+  return noStoreJson(updated);
 }
