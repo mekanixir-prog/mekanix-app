@@ -2,7 +2,7 @@ const sensitiveTokens = new Set([
   "password", "passwd", "otp", "secret", "token", "authorization", "cookie",
   "cvv", "cvc", "iban", "sheba", "balance", "amount", "price", "rate", "fee", "financial",
   "phone", "mobile", "email", "national", "identity", "address", "location", "license", "vin", "serial",
-  "postal", "postcode", "zip", "latitude", "longitude", "lat", "lng", "birthdate", "dob",
+  "postal", "postcode", "zip", "latitude", "longitude", "lat", "lng", "birth", "birthdate", "dob",
 ]);
 
 function isSensitiveAuditKey(key: string): boolean {
