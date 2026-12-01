@@ -165,7 +165,7 @@ describe("mechanic application review state machine", () => {
     expect(claimEvent.actor).toEqual({ id: "admin-1", role: "ADMIN" });
     expect(claimEvent.outcome).toBe("IN_PROGRESS");
     expect(completedEvent.outcome).toBe("SUCCESS");
-    expect(completedEvent.snapshot).toMatchObject({ id: "application-1", status: "APPROVED", technicianUserId: "user-1" });
+    expect(completedEvent.snapshot).toEqual({ id: "application-1", status: "APPROVED" });
   });
 
   it("resumes an interrupted approval that was already claimed", async () => {
