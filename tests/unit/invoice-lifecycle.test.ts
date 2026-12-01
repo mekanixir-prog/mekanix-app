@@ -115,6 +115,7 @@ describe("POST /api/invoices lifecycle", () => {
 
     const response = await createInvoice(postRequest({ jobId: "job-1" }));
     expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
     expect(await response.json()).toEqual(existingInvoice);
     expect(mocks.jobFindUnique).not.toHaveBeenCalled();
     expect(mocks.invoiceCreate).not.toHaveBeenCalled();
