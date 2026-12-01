@@ -6,6 +6,12 @@ import { sanitizeInput, ALLOWED_FIELDS } from "@/lib/auth";
 
 // GET: list tickets for the authenticated user (or all for admin).
 // userId is derived from session — the `userId` query param is IGNORED (BOLA protection).
+function noStoreJson(body: unknown, init?: ResponseInit) {
+  const headers = new Headers(init?.headers);
+  headers.set("Cache-Control", "no-store");
+  return NextResponse.json(body, { ...init, headers });
+}
+
 export async function GET(req: Request) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
@@ -25,7 +31,7 @@ export async function GET(req: Request) {
     orderBy: { createdAt: "desc" },
     include: session.role === "ADMIN" ? { user: { select: ADMIN_USER_SELECT } } : undefined,
   });
-  return NextResponse.json(tickets);
+  return noStoreJson(tickets);
 }
 
 // POST: create a new support ticket.
@@ -43,15 +49,15 @@ export async function POST(req: Request) {
   try {
     body = await req.json();
   } catch {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+    return noStoreJson({ error: "Invalid JSON body" }, { status: 400 });
   }
 
   const safe = sanitizeInput(body, ALLOWED_FIELDS.ticket);
   if (!safe.subject || !String(safe.subject).trim()) {
-    return NextResponse.json({ error: "subject الزامی است" }, { status: 400 });
+    return noStoreJson({ error: "subject الزامی است" }, { status: 400 });
   }
   if (!safe.message || !String(safe.message).trim()) {
-    return NextResponse.json({ error: "message الزامی است" }, { status: 400 });
+    return noStoreJson({ error: "message الزامی است" }, { status: 400 });
   }
   const validCategories = ["billing", "jobs", "account", "technical", "other"];
   if (safe.category && !validCategories.includes(safe.category)) {
@@ -117,5 +123,5 @@ export async function POST(req: Request) {
     console.error("[support/tickets] Failed to create user confirmation notification (ticket still created):", e);
   }
 
-  return NextResponse.json(ticket);
+  return noStoreJson(ticket);
 }
