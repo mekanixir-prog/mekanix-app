@@ -46,6 +46,7 @@ describe("auth session financial projection", () => {
       method: _name,
     }));
     expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
     const payload = await response.json();
     expect(payload.user.technician).toMatchObject({
       financialUnitStatus: "UNVERIFIED",
