@@ -76,10 +76,40 @@ export async function readCareJsonRequest(req: Request, maxBytes = 64 * 1024): P
   if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
     throw new CareRecordValidationError("حجم درخواست بیش از حد مجاز است");
   }
-  const raw = await req.text();
-  if (new TextEncoder().encode(raw).byteLength > maxBytes) {
-    throw new CareRecordValidationError("حجم درخواست بیش از حد مجاز است");
+
+  const reader = req.body?.getReader();
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+
+  if (reader) {
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        totalBytes += value.byteLength;
+        if (totalBytes > maxBytes) {
+          try {
+            await reader.cancel();
+          } catch {
+            // The request is already rejected; cancellation is best-effort.
+          }
+          throw new CareRecordValidationError("حجم درخواست بیش از حد مجاز است");
+        }
+        chunks.push(value);
+      }
+    } finally {
+      reader.releaseLock();
+    }
   }
+
+  const bytes = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  const raw = new TextDecoder().decode(bytes);
+
   try {
     return JSON.parse(raw) as unknown;
   } catch {
