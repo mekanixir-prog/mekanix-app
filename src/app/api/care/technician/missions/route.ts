@@ -10,13 +10,19 @@ import { requireAuth } from "@/lib/api-helpers";
 import { getTechnicianFromSession } from "@/lib/auth";
 import { maskFinancialFields } from "@/lib/money/financial-read-mask";
 
+function noStoreJson(body: unknown, init?: ResponseInit) {
+  const headers = new Headers(init?.headers);
+  headers.set("Cache-Control", "no-store");
+  return NextResponse.json(body, { ...init, headers });
+}
+
 export async function GET(req: Request) {
   const db = await getDbForLib();
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
 
   if (session.role !== "TECHNICIAN" && session.role !== "ADMIN") {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "این بخش فقط برای مکانیک‌ها قابل دسترسی است" },
       { status: 403 }
     );
@@ -28,7 +34,7 @@ export async function GET(req: Request) {
   if (session.role === "TECHNICIAN") {
     const technician = await getTechnicianFromSession(session);
     if (!technician) {
-      return NextResponse.json(
+      return noStoreJson(
         { error: "پروفایل مکانیک یافت نشد" },
         { status: 403 }
       );
@@ -61,5 +67,5 @@ export async function GET(req: Request) {
     },
     orderBy: { createdAt: "desc" },
   });
-  return NextResponse.json(missions.map((mission) => ({ ...mission, package: mission.package ? maskFinancialFields(mission.package, ["basePrice"]) : mission.package })));
+  return noStoreJson(missions.map((mission) => ({ ...mission, package: mission.package ? maskFinancialFields(mission.package, ["basePrice"]) : mission.package })));
 }
