@@ -14,19 +14,19 @@ export async function requireAuth(req: Request): Promise<Session | NextResponse>
   if (rl.unavailable) {
     return NextResponse.json(
       { error: "سرویس محدودسازی درخواست موقتاً در دسترس نیست" },
-      { status: 503, headers: { "Retry-After": String(Math.max(1, Math.ceil(rl.resetMs / 1000))) } }
+      { status: 503, headers: { "Retry-After": String(Math.max(1, Math.ceil(rl.resetMs / 1000))), "Cache-Control": "no-store" } }
     );
   }
   if (!rl.success) {
     return NextResponse.json(
       { error: "درخواست‌های بیش از حد — لطفاً کمی صبر کنید" },
-      { status: 429, headers: { "Retry-After": String(Math.ceil(rl.resetMs / 1000)) } }
+      { status: 429, headers: { "Retry-After": String(Math.ceil(rl.resetMs / 1000)), "Cache-Control": "no-store" } }
     );
   }
 
   const session = await getSessionFromRequest(req);
   if (!session) {
-    return NextResponse.json({ error: "احراز هویت نشده — لطفاً وارد شوید" }, { status: 401 });
+    return NextResponse.json({ error: "احراز هویت نشده — لطفاً وارد شوید" }, { status: 401, headers: { "Cache-Control": "no-store" } });
   }
   return session;
 }
@@ -53,9 +53,9 @@ export async function validateBody<T>(req: Request, schema: import("zod").ZodSch
     const body = await req.json();
     const result = schema.safeParse(body);
     if (result.success) return { ok: true, data: result.data };
-    return { ok: false, response: NextResponse.json({ error: result.error.issues[0]?.message ?? "Invalid input" }, { status: 400 }) };
+    return { ok: false, response: NextResponse.json({ error: result.error.issues[0]?.message ?? "Invalid input" }, { status: 400, headers: { "Cache-Control": "no-store" } }) };
   } catch {
-    return { ok: false, response: NextResponse.json({ error: "Invalid JSON body" }, { status: 400 }) };
+    return { ok: false, response: NextResponse.json({ error: "Invalid JSON body" }, { status: 400, headers: { "Cache-Control": "no-store" } }) };
   }
 }
 
