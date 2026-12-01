@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { CareRecordValidationError, readCareJsonRequest } from "@/lib/care-record-validation";
 import { getDbForLib } from "@/lib/db-access";
 import { requireAuth } from "@/lib/api-helpers";
 import { getCustomerFromSession } from "@/lib/auth";
@@ -13,9 +14,12 @@ export async function POST(req: Request) {
 
   let body: unknown;
   try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: "بدنه درخواست نامعتبر است" }, { status: 400 });
+    body = await readCareJsonRequest(req, 4 * 1024);
+  } catch (error) {
+    return NextResponse.json(
+      { error: error instanceof CareRecordValidationError ? error.message : "بدنه درخواست نامعتبر است" },
+      { status: 400 }
+    );
   }
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     return NextResponse.json({ error: "بدنه درخواست نامعتبر است" }, { status: 400 });
