@@ -15,6 +15,12 @@ import { NextResponse } from "next/server";
 import { getDbForLib } from "./db-access";
 import { getClientId, getSafeUserAgent } from "./client-ip";
 
+function noStoreJson(body: unknown, init?: ResponseInit) {
+  const headers = new Headers(init?.headers);
+  headers.set("Cache-Control", "no-store");
+  return NextResponse.json(body, { ...init, headers });
+}
+
 // ──────────── JWT ────────────
 
 const encoder = new TextEncoder();
@@ -271,7 +277,7 @@ export async function getSessionFromRequest(req: Request): Promise<Session | nul
 export async function requireAuth(req: Request): Promise<Session | NextResponse> {
   const session = await getSessionFromRequest(req);
   if (!session) {
-    return NextResponse.json({ error: "احراز هویت نشده — لطفاً وارد شوید" }, { status: 401 });
+    return noStoreJson({ error: "احراز هویت نشده — لطفاً وارد شوید" }, { status: 401 });
   }
   return session;
 }
@@ -286,7 +292,7 @@ export function requireRole(
 ): NextResponse | null {
   const allowed = Array.isArray(roles) ? roles : [roles];
   if (!allowed.includes(session.role)) {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "دسترسی غیرمجاز — شما اجازه این عملیات را ندارید" },
       { status: 403 }
     );
@@ -314,12 +320,12 @@ export async function getTechnicianFromSession(session: Session) {
 export async function requireVehicleOwner(session: Session, vehicleId: string): Promise<NextResponse | null> {
   if (session.role === "ADMIN") return null; // Admin can access all
   const customer = await getCustomerFromSession(session);
-  if (!customer) return NextResponse.json({ error: "پروفایل مشتری یافت نشد" }, { status: 403 });
+  if (!customer) return noStoreJson({ error: "پروفایل مشتری یافت نشد" }, { status: 403 });
   const db = await getDbForLib();
   const vehicle = await db.vehicle.findUnique({ where: { id: vehicleId }, select: { customerId: true } });
-  if (!vehicle) return NextResponse.json({ error: "خودرو یافت نشد" }, { status: 404 });
+  if (!vehicle) return noStoreJson({ error: "خودرو یافت نشد" }, { status: 404 });
   if (vehicle.customerId !== customer.id) {
-    return NextResponse.json({ error: "دسترسی به این خودرو مجاز نیست" }, { status: 403 });
+    return noStoreJson({ error: "دسترسی به این خودرو مجاز نیست" }, { status: 403 });
   }
   return null;
 }
@@ -332,7 +338,7 @@ export async function requireJobParticipant(session: Session, jobId: string): Pr
   if (session.role === "ADMIN") return null;
 
   if (session.role !== "CUSTOMER" && session.role !== "TECHNICIAN") {
-    return NextResponse.json({ error: "دسترسی به این کار مجاز نیست" }, { status: 403 });
+    return noStoreJson({ error: "دسترسی به این کار مجاز نیست" }, { status: 403 });
   }
 
   const db = await getDbForLib();
@@ -340,19 +346,19 @@ export async function requireJobParticipant(session: Session, jobId: string): Pr
     where: { id: jobId },
     select: { id: true, request: { select: { customerId: true } }, technicianId: true },
   });
-  if (!job) return NextResponse.json({ error: "کار یافت نشد" }, { status: 404 });
+  if (!job) return noStoreJson({ error: "کار یافت نشد" }, { status: 404 });
 
   if (session.role === "CUSTOMER") {
     const customer = await getCustomerFromSession(session);
     if (!customer || job.request.customerId !== customer.id) {
-      return NextResponse.json({ error: "دسترسی به این کار مجاز نیست" }, { status: 403 });
+      return noStoreJson({ error: "دسترسی به این کار مجاز نیست" }, { status: 403 });
     }
     return null;
   }
 
   const technician = await getTechnicianFromSession(session);
   if (!technician || job.technicianId !== technician.id) {
-    return NextResponse.json({ error: "دسترسی به این کار مجاز نیست" }, { status: 403 });
+    return noStoreJson({ error: "دسترسی به این کار مجاز نیست" }, { status: 403 });
   }
   return null;
 }
@@ -362,9 +368,9 @@ export async function requireNotificationOwner(session: Session, notificationId:
   if (session.role === "ADMIN") return null;
   const db = await getDbForLib();
   const notif = await db.notification.findUnique({ where: { id: notificationId }, select: { userId: true } });
-  if (!notif) return NextResponse.json({ error: "اعلان یافت نشد" }, { status: 404 });
+  if (!notif) return noStoreJson({ error: "اعلان یافت نشد" }, { status: 404 });
   if (notif.userId !== session.userId) {
-    return NextResponse.json({ error: "دسترسی مجاز نیست" }, { status: 403 });
+    return noStoreJson({ error: "دسترسی مجاز نیست" }, { status: 403 });
   }
   return null;
 }
@@ -373,12 +379,12 @@ export async function requireNotificationOwner(session: Session, notificationId:
 export async function requireWalletOwner(session: Session, walletId: string): Promise<NextResponse | null> {
   if (session.role === "ADMIN") return null;
   const technician = await getTechnicianFromSession(session);
-  if (!technician) return NextResponse.json({ error: "پروفایل مکانیک یافت نشد" }, { status: 403 });
+  if (!technician) return noStoreJson({ error: "پروفایل مکانیک یافت نشد" }, { status: 403 });
   const db = await getDbForLib();
   const wallet = await db.wallet.findUnique({ where: { id: walletId }, select: { technicianId: true } });
-  if (!wallet) return NextResponse.json({ error: "کیف پول یافت نشد" }, { status: 404 });
+  if (!wallet) return noStoreJson({ error: "کیف پول یافت نشد" }, { status: 404 });
   if (wallet.technicianId !== technician.id) {
-    return NextResponse.json({ error: "دسترسی به این کیف پول مجاز نیست" }, { status: 403 });
+    return noStoreJson({ error: "دسترسی به این کیف پول مجاز نیست" }, { status: 403 });
   }
   return null;
 }
@@ -388,9 +394,9 @@ export async function requireTicketOwner(session: Session, ticketId: string): Pr
   if (session.role === "ADMIN") return null;
   const db = await getDbForLib();
   const ticket = await db.supportTicket.findUnique({ where: { id: ticketId }, select: { userId: true } });
-  if (!ticket) return NextResponse.json({ error: "تیکت یافت نشد" }, { status: 404 });
+  if (!ticket) return noStoreJson({ error: "تیکت یافت نشد" }, { status: 404 });
   if (ticket.userId !== session.userId) {
-    return NextResponse.json({ error: "دسترسی به این تیکت مجاز نیست" }, { status: 403 });
+    return noStoreJson({ error: "دسترسی به این تیکت مجاز نیست" }, { status: 403 });
   }
   return null;
 }
@@ -400,9 +406,9 @@ export async function requirePolicyOwner(session: Session, policyId: string): Pr
   if (session.role === "ADMIN") return null;
   const db = await getDbForLib();
   const policy = await db.insurancePolicy.findUnique({ where: { id: policyId }, select: { userId: true } });
-  if (!policy) return NextResponse.json({ error: "بیمه یافت نشد" }, { status: 404 });
+  if (!policy) return noStoreJson({ error: "بیمه یافت نشد" }, { status: 404 });
   if (policy.userId !== session.userId) {
-    return NextResponse.json({ error: "دسترسی مجاز نیست" }, { status: 403 });
+    return noStoreJson({ error: "دسترسی مجاز نیست" }, { status: 403 });
   }
   return null;
 }
@@ -452,7 +458,7 @@ export function generateRequestId(): string {
 // ──────────── Error Handler ────────────
 
 export function apiError(message: string, status: number = 400, requestId?: string) {
-  return NextResponse.json(
+  return noStoreJson(
     {
       error: process.env.NODE_ENV === "production" ? "خطایی در پردازش درخواست رخ داد" : message,
       requestId: requestId || generateRequestId(),
