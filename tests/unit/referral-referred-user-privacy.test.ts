@@ -45,6 +45,7 @@ describe("GET /api/referral privacy", () => {
   it("selects and serializes only public referred-user fields", async () => {
     const response = await GET(new Request("https://mekanix.test/api/referral"));
     expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
     expect(mocks.referralFindMany).toHaveBeenCalledWith(expect.objectContaining({
       where: { referrerId: "referrer-1" },
       include: { referredUser: { select: { name: true, avatar: true } } },
