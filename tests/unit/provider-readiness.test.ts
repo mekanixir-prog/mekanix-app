@@ -161,6 +161,7 @@ describe("production readiness gates", () => {
 
     const response = await readyGET();
     expect(response.status).toBe(503);
+    expect(response.headers.get("cache-control")).toBe("no-store");
     await expect(response.json()).resolves.toMatchObject({
       ok: false,
       checks: { database: true },
@@ -181,6 +182,7 @@ describe("production readiness gates", () => {
     const body = await response.json();
 
     expect(response.status).toBe(503);
+    expect(response.headers.get("cache-control")).toBe("no-store");
     expect(body.checks).toEqual({ database: true });
     expect(body.checks).not.toHaveProperty("sharedRateLimitStore");
     expect(body.errors).toEqual(["One or more readiness checks failed"]);
@@ -194,6 +196,7 @@ describe("production readiness gates", () => {
     const body = await response.json();
 
     expect(response.status).toBe(503);
+    expect(response.headers.get("cache-control")).toBe("no-store");
     expect(body.checks).toEqual({ database: true });
     expect(body.checks).not.toHaveProperty("adminProvisioning");
     expect(body.errors).toEqual(["One or more readiness checks failed"]);
@@ -223,6 +226,7 @@ describe("production readiness gates", () => {
     const response = await readyGET();
     const body = await response.json();
     expect(response.status).toBe(503);
+    expect(response.headers.get("cache-control")).toBe("no-store");
     expect(body.errors).toEqual(["One or more readiness checks failed"]);
     expect(JSON.stringify(body)).not.toContain("secret-host.internal");
     expect(JSON.stringify(body)).not.toContain("private-db");
