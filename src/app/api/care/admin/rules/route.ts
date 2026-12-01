@@ -7,11 +7,17 @@ import { createMaintenanceRuleWithAudit } from "@/lib/admin-audit-atomic";
 export async function GET(req: Request) {
   const db = await getDbForLib();
   const session = await requireAuth(req);
-  if (session instanceof NextResponse) return session;
+  if (session instanceof NextResponse) {
+    session.headers.set("Cache-Control", "no-store");
+    return session;
+  }
   const forbidden = requireRole(session, "ADMIN");
-  if (forbidden) return forbidden;
+  if (forbidden) {
+    forbidden.headers.set("Cache-Control", "no-store");
+    return forbidden;
+  }
   const rules = await db.maintenanceRule.findMany({ orderBy: { brand: "asc" } });
-  return NextResponse.json(rules);
+  return NextResponse.json(rules, { headers: { "Cache-Control": "no-store" } });
 }
 
 export async function POST(req: Request) {
