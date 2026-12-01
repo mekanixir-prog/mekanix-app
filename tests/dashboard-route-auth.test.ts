@@ -33,6 +33,7 @@ describe("GET /api/dashboard authorization", () => {
       );
 
       expect(response.status).toBe(403);
+      expect(response.headers.get("cache-control")).toBe("no-store");
       expect(await response.json()).toEqual({
         error: "دسترسی مجاز نیست",
       });
