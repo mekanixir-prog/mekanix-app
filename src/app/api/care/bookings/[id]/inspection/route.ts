@@ -6,6 +6,12 @@ import { getTechnicianFromSession } from "@/lib/auth";
 import { CareRecordConflictError, CareRecordIdempotencyConflictError, CareRecordNotFoundError, upsertCareInspectionAtomically } from "@/lib/care-record-atomic";
 import { CareRecordValidationError, getCareRecordIdempotency, readCareJsonRequest, validateInspectionPayload } from "@/lib/care-record-validation";
 
+function noStoreJson(body: unknown, init?: ResponseInit) {
+  const headers = new Headers(init?.headers);
+  headers.set("Cache-Control", "no-store");
+  return NextResponse.json(body, { ...init, headers });
+}
+
 export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const db = await getDbForLib();
   const session = await requireAuth(req);
@@ -14,7 +20,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
   const authErr = await requireBookingParticipant(session, id);
   if (authErr) return authErr;
   const inspection = await db.inspection.findUnique({ where: { bookingId: id } });
-  return NextResponse.json(inspection);
+  return noStoreJson(inspection);
 }
 
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
@@ -37,12 +43,12 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       ...idempotency,
       ...payload,
     });
-    return NextResponse.json(upserted);
+    return noStoreJson(upserted);
   } catch (error) {
-    if (error instanceof CareRecordValidationError) return NextResponse.json({ error: error.message }, { status: 400 });
-    if (error instanceof CareRecordIdempotencyConflictError) return NextResponse.json({ error: error.message }, { status: 409 });
-    if (error instanceof CareRecordNotFoundError) return NextResponse.json({ error: "سفارش یافت نشد" }, { status: 404 });
-    if (error instanceof CareRecordConflictError) return NextResponse.json({ error: "تخصیص سفارش هم‌زمان تغییر کرده است؛ صفحه را بازخوانی و دوباره تلاش کنید" }, { status: 409 });
+    if (error instanceof CareRecordValidationError) return noStoreJson({ error: error.message }, { status: 400 });
+    if (error instanceof CareRecordIdempotencyConflictError) return noStoreJson({ error: error.message }, { status: 409 });
+    if (error instanceof CareRecordNotFoundError) return noStoreJson({ error: "سفارش یافت نشد" }, { status: 404 });
+    if (error instanceof CareRecordConflictError) return noStoreJson({ error: "تخصیص سفارش هم‌زمان تغییر کرده است؛ صفحه را بازخوانی و دوباره تلاش کنید" }, { status: 409 });
     throw error;
   }
 }
