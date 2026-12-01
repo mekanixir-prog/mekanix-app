@@ -22,6 +22,12 @@ const include = {
 // POST /api/service-requests/[id]/assign
 // Customer (owner) or admin assigns an eligible technician to an OPEN request.
 // The request claim, technician claim, and Job creation are one atomic operation.
+function noStoreJson(body: unknown, init?: ResponseInit) {
+  const headers = new Headers(init?.headers);
+  headers.set("Cache-Control", "no-store");
+  return NextResponse.json(body, { ...init, headers });
+}
+
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
@@ -31,15 +37,15 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   try {
     body = await req.json();
   } catch {
-    return NextResponse.json({ error: "بدنه JSON نامعتبر است" }, { status: 400 });
+    return noStoreJson({ error: "بدنه JSON نامعتبر است" }, { status: 400 });
   }
 
   if (!body || typeof body !== "object" || Array.isArray(body)) {
-    return NextResponse.json({ error: "بدنه درخواست نامعتبر است" }, { status: 400 });
+    return noStoreJson({ error: "بدنه درخواست نامعتبر است" }, { status: 400 });
   }
   const technicianId = (body as Record<string, unknown>).technicianId;
   if (typeof technicianId !== "string" || !technicianId.trim() || technicianId.length > 128) {
-    return NextResponse.json({ error: "شناسه مکانیک معتبر الزامی است" }, { status: 400 });
+    return noStoreJson({ error: "شناسه مکانیک معتبر الزامی است" }, { status: 400 });
   }
 
   const db = await getDbForLib();
@@ -47,16 +53,16 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     where: { id },
     include: { vehicle: true, job: { select: { id: true, status: true } } },
   });
-  if (!sr) return NextResponse.json({ error: "درخواست یافت نشد" }, { status: 404 });
+  if (!sr) return noStoreJson({ error: "درخواست یافت نشد" }, { status: 404 });
 
   // BOLA: customer must own the request, or be admin.
   if (session.role === "CUSTOMER") {
     const customer = await db.customer.findUnique({ where: { userId: session.userId } });
     if (!customer || sr.customerId !== customer.id) {
-      return NextResponse.json({ error: "شما مالک این درخواست نیستید" }, { status: 403 });
+      return noStoreJson({ error: "شما مالک این درخواست نیستید" }, { status: 403 });
     }
   } else if (session.role !== "ADMIN") {
-    return NextResponse.json({ error: "دسترسی مجاز نیست" }, { status: 403 });
+    return noStoreJson({ error: "دسترسی مجاز نیست" }, { status: 403 });
   }
 
   // A rejected Job is the previous technician attempt for this same request.
@@ -66,14 +72,14 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     sr.matchedTechId !== null ||
     (sr.job && sr.job.status !== "REJECTED")
   ) {
-    return NextResponse.json({ error: "این درخواست دیگر باز یا قابل تخصیص نیست" }, { status: 409 });
+    return noStoreJson({ error: "این درخواست دیگر باز یا قابل تخصیص نیست" }, { status: 409 });
   }
 
   const tech = await db.technician.findUnique({
     where: { id: technicianId },
     include: { user: { select: PARTICIPANT_USER_SELECT }, specialties: true },
   });
-  if (!tech) return NextResponse.json({ error: "مکانیک یافت نشد" }, { status: 404 });
+  if (!tech) return noStoreJson({ error: "مکانیک یافت نشد" }, { status: 404 });
 
   const eligible =
     tech.verified &&
@@ -84,7 +90,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     tech.specialties.some((specialty) => specialty.category === sr.category);
 
   if (!eligible) {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "این مکانیک تأییدشده، آنلاین، آزاد یا دارای تخصص مرتبط نیست" },
       { status: 409 },
     );
@@ -123,7 +129,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     });
   } catch (error) {
     if (error instanceof ServiceRequestAssignmentConflictError) {
-      return NextResponse.json(
+      return noStoreJson(
         { error: "درخواست یا مکانیک هم‌زمان توسط عملیات دیگری تخصیص یافته است؛ وضعیت را تازه‌سازی کنید" },
         { status: 409 },
       );
@@ -155,5 +161,5 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     );
   }
 
-  return NextResponse.json(maskJobFinancialData(job));
+  return noStoreJson(maskJobFinancialData(job));
 }
