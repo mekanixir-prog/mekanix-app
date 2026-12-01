@@ -5,6 +5,12 @@ import { requireAuth, validateBody } from "@/lib/api-helpers";
 import { getCustomerFromSession, sanitizeInput, ALLOWED_FIELDS } from "@/lib/auth";
 import { vehicleCreateSchema } from "@/lib/schemas";
 
+function noStoreJson(body: unknown, init?: ResponseInit) {
+  const headers = new Headers(init?.headers);
+  headers.set("Cache-Control", "no-store");
+  return NextResponse.json(body, { ...init, headers });
+}
+
 export async function GET(req: Request) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
@@ -17,21 +23,21 @@ export async function GET(req: Request) {
       orderBy: { createdAt: "desc" },
       include: { customer: { include: { user: { select: PARTICIPANT_USER_SELECT } } } },
     });
-    return NextResponse.json(vehicles);
+    return noStoreJson(vehicles);
   }
 
   if (session.role !== "CUSTOMER") {
-    return NextResponse.json({ error: "دسترسی مجاز نیست" }, { status: 403 });
+    return noStoreJson({ error: "دسترسی مجاز نیست" }, { status: 403 });
   }
 
   const customer = await getCustomerFromSession(session);
-  if (!customer) return NextResponse.json({ error: "پروفایل مشتری یافت نشد" }, { status: 403 });
+  if (!customer) return noStoreJson({ error: "پروفایل مشتری یافت نشد" }, { status: 403 });
 
   const vehicles = await db.vehicle.findMany({
     where: { customerId: customer.id },
     orderBy: { createdAt: "desc" },
   });
-  return NextResponse.json(vehicles);
+  return noStoreJson(vehicles);
 }
 
 export async function POST(req: Request) {
@@ -39,11 +45,11 @@ export async function POST(req: Request) {
   if (session instanceof NextResponse) return session;
 
   if (session.role !== "CUSTOMER") {
-    return NextResponse.json({ error: "فقط مشتریان می‌توانند خودرو ثبت کنند" }, { status: 403 });
+    return noStoreJson({ error: "فقط مشتریان می‌توانند خودرو ثبت کنند" }, { status: 403 });
   }
 
   const customer = await getCustomerFromSession(session);
-  if (!customer) return NextResponse.json({ error: "پروفایل مشتری یافت نشد" }, { status: 403 });
+  if (!customer) return noStoreJson({ error: "پروفایل مشتری یافت نشد" }, { status: 403 });
 
   // Validate request body with Zod. The schema enforces type/make/model/year
   // presence and bounds, and validates optional lat/lng ranges. We keep the
@@ -55,7 +61,7 @@ export async function POST(req: Request) {
 
   const safe = sanitizeInput(body.data as unknown as Record<string, any>, ALLOWED_FIELDS.vehicle);
   if (!safe.type || !safe.make || !safe.model || !safe.year) {
-    return NextResponse.json({ error: "نوع، برند، مدل و سال الزامی است" }, { status: 400 });
+    return noStoreJson({ error: "نوع، برند، مدل و سال الزامی است" }, { status: 400 });
   }
 
   // customerId is server-authoritative — NEVER trust client
@@ -63,5 +69,5 @@ export async function POST(req: Request) {
   const vehicle = await db.vehicle.create({
     data: { ...(safe as any), customerId: customer.id },
   });
-  return NextResponse.json(vehicle);
+  return noStoreJson(vehicle);
 }
