@@ -5,6 +5,12 @@ import { requireAuth } from "@/lib/api-helpers";
 import { maskJobFinancialData } from "@/lib/money/financial-read-mask";
 import { requireJobParticipant, getTechnicianFromSession } from "@/lib/auth";
 
+function noStoreJson(body: unknown, init?: ResponseInit) {
+  const headers = new Headers(init?.headers);
+  headers.set("Cache-Control", "no-store");
+  return NextResponse.json(body, { ...init, headers });
+}
+
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
@@ -19,26 +25,26 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   if (session.role === "TECHNICIAN") {
     const tech = await getTechnicianFromSession(session);
     const job = await db.job.findUnique({ where: { id }, select: { technicianId: true } });
-    if (!job) return NextResponse.json({ error: "کار یافت نشد" }, { status: 404 });
+    if (!job) return noStoreJson({ error: "کار یافت نشد" }, { status: 404 });
     if (!tech || tech.id !== job.technicianId) {
-      return NextResponse.json(
+      return noStoreJson(
         { error: "فقط مکانیک مسئول این کار می‌تواند تشخیص ثبت کند" },
         { status: 403 }
       );
     }
   } else if (session.role !== "ADMIN") {
-    return NextResponse.json({ error: "دسترسی مجاز نیست" }, { status: 403 });
+    return noStoreJson({ error: "دسترسی مجاز نیست" }, { status: 403 });
   }
 
   let body: any;
   try {
     body = await req.json();
   } catch {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+    return noStoreJson({ error: "Invalid JSON body" }, { status: 400 });
   }
 
   if (typeof body.diagnosis !== "string" || !body.diagnosis.trim()) {
-    return NextResponse.json({ error: "diagnosis الزامی است" }, { status: 400 });
+    return noStoreJson({ error: "diagnosis الزامی است" }, { status: 400 });
   }
 
   const job = await db.job.update({
@@ -71,5 +77,5 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       tracking: true,
     },
   });
-  return NextResponse.json(maskJobFinancialData(fresh as unknown as Record<string, unknown>));
+  return noStoreJson(maskJobFinancialData(fresh as unknown as Record<string, unknown>));
 }
