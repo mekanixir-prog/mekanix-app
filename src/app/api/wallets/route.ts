@@ -9,13 +9,19 @@ import { maskWalletMoney } from "@/lib/money/read-provenance";
 // GET /api/wallets
 // Returns the wallet + recent transactions for the authenticated technician.
 // technicianId is derived from the session — the query param is IGNORED (BOLA protection).
+function noStoreJson(body: unknown, init?: ResponseInit) {
+  const headers = new Headers(init?.headers);
+  headers.set("Cache-Control", "no-store");
+  return NextResponse.json(body, { ...init, headers });
+}
+
 export async function GET(req: Request) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
 
   // Only TECHNICIAN or ADMIN can view a wallet
   if (session.role !== "TECHNICIAN" && session.role !== "ADMIN") {
-    return NextResponse.json({ error: "دسترسی مجاز نیست" }, { status: 403 });
+    return noStoreJson({ error: "دسترسی مجاز نیست" }, { status: 403 });
   }
 
   let technicianId: string;
@@ -23,11 +29,11 @@ export async function GET(req: Request) {
     // Admin may pass technicianId in query for inspection
     const url = new URL(req.url);
     const q = url.searchParams.get("technicianId");
-    if (!q) return NextResponse.json({ error: "technicianId is required" }, { status: 400 });
+    if (!q) return noStoreJson({ error: "technicianId is required" }, { status: 400 });
     technicianId = q;
   } else {
     const tech = await getTechnicianFromSession(session);
-    if (!tech) return NextResponse.json({ error: "پروفایل مکانیک یافت نشد" }, { status: 403 });
+    if (!tech) return noStoreJson({ error: "پروفایل مکانیک یافت نشد" }, { status: 403 });
     technicianId = tech.id;
   }
 
@@ -69,5 +75,5 @@ export async function GET(req: Request) {
     },
   });
 
-  return NextResponse.json(fresh ? maskWalletMoney(fresh) : null);
+  return noStoreJson(fresh ? maskWalletMoney(fresh) : null);
 }
