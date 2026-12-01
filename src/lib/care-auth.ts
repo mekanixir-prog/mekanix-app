@@ -11,6 +11,12 @@ import { getDbForLib } from "./db-access";
 import type { Session } from "./auth";
 import { getCustomerFromSession, getTechnicianFromSession } from "./auth";
 
+function noStoreJson(body: unknown, init?: ResponseInit) {
+  const headers = new Headers(init?.headers);
+  headers.set("Cache-Control", "no-store");
+  return NextResponse.json(body, { ...init, headers });
+}
+
 // ──────────── Booking Participant Authorization ────────────
 // Returns null if authorized, or NextResponse(403) if forbidden.
 // Throws nothing — all errors are returned as NextResponse.
@@ -28,12 +34,12 @@ export async function requireBookingParticipant(
   });
 
   if (!booking) {
-    return NextResponse.json({ error: "سفارش یافت نشد" }, { status: 404 });
+    return noStoreJson({ error: "سفارش یافت نشد" }, { status: 404 });
   }
 
   if (session.role === "CUSTOMER") {
     if (booking.userId !== session.userId) {
-      return NextResponse.json({ error: "دسترسی به این سفارش مجاز نیست" }, { status: 403 });
+      return noStoreJson({ error: "دسترسی به این سفارش مجاز نیست" }, { status: 403 });
     }
     return null;
   }
@@ -41,16 +47,16 @@ export async function requireBookingParticipant(
   if (session.role === "TECHNICIAN") {
     const technician = await getTechnicianFromSession(session);
     if (!technician) {
-      return NextResponse.json({ error: "پروفایل مکانیک یافت نشد" }, { status: 403 });
+      return noStoreJson({ error: "پروفایل مکانیک یافت نشد" }, { status: 403 });
     }
     // technicianId on booking references Technician.id (NOT User.id)
     if (booking.technicianId !== technician.id) {
-      return NextResponse.json({ error: "شما به این سفارش اختصاص ندارید" }, { status: 403 });
+      return noStoreJson({ error: "شما به این سفارش اختصاص ندارید" }, { status: 403 });
     }
     return null;
   }
 
-  return NextResponse.json({ error: "نقش کاربری نامعتبر" }, { status: 403 });
+  return noStoreJson({ error: "نقش کاربری نامعتبر" }, { status: 403 });
 }
 
 // ──────────── Technician-Only Authorization ────────────
@@ -64,12 +70,12 @@ export async function requireAssignedTechnician(
   if (session.role === "ADMIN") return null;
 
   if (session.role !== "TECHNICIAN") {
-    return NextResponse.json({ error: "این عملیات فقط برای مکانیک مجاز است" }, { status: 403 });
+    return noStoreJson({ error: "این عملیات فقط برای مکانیک مجاز است" }, { status: 403 });
   }
 
   const technician = await getTechnicianFromSession(session);
   if (!technician) {
-    return NextResponse.json({ error: "پروفایل مکانیک یافت نشد" }, { status: 403 });
+    return noStoreJson({ error: "پروفایل مکانیک یافت نشد" }, { status: 403 });
   }
 
   const db = await getDbForLib();
@@ -79,12 +85,12 @@ export async function requireAssignedTechnician(
   });
 
   if (!booking) {
-    return NextResponse.json({ error: "سفارش یافت نشد" }, { status: 404 });
+    return noStoreJson({ error: "سفارش یافت نشد" }, { status: 404 });
   }
 
   // Booking must have a technician assigned AND it must be this technician
   if (!booking.technicianId || booking.technicianId !== technician.id) {
-    return NextResponse.json({ error: "شما به این سفارش اختصاص ندارید" }, { status: 403 });
+    return noStoreJson({ error: "شما به این سفارش اختصاص ندارید" }, { status: 403 });
   }
 
   return null;
@@ -101,7 +107,7 @@ export async function requireBookingOwner(
   if (session.role === "ADMIN") return null;
 
   if (session.role !== "CUSTOMER") {
-    return NextResponse.json({ error: "این عملیات فقط برای مشتری مجاز است" }, { status: 403 });
+    return noStoreJson({ error: "این عملیات فقط برای مشتری مجاز است" }, { status: 403 });
   }
 
   const db = await getDbForLib();
@@ -111,11 +117,11 @@ export async function requireBookingOwner(
   });
 
   if (!booking) {
-    return NextResponse.json({ error: "سفارش یافت نشد" }, { status: 404 });
+    return noStoreJson({ error: "سفارش یافت نشد" }, { status: 404 });
   }
 
   if (booking.userId !== session.userId) {
-    return NextResponse.json({ error: "این سفارش متعلق به شما نیست" }, { status: 403 });
+    return noStoreJson({ error: "این سفارش متعلق به شما نیست" }, { status: 403 });
   }
 
   return null;
@@ -244,7 +250,7 @@ export function validateTransition(
   nextStatus: string
 ): NextResponse | null {
   if (!isValidTransition(role, currentStatus, nextStatus)) {
-    return NextResponse.json(
+    return noStoreJson(
       {
         error: `انتقال وضعیت مجاز نیست: ${currentStatus} → ${nextStatus} برای نقش ${role}`,
         currentStatus,
