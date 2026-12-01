@@ -7,6 +7,12 @@ import { isSafeStoredIrrAmount } from "@/lib/money/financial-read-mask";
 // VIP-only local simulator initiation.
 // The client identifies a plan; the server owns the amount and purpose.
 // Real provider initiation remains disabled until the authoritative lifecycle is wired.
+function noStoreJson(body: unknown, init?: ResponseInit) {
+  const headers = new Headers(init?.headers);
+  headers.set("Cache-Control", "no-store");
+  return NextResponse.json(body, { ...init, headers });
+}
+
 export async function POST(req: Request) {
   if (!isPaymentSimulatorRouteEnabled()) {
     return new NextResponse(null, { status: 404 });
@@ -19,18 +25,18 @@ export async function POST(req: Request) {
   try {
     body = await req.json();
   } catch {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+    return noStoreJson({ error: "Invalid JSON body" }, { status: 400 });
   }
   if (!body || typeof body !== "object" || Array.isArray(body)) {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+    return noStoreJson({ error: "Invalid JSON body" }, { status: 400 });
   }
 
   const input = body as Record<string, unknown>;
   if (input.purpose !== "vip" || typeof input.planId !== "string" || !input.planId.trim()) {
-    return NextResponse.json({ error: "A valid VIP plan is required", code: "VIP_PLAN_REQUIRED" }, { status: 400 });
+    return noStoreJson({ error: "A valid VIP plan is required", code: "VIP_PLAN_REQUIRED" }, { status: 400 });
   }
   if (typeof input.idempotencyKey !== "string" || !/^[A-Za-z0-9._:-]{16,128}$/.test(input.idempotencyKey.trim())) {
-    return NextResponse.json({ error: "A valid idempotencyKey is required", code: "IDEMPOTENCY_KEY_REQUIRED" }, { status: 400 });
+    return noStoreJson({ error: "A valid idempotencyKey is required", code: "IDEMPOTENCY_KEY_REQUIRED" }, { status: 400 });
   }
   const idempotencyKey = input.idempotencyKey.trim();
 
@@ -57,20 +63,20 @@ export async function POST(req: Request) {
       existingAttempt.financialUnitStatus !== "VERIFIED_IRR" ||
       !["REDIRECTED", "VERIFIED"].includes(existingAttempt.status)
     ) {
-      return NextResponse.json({ error: "Idempotency key was already used for a different or closed payment attempt", code: "IDEMPOTENCY_KEY_CONFLICT" }, { status: 409 });
+      return noStoreJson({ error: "Idempotency key was already used for a different or closed payment attempt", code: "IDEMPOTENCY_KEY_CONFLICT" }, { status: 409 });
     }
     return initiationResponse(existingAttempt, planId);
   }
 
   const plan = await db.vipPlan.findUnique({ where: { id: planId } });
   if (!plan || !plan.active) {
-    return NextResponse.json({ error: "Plan not found or inactive" }, { status: 404 });
+    return noStoreJson({ error: "Plan not found or inactive" }, { status: 404 });
   }
   if (!Number.isSafeInteger(plan.durationDays) || plan.durationDays <= 0 || plan.durationDays > 36500) {
-    return NextResponse.json({ error: "مدت طرح VIP معتبر نیست", code: "VIP_PLAN_DURATION_INVALID" }, { status: 409 });
+    return noStoreJson({ error: "مدت طرح VIP معتبر نیست", code: "VIP_PLAN_DURATION_INVALID" }, { status: 409 });
   }
   if (plan.financialUnitStatus !== "VERIFIED_IRR" || !isSafeStoredIrrAmount(plan.priceIrr)) {
-    return NextResponse.json({
+    return noStoreJson({
       error: "قیمت طرح VIP از نظر منشأ و واحد ریال تأیید نشده است",
       code: "VIP_PLAN_PRICE_UNVERIFIED",
     }, { status: 409 });
@@ -78,7 +84,7 @@ export async function POST(req: Request) {
 
   const amount = Number(plan.priceIrr);
   if (!Number.isSafeInteger(amount) || amount <= 0 || amount > 100_000_000) {
-    return NextResponse.json({ error: "مبلغ طرح خارج از محدوده مجاز است", code: "VIP_PLAN_AMOUNT_INVALID" }, { status: 409 });
+    return noStoreJson({ error: "مبلغ طرح خارج از محدوده مجاز است", code: "VIP_PLAN_AMOUNT_INVALID" }, { status: 409 });
   }
 
   const code = `PG-${crypto.randomUUID()}`;
@@ -122,17 +128,17 @@ export async function POST(req: Request) {
       racedAttempt.financialUnitStatus !== "VERIFIED_IRR" ||
       !['REDIRECTED', 'VERIFIED'].includes(racedAttempt.status)
     ) {
-      return NextResponse.json({ error: "Idempotency key conflict", code: "IDEMPOTENCY_KEY_CONFLICT" }, { status: 409 });
+      return noStoreJson({ error: "Idempotency key conflict", code: "IDEMPOTENCY_KEY_CONFLICT" }, { status: 409 });
     }
     log = racedAttempt;
     reused = true;
   }
 
-  return NextResponse.json({ ok: true, code: log.code, referenceId: log.referenceId, amount: Number(log.amount), currency: "IRR", purpose: "vip", planId: planId, durationDays: log.targetPlanDurationDays, reused });
+  return noStoreJson({ ok: true, code: log.code, referenceId: log.referenceId, amount: Number(log.amount), currency: "IRR", purpose: "vip", planId: planId, durationDays: log.targetPlanDurationDays, reused });
 }
 
 function initiationResponse(log: { code: string; referenceId: string | null; amount: unknown; targetPlanDurationDays: number | null }, planId: string) {
-  return NextResponse.json({
+  return noStoreJson({
     ok: true,
     code: log.code,
     referenceId: log.referenceId,
