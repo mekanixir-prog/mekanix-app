@@ -23,12 +23,18 @@ const include = {
 
 // GET /api/service-requests
 // Customer sees own requests; technicians see assigned matches; admins see all.
+function noStoreJson(body: unknown, init?: ResponseInit) {
+  const headers = new Headers(init?.headers);
+  headers.set("Cache-Control", "no-store");
+  return NextResponse.json(body, { ...init, headers });
+}
+
 export async function GET(req: Request) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
 
   if (!["CUSTOMER", "TECHNICIAN", "ADMIN"].includes(session.role)) {
-    return NextResponse.json({ error: "دسترسی مجاز نیست" }, { status: 403 });
+    return noStoreJson({ error: "دسترسی مجاز نیست" }, { status: 403 });
   }
 
   const url = new URL(req.url);
@@ -38,11 +44,11 @@ export async function GET(req: Request) {
 
   if (session.role === "CUSTOMER") {
     const customer = await getCustomerFromSession(session);
-    if (!customer) return NextResponse.json({ error: "پروفایل مشتری یافت نشد" }, { status: 403 });
+    if (!customer) return noStoreJson({ error: "پروفایل مشتری یافت نشد" }, { status: 403 });
     where.customerId = customer.id;
   } else if (session.role === "TECHNICIAN") {
     const tech = await getTechnicianFromSession(session);
-    if (!tech) return NextResponse.json({ error: "پروفایل مکانیک یافت نشد" }, { status: 403 });
+    if (!tech) return noStoreJson({ error: "پروفایل مکانیک یافت نشد" }, { status: 403 });
     where.matchedTechId = tech.id;
   }
 
@@ -57,7 +63,7 @@ export async function GET(req: Request) {
     matchedTech: request.matchedTech ? maskFinancialFields(request.matchedTech, ["hourlyRate", "travelFeeBase", "inspectionFee", "inspectionFeeHeavy"]) : request.matchedTech,
     job: request.job ? maskJobFinancialData(request.job) : request.job,
   }));
-  return NextResponse.json(safeList);
+  return noStoreJson(safeList);
 }
 
 // POST /api/service-requests
@@ -66,47 +72,47 @@ export async function POST(req: Request) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
   if (session.role !== "CUSTOMER" && session.role !== "ADMIN") {
-    return NextResponse.json({ error: "فقط مشتریان می‌توانند درخواست ثبت کنند" }, { status: 403 });
+    return noStoreJson({ error: "فقط مشتریان می‌توانند درخواست ثبت کنند" }, { status: 403 });
   }
 
   let body: any;
   try {
     body = await req.json();
   } catch {
-    return NextResponse.json({ error: "بدنه درخواست معتبر نیست" }, { status: 400 });
+    return noStoreJson({ error: "بدنه درخواست معتبر نیست" }, { status: 400 });
   }
 
   const rawKey = readIdempotencyKey(req);
   if (!rawKey) {
-    return NextResponse.json({ error: "هدر Idempotency-Key معتبر و الزامی است" }, { status: 400 });
+    return noStoreJson({ error: "هدر Idempotency-Key معتبر و الزامی است" }, { status: 400 });
   }
 
   let customerId: string;
   if (session.role === "ADMIN") {
     if (typeof body.customerId !== "string" || !body.customerId) {
-      return NextResponse.json({ error: "customerId الزامی است" }, { status: 400 });
+      return noStoreJson({ error: "customerId الزامی است" }, { status: 400 });
     }
     customerId = body.customerId;
   } else {
     const customer = await getCustomerFromSession(session);
-    if (!customer) return NextResponse.json({ error: "پروفایل مشتری یافت نشد" }, { status: 403 });
+    if (!customer) return noStoreJson({ error: "پروفایل مشتری یافت نشد" }, { status: 403 });
     customerId = customer.id;
   }
 
   if (typeof body.category !== "string" || !body.category.trim()) {
-    return NextResponse.json({ error: "category الزامی است" }, { status: 400 });
+    return noStoreJson({ error: "category الزامی است" }, { status: 400 });
   }
   if (typeof body.title !== "string" || body.title.trim().length < 3) {
-    return NextResponse.json({ error: "title الزامی است (حداقل ۳ نویسه)" }, { status: 400 });
+    return noStoreJson({ error: "title الزامی است (حداقل ۳ نویسه)" }, { status: 400 });
   }
   if (typeof body.address !== "string" || !body.address.trim()) {
-    return NextResponse.json({ error: "address الزامی است" }, { status: 400 });
+    return noStoreJson({ error: "address الزامی است" }, { status: 400 });
   }
   if (
     typeof body.lat !== "number" || !Number.isFinite(body.lat) || body.lat < -90 || body.lat > 90 ||
     typeof body.lng !== "number" || !Number.isFinite(body.lng) || body.lng < -180 || body.lng > 180
   ) {
-    return NextResponse.json({ error: "موقعیت جغرافیایی معتبر الزامی است" }, { status: 400 });
+    return noStoreJson({ error: "موقعیت جغرافیایی معتبر الزامی است" }, { status: 400 });
   }
 
   const db = await getDbForLib();
@@ -114,17 +120,17 @@ export async function POST(req: Request) {
     ? body.vehicleId.trim()
     : null;
   if (!vehicleId) {
-    return NextResponse.json({ error: "برای ثبت درخواست ابتدا باید وسیله خود را ثبت کنید", code: "VEHICLE_REGISTRATION_REQUIRED" }, { status: 400 });
+    return noStoreJson({ error: "برای ثبت درخواست ابتدا باید وسیله خود را ثبت کنید", code: "VEHICLE_REGISTRATION_REQUIRED" }, { status: 400 });
   }
   const vehicle = await db.vehicle.findUnique({
     where: { id: vehicleId },
     select: { customerId: true, type: true, make: true, model: true },
   });
   if (!vehicle || vehicle.customerId !== customerId) {
-    return NextResponse.json({ error: "وسیله متعلق به این مشتری نیست" }, { status: 403 });
+    return noStoreJson({ error: "وسیله متعلق به این مشتری نیست" }, { status: 403 });
   }
   if (!isVehicleInSupportedScope(vehicle.type, vehicle.make)) {
-    return NextResponse.json({ error: "این وسیله یا برند در محدوده خدمات و نرخ‌نامه تأییدشده MEKANIX نیست", code: "VEHICLE_OUT_OF_SCOPE" }, { status: 400 });
+    return noStoreJson({ error: "این وسیله یا برند در محدوده خدمات و نرخ‌نامه تأییدشده MEKANIX نیست", code: "VEHICLE_OUT_OF_SCOPE" }, { status: 400 });
   }
 
   const normalized = {
@@ -209,13 +215,13 @@ export async function POST(req: Request) {
       matchedTech: requestRecord.matchedTech ? maskFinancialFields(requestRecord.matchedTech, ["hourlyRate", "travelFeeBase", "inspectionFee", "inspectionFeeHeavy"]) : requestRecord.matchedTech,
       job: requestRecord.job ? maskJobFinancialData(requestRecord.job) : requestRecord.job,
     };
-    return NextResponse.json(safeRequestRecord, { status: result.created ? 201 : 200 });
+    return noStoreJson(safeRequestRecord, { status: result.created ? 201 : 200 });
   } catch (error) {
     if (error instanceof ServiceRequestVehicleError) {
-      return NextResponse.json({ error: "وسیله ثبت‌شده دیگر در دسترس این مشتری نیست", code: "VEHICLE_NOT_AVAILABLE" }, { status: 409 });
+      return noStoreJson({ error: "وسیله ثبت‌شده دیگر در دسترس این مشتری نیست", code: "VEHICLE_NOT_AVAILABLE" }, { status: 409 });
     }
     if (error instanceof IdempotencyConflictError) {
-      return NextResponse.json({ error: "این کلید قبلاً برای اطلاعات متفاوتی استفاده شده است" }, { status: 409 });
+      return noStoreJson({ error: "این کلید قبلاً برای اطلاعات متفاوتی استفاده شده است" }, { status: 409 });
     }
     throw error;
   }
