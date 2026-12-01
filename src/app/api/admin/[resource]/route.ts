@@ -110,13 +110,14 @@ const HANDLERS: Record<string, (db: PrismaClient) => Promise<any[]>> = {
 };
 
 export async function GET(req: Request, { params }: { params: Promise<{ resource: string }> }) {
+  const privateHeaders = { "Cache-Control": "no-store" };
   const adminSession = await getAdminFromRequest(req);
-  if (!adminSession) return NextResponse.json({ error: "احراز هویت مدیر الزامی است" }, { status: 401 });
+  if (!adminSession) return NextResponse.json({ error: "احراز هویت مدیر الزامی است" }, { status: 401, headers: privateHeaders });
 
   const { resource } = await params;
   const handler = HANDLERS[resource];
-  if (!handler) return NextResponse.json({ error: "Unknown resource" }, { status: 404 });
+  if (!handler) return NextResponse.json({ error: "Unknown resource" }, { status: 404, headers: privateHeaders });
   const db = await getDbForLib();
   const data = await handler(db);
-  return NextResponse.json(data);
+  return NextResponse.json(data, { headers: privateHeaders });
 }
