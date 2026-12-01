@@ -13,6 +13,7 @@ import {
   validateTransition,
 } from "@/lib/care-auth";
 import { recordCareStatusTransition } from "@/lib/care-status-atomic";
+import { CareRecordValidationError, readCareJsonRequest } from "@/lib/care-record-validation";
 
 export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const db = await getDbForLib();
@@ -83,9 +84,12 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
 
   let body: unknown;
   try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: "بدنه درخواست نامعتبر است" }, { status: 400 });
+    body = await readCareJsonRequest(req, 1024);
+  } catch (error) {
+    return NextResponse.json(
+      { error: error instanceof CareRecordValidationError ? error.message : "بدنه درخواست نامعتبر است" },
+      { status: 400 }
+    );
   }
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     return NextResponse.json({ error: "بدنه درخواست نامعتبر است" }, { status: 400 });
