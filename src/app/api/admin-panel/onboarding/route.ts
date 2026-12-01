@@ -6,7 +6,12 @@ import { readOnboardingJson, validateOnboardingImage } from "@/lib/onboarding-im
 
 export async function GET(req: Request) {
   const session = await getAdminFromRequest(req);
-  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!session) {
+    return NextResponse.json(
+      { error: "Unauthorized" },
+      { status: 401, headers: { "Cache-Control": "no-store" } },
+    );
+  }
   const db = await getDbForLib();
   const slides = await db.onboardingSlide.findMany({ orderBy: { order: "asc" } });
   return NextResponse.json(slides, { headers: { "Cache-Control": "no-store" } });
