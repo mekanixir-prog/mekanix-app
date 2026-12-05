@@ -321,7 +321,7 @@ This section is the current workstream overlay. Exact current SHA and exact-head
 
 - Canonical unit remains integer Iranian Rial (IRR).
 - Persian display, admin pricing inputs, commercial-policy money inputs, CARE extra proposals, and technician part-price entry now use Rial directly; no Toman conversion or hidden 10:1 scale is allowed.
-- Historical Toman tariff figures in Issue #99 and the prior rate-card document are archival only. They are not approved IRR amounts and must not be silently scaled or activated.
+- Issue #99's initial rate-card baseline remains owner-approved; its canonical integer-IRR equivalents are already stored in the rate-card implementation. The 2026-12-05 clarification changes only input/display denomination. Do not convert historical database records or change approved tariff values without a separately versioned decision.
 - PR #246 contains the Rial-only implementation, stacked on the integrated candidate. Its exact-head CI must pass before review.
 - Historical provenance, Issue #81 controlled snapshot/reconciliation, Issue #99 commercial policy, Issue #24 real payment lifecycle, Issue #237 operational backup/reconciliation/Cron evidence, and staging/rollback gates remain open.
 
