@@ -393,3 +393,15 @@ The owner confirms **integer IRR (Iranian Rial) for storage, API input/output, c
 This supersedes the earlier Toman-only presentation convention. It does not change the canonical integer-IRR storage rule and does not authorize any historical data conversion. The admin pricing and commercial-policy editors must accept and display the stored integer IRR values directly. CARE extra proposals and technician part-price entry also use integer IRR directly; no ×10 boundary conversion is allowed.
 
 Historical Toman-denominated tariffs remain unverified as IRR. No amount may be copied, scaled, relabelled, or activated without a separately confirmed numeric IRR tariff. Historical rows and snapshots retain their current provenance status.
+
+## Superseding CARE proposal unit update — 2026-12-05
+
+The earlier CARE proposal findings in this audit describe the pre-IRR-only API contract and are superseded by PR #246:
+
+- `validateExtraProposalInput()` now accepts safe non-negative integer IRR directly and performs no ×10 conversion.
+- The CARE extra-proposal atomic writer persists the same validated integer IRR amount and marks the new record `VERIFIED_IRR`.
+- The customer-facing proposal screen formats the persisted proposal amount in Rial.
+- The exported Zod `extraProposalSchema` is aligned with the route's integer-IRR contract, allowed part/severity enums, text bounds and quantity range; regression coverage prevents fractional/unsafe amounts and schema drift.
+- The tests preserve the previously approved economic value when moving the API boundary from Toman input to IRR input: the request amount is expressed in IRR, not copied from the old Toman number.
+
+Existing historical CustomerApproval rows are not rewritten by this change. Their provenance remains subject to Issue #81. No live payment, invoice settlement, or wallet credit is enabled by the proposal path.
