@@ -5,17 +5,17 @@ describe("validateExtraProposalInput", () => {
   it("accepts integer IRR inputs without unit conversion and computes a safe total", () => {
     expect(validateExtraProposalInput({
       proposedItem: " تعویض فیلتر ",
-      partPrice: 125000,
+      partPrice: 12_500_000,
       quantity: 2,
-      laborPrice: 50000,
+      laborPrice: 5_000_000,
       findingId: "finding-1",
     })).toEqual({
       ok: true,
       value: {
         proposedItem: "تعویض فیلتر",
-        partPrice: 125000,
+        partPrice: 12_500_000,
         quantity: 2,
-        laborPrice: 50000,
+        laborPrice: 5_000_000,
         findingId: "finding-1",
       },
     });
