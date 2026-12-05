@@ -49,6 +49,7 @@ describe("audit metadata hardening", () => {
     cyclic.self = cyclic;
     const value = redactAuditSnapshot({
       status: "ACTIVE",
+      technicianUserId: "tech-user-1",
       phoneNumber: "+989120000000",
       nationalCode: "0012345678",
       shebaNumber: "IR-secret",
@@ -62,6 +63,7 @@ describe("audit metadata hardening", () => {
 
     expect(value).toMatchObject({
       status: "ACTIVE",
+      technicianUserId: "tech-user-1",
       first: { label: "safe" },
       second: { label: "safe" },
       largeInteger: "9007199254740993",
