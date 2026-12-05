@@ -6,16 +6,14 @@ import { useApp } from "@/lib/store";
 import { Button } from "@/components/ui/button";
 import { useT } from "@/lib/use-t";
 import { toast } from "sonner";
-import { toPersianDigits } from "@/lib/format";
-import { formatTomanFromIrr } from "@/lib/money/irr";
+import { fmtMoney, toPersianDigits } from "@/lib/format";
 
 export function CareDetail() {
   const { params, back, go } = useApp();
   const { isFa } = useT();
-  const locale = isFa ? "fa-IR" : "en-US";
   const moneyIrr = (value: unknown) => {
     const amount = safeInteger(value);
-    return amount === null ? "—" : `${formatTomanFromIrr(amount, locale)} ${isFa ? "تومان" : "Toman"}`;
+    return amount === null ? "—" : fmtMoney(amount, "IRR", isFa ? "fa" : "en");
   };
   const [booking, setBooking] = useState<any>(null);
   const [loading, setLoading] = useState(true);

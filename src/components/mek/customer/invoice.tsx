@@ -8,12 +8,11 @@ import type { DemoUser } from "@/lib/use-active-user";
 import { useApp } from "@/lib/store";
 import { api, type Invoice, type Job, type Payment } from "@/lib/api";
 import { PAYMENT_METHODS } from "@/lib/constants";
-import { fmtDate, toPersianDigits } from "@/lib/format";
+import { fmtDate, fmtMoney, toPersianDigits } from "@/lib/format";
 import { useT } from "@/lib/use-t";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { parseMedia } from "@/lib/format";
-import { formatTomanFromIrr } from "@/lib/money/irr";
 
 export function CustomerInvoice({ customer }: { customer: DemoUser }) {
   const { go, params, back } = useApp();
@@ -27,7 +26,7 @@ export function CustomerInvoice({ customer }: { customer: DemoUser }) {
   const money = (value: number) => {
     const amount = Number(value);
     if (!invoiceFinancialReady || !Number.isSafeInteger(amount)) return "—";
-    return `${formatTomanFromIrr(amount, isFa ? "fa-IR" : "en-US")} ${isFa ? "تومان" : "Toman"}`;
+    return fmtMoney(amount, "IRR", isFa ? "fa" : "en");
   };
 
   useEffect(() => {

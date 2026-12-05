@@ -62,7 +62,7 @@ const rateCardValue = {
     schemaVersion: 1,
     version: 1,
     currency: "IRR",
-    displayCurrency: "TOMAN",
+    displayCurrency: "IRR",
     effectiveAt: "2026-11-14T00:00:00.000Z",
     updatedAt: "2026-11-14T00:00:00.000Z",
     updatedBy: "MEKANIX_HTTP_E2E_APPROVED_FIXTURE",

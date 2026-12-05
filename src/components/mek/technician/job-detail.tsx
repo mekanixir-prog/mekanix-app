@@ -12,8 +12,7 @@ import { MapView, routeInfo, type MapPoint } from "@/components/mek/shared/map-v
 import { JobStatusTimeline } from "@/components/mek/shared/job-status-timeline";
 import { StatusBadge, UrgencyBadge } from "@/components/mek/shared/status-badge";
 import { MekIcon, iconForMachineType, iconForCategory } from "@/components/mek/shared/icons";
-import { fmtDistance, fmtDuration, fmtRelative, toPersianDigits } from "@/lib/format";
-import { formatTomanFromIrr } from "@/lib/money/irr";
+import { fmtDistance, fmtDuration, fmtMoney, fmtRelative, toPersianDigits } from "@/lib/format";
 import { useT } from "@/lib/use-t";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -60,10 +59,9 @@ export function TechnicianJobDetail({ user }: { user: DemoUser }) {
   const [partPrice, setPartPrice] = useState("");
   const [addingPart, setAddingPart] = useState(false);
   const [showInvoice, setShowInvoice] = useState(false);
-  const locale = isFa ? "fa-IR" : "en-US";
   const money = (value: unknown) => {
     const amount = safeInteger(value);
-    return amount === null ? "—" : `${formatTomanFromIrr(amount, locale)} ${isFa ? "تومان" : "Toman"}`;
+    return amount === null ? "—" : fmtMoney(amount, "IRR", isFa ? "fa" : "en");
   };
   const invoiceFinancialReady = job?.invoice?.financialUnitStatus === "VERIFIED_IRR" && job.invoice.currency === "IRR";
 
@@ -121,14 +119,13 @@ export function TechnicianJobDetail({ user }: { user: DemoUser }) {
   const addPart = async () => {
     if (!job || !partName.trim()) { toast.error(t("tech.jobDetail.errorPartName")); return; }
     const quantity = Number(partQty);
-    const priceToman = Number(partPrice);
-    const unitPriceIrr = priceToman * 10;
+    const unitPriceIrr = Number(partPrice);
     if (!Number.isSafeInteger(quantity) || quantity <= 0) {
       toast.error(isFa ? "تعداد قطعه باید عدد صحیح مثبت باشد" : "Part quantity must be a positive integer");
       return;
     }
-    if (partPrice.trim() === "" || !Number.isSafeInteger(priceToman) || priceToman < 0 || !Number.isSafeInteger(unitPriceIrr)) {
-      toast.error(isFa ? "قیمت واحد را به‌صورت عدد صحیح نامنفی به تومان وارد کنید" : "Enter a non-negative integer unit price in Toman");
+    if (partPrice.trim() === "" || !Number.isSafeInteger(unitPriceIrr) || unitPriceIrr < 0) {
+      toast.error(isFa ? "قیمت واحد را به‌صورت عدد صحیح نامنفی به ریال وارد کنید" : "Enter a non-negative integer unit price in IRR");
       return;
     }
     setAddingPart(true);
@@ -357,12 +354,12 @@ export function TechnicianJobDetail({ user }: { user: DemoUser }) {
                 <div className="mt-3 grid grid-cols-[1fr_60px_110px_auto] gap-2">
                   <Input value={partName} onChange={(e) => setPartName(e.target.value)} placeholder={t("tech.jobDetail.partName")} className="h-8 text-xs" />
                   <Input value={partQty} onChange={(e) => setPartQty(e.target.value)} type="number" min={1} step={1} placeholder={t("tech.jobDetail.qty")} className="h-8 text-xs" />
-                  <Input value={partPrice} onChange={(e) => setPartPrice(e.target.value)} type="number" min={0} step={1} placeholder={isFa ? "قیمت واحد (تومان)" : "Unit price (Toman)"} className="h-8 text-xs" />
+                  <Input value={partPrice} onChange={(e) => setPartPrice(e.target.value)} type="number" min={0} step={1} placeholder={isFa ? "قیمت واحد (ریال)" : "Unit price (IRR)"} className="h-8 text-xs" />
                   <Button onClick={addPart} disabled={addingPart} size="sm" className="bg-amber text-black hover:bg-amber/90">
                     {addingPart ? <Loader2 className="size-3.5 animate-spin" /> : <Plus className="size-3.5" />}
                   </Button>
                 </div>
-                <p className="mt-1 text-[10px] text-muted-foreground">{isFa ? "قیمت به تومان وارد می‌شود و در فاکتور به ریال صحیح ذخیره خواهد شد." : "Enter Toman; the server stores the exact IRR amount."}</p>
+                <p className="mt-1 text-[10px] text-muted-foreground">{isFa ? "قیمت را به ریال وارد کنید؛ همان مقدار صحیح ریال در فاکتور ذخیره می‌شود." : "Enter integer IRR; the server stores the same Rial amount."}</p>
               </> : <p className="mt-3 rounded-lg bg-muted/40 p-3 text-[11px] leading-6 text-muted-foreground">
                 {isFa ? "پس از صدور پیش‌فاکتور، ثبت یا حذف قطعه قفل می‌شود. تغییرات بعدی به برآورد جداگانه و تأیید مشتری نیاز دارد." : "Parts are locked after the estimate is issued. Later changes require a separate estimate and customer approval."}
               </p>}

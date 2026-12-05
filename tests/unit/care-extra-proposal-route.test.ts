@@ -49,9 +49,9 @@ function makeRequest(body: string) {
 
 const validBody = {
   proposedItem: "Hydraulic hose replacement",
-  partPrice: 120_000,
+  partPrice: 1_200_000,
   quantity: 2,
-  laborPrice: 80_000,
+  laborPrice: 800_000,
   description: "Replace damaged hose",
   partName: "Hydraulic hose",
   partBrand: "OEM",

@@ -5,7 +5,7 @@ export const PRICING_RATE_CARD_KEY = "mekanix.pricing.rate-card.v1";
 export type AssetClass = "passenger" | "heavy";
 export type ServiceCode = "diagnostic" | "electrical" | "cooling" | "brakes" | "periodic" | "engine_minor" | "engine_major" | "transmission" | "hydraulic" | "undercarriage";
 export interface PricingRateCard {
-  schemaVersion: 1; version: number; currency: "IRR"; displayCurrency: "TOMAN";
+  schemaVersion: 1; version: number; currency: "IRR"; displayCurrency: "IRR";
   effectiveAt: string; updatedAt: string; updatedBy: string;
   fees: Record<AssetClass, { visitBaseIrr: number; inspectionIrr: number; includedKm: number; perKmIrr: number }>;
   serviceFeesIrr: Record<AssetClass, Record<ServiceCode, number | null>>;
@@ -26,7 +26,7 @@ const heavy: Record<ServiceCode, number | null> = {
   transmission: 120_000_000, hydraulic: 80_000_000, undercarriage: 90_000_000,
 };
 export const DEFAULT_PRICING_RATE_CARD: PricingRateCard = {
-  schemaVersion: 1, version: 1, currency: "IRR", displayCurrency: "TOMAN",
+  schemaVersion: 1, version: 1, currency: "IRR", displayCurrency: "IRR",
   effectiveAt: "2026-11-04T00:00:00.000Z", updatedAt: "2026-11-04T00:00:00.000Z", updatedBy: "MEKANIX_DEFAULT_RATE_CARD",
   fees: {
     passenger: { visitBaseIrr: 5_000_000, inspectionIrr: 6_000_000, includedKm: 10, perKmIrr: 100_000 },
@@ -105,7 +105,7 @@ export async function getPricingRateCard(): Promise<PricingRateCard> {
   const clean = validatePricingRateCard(current);
   return {
     ...clean, schemaVersion: 1, version: int(current.version, "version", 1, 1_000_000),
-    currency: "IRR", displayCurrency: "TOMAN",
+    currency: "IRR", displayCurrency: "IRR",
     effectiveAt: typeof current.effectiveAt === "string" ? current.effectiveAt : "",
     updatedAt: typeof current.updatedAt === "string" ? current.updatedAt : "",
     updatedBy: typeof current.updatedBy === "string" ? current.updatedBy : "",

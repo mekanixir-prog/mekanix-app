@@ -385,3 +385,23 @@ The earlier statements in this audit that integer IRR approval is pending are su
 - PR #180 (atomic wallet initialization) and PR #201 (Next.js/Effect dependency security patch) are merged to main. PR #186 remains the integrated financial candidate and is still Draft.
 
 Do not interpret this correction as approval for production money movement.
+
+## Owner decision update — 2026-12-05: Rial-only contract
+
+The owner confirms **integer IRR (Iranian Rial) for storage, API input/output, calculations, and Persian UI presentation**. Do not convert IRR to Toman in customer, technician, admin, invoice, wallet, CARE, or report screens. Locale may affect digits and grouping only.
+
+This supersedes the earlier Toman-only presentation convention. It does not change the canonical integer-IRR storage rule and does not authorize any historical data conversion. The admin pricing and commercial-policy editors must accept and display the stored integer IRR values directly. CARE extra proposals and technician part-price entry also use integer IRR directly; no ×10 boundary conversion is allowed.
+
+The initial Issue #99 rate-card baseline remains owner-approved. Its canonical integer-IRR equivalents were already present in the rate-card implementation; the 2026-12-05 clarification changes only input/display denomination and does not change numeric stored amounts. Historical database rows and snapshots outside that approved rate-card baseline retain their existing provenance status and must not be converted or relabelled without record-level evidence.
+
+## Superseding CARE proposal unit update — 2026-12-05
+
+The earlier CARE proposal findings in this audit describe the pre-IRR-only API contract and are superseded by PR #246:
+
+- `validateExtraProposalInput()` now accepts safe non-negative integer IRR directly and performs no ×10 conversion.
+- The CARE extra-proposal atomic writer persists the same validated integer IRR amount and marks the new record `VERIFIED_IRR`.
+- The customer-facing proposal screen formats the persisted proposal amount in Rial.
+- The exported Zod `extraProposalSchema` is aligned with the route's integer-IRR contract, allowed part/severity enums, text bounds and quantity range; regression coverage prevents fractional/unsafe amounts and schema drift.
+- The tests preserve the previously approved economic value when moving the API boundary from Toman input to IRR input: the request amount is expressed in IRR, not copied from the old Toman number.
+
+Existing historical CustomerApproval rows are not rewritten by this change. Their provenance remains subject to Issue #81. No live payment, invoice settlement, or wallet credit is enabled by the proposal path.

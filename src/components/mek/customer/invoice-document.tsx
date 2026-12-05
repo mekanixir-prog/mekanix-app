@@ -10,8 +10,7 @@ import { api, type Invoice } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { useT } from "@/lib/use-t";
 import { toast } from "sonner";
-import { toPersianDigits } from "@/lib/format";
-import { formatTomanFromIrr } from "@/lib/money/irr";
+import { fmtMoney, toPersianDigits } from "@/lib/format";
 
 export function InvoiceDocument({ customer }: { customer: DemoUser }) {
   const { params, back } = useApp();
@@ -22,7 +21,7 @@ export function InvoiceDocument({ customer }: { customer: DemoUser }) {
   const money = (value: number) => {
     const amount = Number(value);
     if (!invoiceFinancialReady || !Number.isSafeInteger(amount)) return "—";
-    return `${formatTomanFromIrr(amount, isFa ? "fa-IR" : "en-US")} ${isFa ? "تومان" : "Toman"}`;
+    return fmtMoney(amount, "IRR", isFa ? "fa" : "en");
   };
 
   useEffect(() => {

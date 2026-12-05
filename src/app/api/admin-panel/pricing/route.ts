@@ -11,7 +11,8 @@ function decodeStored(row: StoredSettingRow): Stored {
   if (!row) return { current: DEFAULT_PRICING_RATE_CARD, history: [] };
   const value = JSON.parse(row.value) as Partial<Stored>;
   if (!value.current || !Array.isArray(value.history)) throw new Error("ساختار نرخ‌نامه نامعتبر است");
-  return { current: value.current, history: value.history.slice(0, 20) };
+  const normalizeUnit = (card: PricingRateCard): PricingRateCard => ({ ...card, currency: "IRR", displayCurrency: "IRR" });
+  return { current: normalizeUnit(value.current), history: value.history.slice(0, 20).map(normalizeUnit) };
 }
 
 async function read(db: Awaited<ReturnType<typeof getDbForLib>>): Promise<Stored> {
@@ -50,7 +51,7 @@ export async function PUT(req: Request) {
     const clean = validatePricingRateCard((body as { rateCard: unknown }).rateCard);
     const now = new Date().toISOString();
     const current: PricingRateCard = {
-      ...clean, schemaVersion: 1, version: before.current.version + 1, currency: "IRR", displayCurrency: "TOMAN",
+      ...clean, schemaVersion: 1, version: before.current.version + 1, currency: "IRR", displayCurrency: "IRR",
       effectiveAt: now, updatedAt: now, updatedBy: session.username || session.adminId,
     };
     const next: Stored = { current, history: [before.current, ...before.history].slice(0, 20) };

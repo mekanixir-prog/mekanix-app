@@ -1,7 +1,7 @@
 // MEKANIX — formatting & utility helpers
 import { CURRENCIES } from "./constants";
 import Decimal from "decimal.js";
-import { formatTomanFromIrr } from "./money/irr";
+import { formatIrr } from "./money/irr";
 
 // Convert digits to Persian.
 function toPersianDigits(s: string | number): string {
@@ -13,8 +13,7 @@ function toPersianDigits(s: string | number): string {
  * Format a value in its declared currency without applying an implicit FX rate.
  * IRR is an integer accounting unit; invalid/non-integer IRR values are not
  * silently coerced, rounded, or converted and render as an unavailable marker.
- * Persian Toman presentation is intentionally deferred until read-side
- * provenance masking guarantees that only verified IRR reaches this formatter.
+ * Persian presentation remains in Rial; this formatter never changes units.
  */
 export function fmtMoney(amount: unknown, currency = "IRR", lang: "en" | "fa" = "en"): string {
   if (!Object.prototype.hasOwnProperty.call(CURRENCIES, currency)) {
@@ -48,11 +47,11 @@ export function fmtMoney(amount: unknown, currency = "IRR", lang: "en" | "fa" = 
   }
   if (!Number.isFinite(numericAmount) || Math.abs(numericAmount) > Number.MAX_SAFE_INTEGER) return "—";
 
-  // Persian Toman is rendered with integer arithmetic (BigInt), not a
-  // floating-point IRR / 10 operation that can lose the final tenth at scale.
-  if (currency === "IRR" && lang === "fa") {
-    const exactToman = formatTomanFromIrr(numericAmount, "en-US");
-    return `${toPersianDigits(exactToman.replace(/,/g, "،"))} تومان`;
+  // IRR stays IRR in every locale. Language changes digits and separators only;
+  // no Toman conversion, FX lookup, or hidden scale factor is applied.
+  if (currency === "IRR") {
+    if (lang === "fa") return `${formatIrr(numericAmount, "fa-IR")} ریال`;
+    return `﷼${formatIrr(numericAmount, "en-US")}`;
   }
 
   const symbol = currency === "IRR" ? "﷼" : c.symbol;

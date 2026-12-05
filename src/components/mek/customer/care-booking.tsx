@@ -10,8 +10,7 @@ import { useApp } from "@/lib/store";
 import { Button } from "@/components/ui/button";
 import { useT } from "@/lib/use-t";
 import { toast } from "sonner";
-import { toPersianDigits } from "@/lib/format";
-import { formatTomanFromIrr } from "@/lib/money/irr";
+import { fmtMoney, toPersianDigits } from "@/lib/format";
 
 type Package = {
   id: string; name: string; nameFa: string; description: string;
@@ -21,7 +20,7 @@ type Package = {
 export function CareBooking({ customer }: { customer: DemoUser }) {
   const { go, params, back } = useApp();
   const { isFa } = useT();
-  const money = (amountIrr: number) => `${formatTomanFromIrr(amountIrr, isFa ? "fa-IR" : "en-US")} ${isFa ? "تومان" : "Toman"}`;
+  const money = (amountIrr: number) => fmtMoney(amountIrr, "IRR", isFa ? "fa" : "en");
   const [packages, setPackages] = useState<Package[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedPkg, setSelectedPkg] = useState<Package | null>(null);

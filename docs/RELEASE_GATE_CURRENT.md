@@ -122,9 +122,9 @@ The stack order is main → #186 → #190 → #191 → (#195 and #197). Do not m
 
 ### Current release blockers
 1. **Financial provenance:** issue #81 remains open for historical row classification, writer validation, wallet/ledger reconciliation, and reversible migration/quarantine. No blanket conversions.
-2. **Commercial policy:** issue #99 remains open for approved rate card (heavy machinery separately), tax, commission/escrow, VIP pricing/benefits/refunds and withdrawal limits. Do not enable pricing/settlement flags.
+2. **Commercial policy:** Issue #99's initial integer-IRR rate-card baseline is owner-approved. The issue remains open for tax, commission/escrow, withdrawal limits and VIP lifecycle policy. Do not enable tax/settlement/VIP flags or live pricing until their separate gates pass.
 3. **Payment lifecycle:** issue #24 remains open. Zarinpal/IDPay adapter code exists, but production routes do not call it; simulator payment, gateway initiation/verification and VIP/prepay simulator paths remain unavailable in production. Readiness correctly reports the integration as unwired.
-4. **Persian money display:** main no longer uses FX conversion, but the shared money helper still displays the IRR symbol rather than the approved Toman-only presentation. Do not wire Toman display until every financial read path applies provenance masking.
+4. **Persian money display:** the Rial-only presentation correction is implemented on PR #246 (stacked on the release candidate). All customer, technician and admin money input/display must remain integer IRR; no Toman conversion is permitted.
 5. **Security/CI:** complete ZAP report triage, Redis authentication, route-by-route BOLA/IDOR matrix, and all exact-head workflows on the integrated candidate.
 6. **Cloudflare D1:** Cloudflare Build/local D1 tests do not prove a remote D1 staging deployment, migrations, concurrency or rollback. No remote D1 operation has been performed.
 7. **Operations:** real SMS phone test, payment sandbox round-trip, encrypted backup/restore in isolated staging, rollback rehearsal, monitoring and final launch review remain outstanding.
@@ -316,3 +316,13 @@ This section is the current workstream overlay. Exact current SHA and exact-head
 - CARE findings/inspection/health-report/mission timeline writes remain sequential on D1 and require atomic remediation (Issue #235). Legacy mechanic-application phone identity normalization requires a forward-only migration and cross-database tests (Issue #234).
 
 **Decision remains NO-GO for merging PR #186 into `main` or public production.** No merge, production deploy, remote D1 migration, real SMS/payment activation, payout or public launch was performed.
+
+## Owner unit clarification — 2026-12-05
+
+- Canonical unit remains integer Iranian Rial (IRR).
+- Persian display, admin pricing inputs, commercial-policy money inputs, CARE extra proposals, and technician part-price entry now use Rial directly; no Toman conversion or hidden 10:1 scale is allowed.
+- Issue #99's initial rate-card baseline remains owner-approved; its canonical integer-IRR equivalents are already stored in the rate-card implementation. The 2026-12-05 clarification changes only input/display denomination. Do not convert historical database records or change approved tariff values without a separately versioned decision.
+- PR #246 contains the Rial-only implementation, stacked on the integrated candidate. Its exact-head CI must pass before review.
+- Historical provenance, Issue #81 controlled snapshot/reconciliation, Issue #99 commercial policy, Issue #24 real payment lifecycle, Issue #237 operational backup/reconciliation/Cron evidence, and staging/rollback gates remain open.
+
+**Release decision remains NO-GO.** No production deployment, migration, live SMS/payment, wallet release, payout, or money movement was performed.
