@@ -294,3 +294,9 @@ This is the source-code validation snapshot before the documentation-only refres
 - [x] PRs #136, #138, #147 and #150 closed as superseded by the current PR #137 candidate; PR #151 closed after its commits were fast-forwarded into #137.
 - [ ] PRs #139–#146 remain a dependent draft payment/outbox stack on the old #138 branch; rebase and review against the current candidate before integration.
 - [ ] PR #137 remains Draft. It is 0 commits behind main and mergeable, but currently spans 154 files / 480 commits. Complete independent full-diff review and decide on a deliberate squash merge only after all NO-GO gates are closed.
+
+## Owner unit clarification — 2026-12-05
+
+The owner confirms integer IRR for all monetary input, storage, calculation, API contracts, and Persian UI presentation. The previous Toman-only display/input convention is superseded. Customer/technician/admin screens and CARE extra proposal paths must use Rial directly without ×10 or ÷10 conversion.
+
+The Toman figures retained in Issue #99 and the historical rate-card document are not active IRR tariffs. Do not scale or relabel them. Numeric IRR tariff values require separate confirmation. This does not close Issue #81 provenance, Issue #99 commercial policy, Issue #24 payment lifecycle, or any production/staging release gate.
