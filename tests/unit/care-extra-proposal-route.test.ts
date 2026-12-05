@@ -34,9 +34,9 @@ const approval = {
   id: "approval-1",
   status: "PROPOSED",
   financialUnitStatus: "VERIFIED_IRR",
-  partPrice: 1_200_000,
-  laborPrice: 800_000,
-  totalPrice: 3_200_000,
+  partPrice: 120_000,
+  laborPrice: 80_000,
+  totalPrice: 320_000,
 };
 
 function makeRequest(body: string) {
@@ -97,9 +97,9 @@ describe("CARE extra proposal route", () => {
       actorTechnicianId: "technician-profile-1",
       proposal: expect.objectContaining({
         proposedItem: validBody.proposedItem,
-        partPrice: 1_200_000,
+        partPrice: 120_000,
         quantity: 2,
-        laborPrice: 800_000,
+        laborPrice: 80_000,
         findingId: null,
       }),
       details: {
