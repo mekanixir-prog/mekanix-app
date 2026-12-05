@@ -23,27 +23,27 @@ export function validateExtraProposalInput(body: unknown):
   const laborPrice = input.laborPrice === undefined ? 0 : input.laborPrice;
   const quantity = input.quantity === undefined ? 1 : input.quantity;
 
-  // The customer-facing API accepts integer Toman inputs. Convert once at this
-  // boundary to canonical IRR for storage; never label raw Toman as VERIFIED_IRR.
+  // The customer-facing API accepts canonical integer IRR directly; no unit
+  // conversion is performed before the atomic persistence boundary.
   if (typeof partPrice !== "number" || !Number.isSafeInteger(partPrice) || partPrice < 0) {
-    return { ok: false, error: "قیمت قطعه باید عدد صحیح و نامنفی به تومان باشد" };
+    return { ok: false, error: "قیمت قطعه باید عدد صحیح و نامنفی به ریال باشد" };
   }
   if (typeof laborPrice !== "number" || !Number.isSafeInteger(laborPrice) || laborPrice < 0) {
-    return { ok: false, error: "دستمزد باید عدد صحیح و نامنفی به تومان باشد" };
+    return { ok: false, error: "دستمزد باید عدد صحیح و نامنفی به ریال باشد" };
   }
   if (typeof quantity !== "number" || !Number.isSafeInteger(quantity) || quantity < 1 || quantity > 100) {
     return { ok: false, error: "تعداد باید عدد صحیح بین ۱ تا ۱۰۰ باشد" };
   }
 
-  const partPriceIrr = partPrice * 10;
-  const laborPriceIrr = laborPrice * 10;
+  const partPriceIrr = partPrice;
+  const laborPriceIrr = laborPrice;
   const totalPriceIrr = partPriceIrr * quantity + laborPriceIrr;
   if (
     !Number.isSafeInteger(partPriceIrr) ||
     !Number.isSafeInteger(laborPriceIrr) ||
     !Number.isSafeInteger(totalPriceIrr)
   ) {
-    return { ok: false, error: "مبلغ پس از تبدیل دقیق به ریال خارج از محدوده مجاز است" };
+    return { ok: false, error: "مبلغ ریالی خارج از محدوده امن عدد صحیح است" };
   }
 
   const findingId = input.findingId === undefined || input.findingId === null || input.findingId === ""
