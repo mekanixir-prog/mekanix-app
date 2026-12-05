@@ -52,17 +52,20 @@ function shadowEstimateEta(distanceKm: number): number {
 // exercises the haversine / normalize / estimateEta / score / sort logic.
 // We reset the mock return value between tests via `mockReturnValue`.
 
-const mockTechnicians = vi.fn();
+const mocks = vi.hoisted(() => ({
+  technicians: vi.fn(),
+  createMany: vi.fn().mockResolvedValue({ count: 0 }),
+}));
 
-vi.mock("@/lib/db", () => ({
-  db: {
+vi.mock("@/lib/db-access", () => ({
+  getDbForLib: async () => ({
     technician: {
-      findMany: (...args: any[]) => mockTechnicians(...args),
+      findMany: (...args: any[]) => mocks.technicians(...args),
     },
     dispatchCandidate: {
-      createMany: vi.fn().mockResolvedValue({ count: 0 }),
+      createMany: (...args: any[]) => mocks.createMany(...args),
     },
-  },
+  }),
 }));
 
 // Pickup location: Tehran center
@@ -87,14 +90,14 @@ function mkTech(overrides: Partial<any> = {}): any {
 }
 
 describe("dispatch — haversineKm produces correct distances", () => {
-  beforeEach(() => mockTechnicians.mockReset());
+  beforeEach(() => mocks.technicians.mockReset());
 
   it("matches the reference implementation for a 5km northward offset", async () => {
     const techLat = 35.7333; // ~5km north of Tehran center
     const techLng = PICKUP.lng;
     const expected = shadowHaversineKm(PICKUP.lat, PICKUP.lng, techLat, techLng);
 
-    mockTechnicians.mockResolvedValue([
+    mocks.technicians.mockResolvedValue([
       mkTech({ id: "tech_a", lat: techLat, lng: techLng }),
     ]);
 
@@ -113,7 +116,7 @@ describe("dispatch — haversineKm produces correct distances", () => {
     const techLng = 51.5060; // ~10km east
     const expected = shadowHaversineKm(PICKUP.lat, PICKUP.lng, PICKUP.lat, techLng);
 
-    mockTechnicians.mockResolvedValue([
+    mocks.technicians.mockResolvedValue([
       mkTech({ id: "tech_b", lng: techLng }),
     ]);
 
@@ -132,7 +135,7 @@ describe("dispatch — haversineKm produces correct distances", () => {
     const distance = shadowHaversineKm(PICKUP.lat, PICKUP.lng, PICKUP.lat, farLng);
     expect(distance).toBeGreaterThan(50);
 
-    mockTechnicians.mockResolvedValue([
+    mocks.technicians.mockResolvedValue([
       mkTech({ id: "tech_far", lng: farLng }),
       mkTech({ id: "tech_near", lng: PICKUP.lng }), // 0km away
     ]);
@@ -166,7 +169,7 @@ describe("dispatch — haversineKm produces correct distances", () => {
   });
 
   it("same-coordinate distance is 0 (no division by zero in atan2)", async () => {
-    mockTechnicians.mockResolvedValue([
+    mocks.technicians.mockResolvedValue([
       mkTech({ id: "tech_same", lat: PICKUP.lat, lng: PICKUP.lng }),
     ]);
 
@@ -181,10 +184,10 @@ describe("dispatch — haversineKm produces correct distances", () => {
 });
 
 describe("dispatch — estimateEta returns reasonable minutes", () => {
-  beforeEach(() => mockTechnicians.mockReset());
+  beforeEach(() => mocks.technicians.mockReset());
 
   it("ETA for 0km is 0 minutes (Math.ceil(0) === 0)", async () => {
-    mockTechnicians.mockResolvedValue([
+    mocks.technicians.mockResolvedValue([
       mkTech({ id: "tech_0", lat: PICKUP.lat, lng: PICKUP.lng }),
     ]);
 
@@ -202,7 +205,7 @@ describe("dispatch — estimateEta returns reasonable minutes", () => {
     const techLng = 51.5060;
     const distance = shadowHaversineKm(PICKUP.lat, PICKUP.lng, PICKUP.lat, techLng);
 
-    mockTechnicians.mockResolvedValue([
+    mocks.technicians.mockResolvedValue([
       mkTech({ id: "tech_10", lng: techLng }),
     ]);
 
@@ -227,7 +230,7 @@ describe("dispatch — estimateEta returns reasonable minutes", () => {
       const dLng = (d / 111.32); // ~1 deg lng at equator ≈ 111.32km (close enough for the test)
       const techLng = PICKUP.lng + dLng;
       const distance = shadowHaversineKm(PICKUP.lat, PICKUP.lng, PICKUP.lat, techLng);
-      mockTechnicians.mockResolvedValueOnce([
+      mocks.technicians.mockResolvedValueOnce([
         mkTech({ id: `tech_${d}`, lng: techLng }),
       ]);
 
@@ -244,11 +247,11 @@ describe("dispatch — estimateEta returns reasonable minutes", () => {
 });
 
 describe("dispatch — normalize clamps to 0..1", () => {
-  beforeEach(() => mockTechnicians.mockReset());
+  beforeEach(() => mocks.technicians.mockReset());
 
   it("all engine scores are within [0, 1]", async () => {
     // Extreme inputs: very far, very low rating, very slow response, zero skills
-    mockTechnicians.mockResolvedValue([
+    mocks.technicians.mockResolvedValue([
       mkTech({ id: "extreme", lat: PICKUP.lat + 0.4, lng: PICKUP.lng, rating: 0, responseMins: 60 }),
       mkTech({ id: "perfect", lat: PICKUP.lat, lng: PICKUP.lng, rating: 5, responseMins: 5 }),
     ]);
@@ -282,13 +285,13 @@ describe("dispatch — normalize clamps to 0..1", () => {
 });
 
 describe("dispatch — findBestTechnicians sorts by score desc and respects limit", () => {
-  beforeEach(() => mockTechnicians.mockReset());
+  beforeEach(() => mocks.technicians.mockReset());
 
   it("returns candidates sorted by score descending", async () => {
     // tech_close: very close (high distScore) + full skill match + max rating
     // tech_mid:   medium distance, partial skill match, mid rating
     // tech_far:   30km away, no skill match, low rating
-    mockTechnicians.mockResolvedValue([
+    mocks.technicians.mockResolvedValue([
       mkTech({
         id: "tech_far",
         lat: PICKUP.lat + 0.27, // ~30km north
@@ -342,7 +345,7 @@ describe("dispatch — findBestTechnicians sorts by score desc and respects limi
         rating: 5 - (i * 0.1),
       })
     );
-    mockTechnicians.mockResolvedValue(techs);
+    mocks.technicians.mockResolvedValue(techs);
 
     const result = await findBestTechnicians({
       lat: PICKUP.lat,
@@ -357,7 +360,7 @@ describe("dispatch — findBestTechnicians sorts by score desc and respects limi
     const techs = Array.from({ length: 8 }, (_, i) =>
       mkTech({ id: `tech_${i}`, lat: PICKUP.lat, lng: PICKUP.lng, rating: 5 })
     );
-    mockTechnicians.mockResolvedValue(techs);
+    mocks.technicians.mockResolvedValue(techs);
 
     const result = await findBestTechnicians(
       { lat: PICKUP.lat, lng: PICKUP.lng, requiredSkills: [] },
@@ -368,7 +371,7 @@ describe("dispatch — findBestTechnicians sorts by score desc and respects limi
   });
 
   it("returns an empty array when no technicians are available", async () => {
-    mockTechnicians.mockResolvedValue([]);
+    mocks.technicians.mockResolvedValue([]);
 
     const result = await findBestTechnicians({
       lat: PICKUP.lat,
@@ -380,7 +383,7 @@ describe("dispatch — findBestTechnicians sorts by score desc and respects limi
   });
 
   it("returns an empty array when all technicians are out of radius", async () => {
-    mockTechnicians.mockResolvedValue([
+    mocks.technicians.mockResolvedValue([
       mkTech({ id: "far_1", lat: PICKUP.lat + 0.5, lng: PICKUP.lng }), // ~55km
       mkTech({ id: "far_2", lat: PICKUP.lat - 0.5, lng: PICKUP.lng }),
     ]);
@@ -395,7 +398,7 @@ describe("dispatch — findBestTechnicians sorts by score desc and respects limi
   });
 
   it("skill matching counts matched vs total required skills", async () => {
-    mockTechnicians.mockResolvedValue([
+    mocks.technicians.mockResolvedValue([
       mkTech({
         id: "tech_partial",
         lat: PICKUP.lat,
