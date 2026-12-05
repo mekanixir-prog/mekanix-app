@@ -5,6 +5,7 @@ import { getDbForLib } from "@/lib/db-access";
 import { requireAuth } from "@/lib/api-helpers";
 import { requireJobParticipant, getTechnicianFromSession } from "@/lib/auth";
 import { calculatePrice } from "@/lib/pricing";
+import { getCommercialPolicyInvoiceSnapshot } from "@/lib/commercial-policy-invoice-snapshot";
 import { maskJobFinancialData } from "@/lib/money/financial-read-mask";
 import { areJobPartPriceSourcesVerified, areTechnicianPriceSourcesVerified, isInvoicePricingPolicyApproved } from "@/lib/money/provenance";
 import { estimateTravelDistanceKm, serviceCodeFromCategory } from "@/lib/job-invoice-pricing";
@@ -268,6 +269,13 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       ? `مسافت تقریبی حرکت تکنسین ${travelDistanceKm} کیلومتر است و هزینه رفت‌وآمد بر اساس نرخ‌نامه محاسبه شده است.`
       : `مسافت تقریبی حرکت تکنسین ${travelDistanceKm} کیلومتر است؛ هزینه رفت‌وآمد پایه محاسبه شده و هزینه کیلومتر اضافی تا تأیید روش مسافت‌یابی فعال نیست.`;
 
+    let commercialPolicySnapshot: Awaited<ReturnType<typeof getCommercialPolicyInvoiceSnapshot>>;
+    try {
+      commercialPolicySnapshot = await getCommercialPolicyInvoiceSnapshot();
+    } catch (error) {
+      return NextResponse.json({ error: error instanceof Error ? error.message : "نسخه سیاست تجاری قابل ثبت نیست", code: "COMMERCIAL_POLICY_SNAPSHOT_INVALID" }, { status: 409 });
+    }
+
     invoiceInput = {
       id: crypto.randomUUID(),
       code: `INV-${crypto.randomUUID().replace(/-/g, "").slice(0, 12).toUpperCase()}`,
@@ -286,6 +294,8 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       total: pricing.total,
       currency: "IRR",
       pricingVersion: pricing.pricingVersion,
+      commercialPolicyVersion: commercialPolicySnapshot?.version ?? null,
+      commercialPolicySnapshot: commercialPolicySnapshot?.snapshot ?? null,
       financialUnitStatus: "VERIFIED_IRR",
       status: "SENT" as const,
       notes: `پیش‌فاکتور بر اساس نرخ‌نامه ثابت نسخه ${pricing.pricingVersion} و کد خدمت ${serviceCode} صادر شده است. ${travelBillingNote} انجام تعمیر و دریافت وجه منوط به تأیید این پیش‌فاکتور توسط مشتری است. شرایط ضمانت تابع توافق‌نامه جداگانه و تأییدشده خدمت است.`,

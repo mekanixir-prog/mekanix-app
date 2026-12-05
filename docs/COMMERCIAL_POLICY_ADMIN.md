@@ -47,6 +47,12 @@ The commercial policy is a versioned administrative configuration record, separa
 9. The policy does not settle legal questions. Iranian tax treatment, the responsible invoice issuer, VIP refund valuation and consumer-law compliance require qualified review before activation.
 10. No production migration, provider credential change, payment operation, withdrawal, payout, settlement or worker deployment is performed by this settings feature.
 
+## Invoice-time policy snapshot
+
+Each newly issued invoice or estimate captures the exact persisted commercial-policy version in nullable `Invoice.commercialPolicyVersion` and `Invoice.commercialPolicySnapshot` fields. The policy snapshot is written in the same atomic invoice creation path for Prisma/PostgreSQL and D1. A later policy edit cannot rewrite the snapshot attached to an already issued invoice.
+
+The snapshot is provenance only: it does not change the invoice total, collect tax, calculate commission, create a ledger entry, release escrow or trigger a payout. The invoice total continues to come from the approved pricing rate card. If no commercial-policy record exists, the invoice records no policy version; malformed persisted policy data blocks new invoice issuance. Existing invoices remain untouched.
+
 ## Required next implementation before activation
 
 - Integrate policy reads into a dedicated invoice/commission calculation service with immutable per-order snapshots.

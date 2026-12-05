@@ -5,6 +5,7 @@ import { requireAuth } from "@/lib/api-helpers";
 import { requireJobParticipant, getTechnicianFromSession } from "@/lib/auth";
 import { areJobPartPriceSourcesVerified, areTechnicianPriceSourcesVerified, isInvoicePricingPolicyApproved } from "@/lib/money/provenance";
 import { calculatePrice } from "@/lib/pricing";
+import { getCommercialPolicyInvoiceSnapshot } from "@/lib/commercial-policy-invoice-snapshot";
 import { estimateTravelDistanceKm, serviceCodeFromCategory } from "@/lib/job-invoice-pricing";
 import { maskInvoiceMoney } from "@/lib/money/read-provenance";
 import { assertAtomicInvoiceInput, type AtomicInvoiceInput } from "@/lib/job-status-atomic";
@@ -176,6 +177,13 @@ export async function POST(req: Request) {
   const discount = pricing.discount;
   const total = pricing.total;
 
+  let commercialPolicySnapshot: Awaited<ReturnType<typeof getCommercialPolicyInvoiceSnapshot>>;
+  try {
+    commercialPolicySnapshot = await getCommercialPolicyInvoiceSnapshot();
+  } catch (error) {
+    return NextResponse.json({ error: error instanceof Error ? error.message : "نسخه سیاست تجاری قابل ثبت نیست", code: "COMMERCIAL_POLICY_SNAPSHOT_INVALID" }, { status: 409 });
+  }
+
   const code = `INV-${crypto.randomUUID().replace(/-/g, "").slice(0, 12).toUpperCase()}`;
   const invoiceData: AtomicInvoiceInput = {
     id: crypto.randomUUID(),
@@ -195,6 +203,8 @@ export async function POST(req: Request) {
     total,
     currency: "IRR",
     pricingVersion: pricing.pricingVersion,
+    commercialPolicyVersion: commercialPolicySnapshot?.version ?? null,
+    commercialPolicySnapshot: commercialPolicySnapshot?.snapshot ?? null,
     financialUnitStatus: "VERIFIED_IRR",
     status: "SENT",
     notes: `Fixed-fee rate card ${pricing.pricingVersion}; service ${serviceCode}; estimated technician travel ${travelDistanceKm} km. Warranty terms, if applicable, are governed by the separately approved service agreement.`,
