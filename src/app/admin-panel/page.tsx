@@ -269,8 +269,19 @@ function EditModal({ slide, onClose }: { slide: any; onClose: () => void }) {
 
   function handleImage(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]; if (!file) return;
+    if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
+      alert("فقط تصویر PNG، JPEG یا WebP پذیرفته می‌شود");
+      e.target.value = "";
+      return;
+    }
+    if (file.size < 1 || file.size > 1024 * 1024) {
+      alert("حجم تصویر باید حداکثر ۱ مگابایت باشد");
+      e.target.value = "";
+      return;
+    }
     const reader = new FileReader();
     reader.onload = () => setForm({ ...form, imageBase64: reader.result as string });
+    reader.onerror = () => alert("خواندن فایل تصویر ناموفق بود");
     reader.readAsDataURL(file);
   }
 
@@ -308,7 +319,7 @@ function EditModal({ slide, onClose }: { slide: any; onClose: () => void }) {
               <div className="size-20 overflow-hidden rounded-lg border border-border bg-muted">
                 {form.imageBase64 ? <img src={form.imageBase64} alt="" className="size-full object-cover" /> : form.image ? <img src={form.image} alt="" className="size-full object-cover" /> : <div className="grid size-full place-items-center text-muted-foreground">📤</div>}
               </div>
-              <label className="cursor-pointer rounded-lg border border-border bg-background/50 px-3 py-2 text-xs font-medium hover:border-amber/50">انتخاب تصویر<input type="file" accept="image/*" className="hidden" onChange={handleImage} /></label>
+              <label className="cursor-pointer rounded-lg border border-border bg-background/50 px-3 py-2 text-xs font-medium hover:border-amber/50">انتخاب تصویر<input type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={handleImage} /></label>
             </div>
           </div>
           {/* Persian fields */}
@@ -319,7 +330,7 @@ function EditModal({ slide, onClose }: { slide: any; onClose: () => void }) {
               <textarea value={form.subtitleFa} onChange={e => setForm({ ...form, subtitleFa: e.target.value })} placeholder="زیرعنوان" rows={3} className="w-full rounded-lg border border-border bg-background/50 px-3 py-2 text-sm focus:border-amber focus:outline-none" />
               <div className="grid grid-cols-2 gap-3">
                 <input value={form.tagFa} onChange={e => setForm({ ...form, tagFa: e.target.value })} placeholder="تگ" className="rounded-lg border border-border bg-background/50 px-3 py-2 text-sm focus:border-amber focus:outline-none" />
-                <select value={form.accent} onChange={e => setForm({ ...form, accent: e.target.value })} className="rounded-lg border border-border bg-background/50 px-3 py-2 text-sm focus:border-amber focus:outline-none"><option value="amber">کهربایی</option><option value="emerald">سبز</option></select>
+                <select value={form.accent} onChange={e => setForm({ ...form, accent: e.target.value })} className="rounded-lg border border-border bg-background/50 px-3 py-2 text-sm focus:border-amber focus:outline-none"><option value="amber">کهربایی</option><option value="green">سبز</option></select>
               </div>
               <textarea value={form.bulletsFa} onChange={e => setForm({ ...form, bulletsFa: e.target.value })} placeholder="نکات (هر خط یک نکته)" rows={3} className="w-full rounded-lg border border-border bg-background/50 px-3 py-2 text-sm focus:border-amber focus:outline-none" />
             </div>
