@@ -316,3 +316,13 @@ This section is the current workstream overlay. Exact current SHA and exact-head
 - CARE findings/inspection/health-report/mission timeline writes remain sequential on D1 and require atomic remediation (Issue #235). Legacy mechanic-application phone identity normalization requires a forward-only migration and cross-database tests (Issue #234).
 
 **Decision remains NO-GO for merging PR #186 into `main` or public production.** No merge, production deploy, remote D1 migration, real SMS/payment activation, payout or public launch was performed.
+
+## Owner unit clarification — 2026-12-05
+
+- Canonical unit remains integer Iranian Rial (IRR).
+- Persian display, admin pricing inputs, commercial-policy money inputs, CARE extra proposals, and technician part-price entry now use Rial directly; no Toman conversion or hidden 10:1 scale is allowed.
+- Historical Toman tariff figures in Issue #99 and the prior rate-card document are archival only. They are not approved IRR amounts and must not be silently scaled or activated.
+- PR #246 contains the Rial-only implementation, stacked on the integrated candidate. Its exact-head CI must pass before review.
+- Historical provenance, Issue #81 controlled snapshot/reconciliation, Issue #99 commercial policy, Issue #24 real payment lifecycle, Issue #237 operational backup/reconciliation/Cron evidence, and staging/rollback gates remain open.
+
+**Release decision remains NO-GO.** No production deployment, migration, live SMS/payment, wallet release, payout, or money movement was performed.
