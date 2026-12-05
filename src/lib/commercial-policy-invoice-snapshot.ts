@@ -50,7 +50,7 @@ export function buildCommercialPolicyInvoiceSnapshot(
     schemaVersion: 1,
     version: current.version,
     currency: "IRR",
-    displayCurrency: "TOMAN",
+    displayCurrency: "IRR",
     effectiveAt: current.effectiveAt,
     updatedAt: current.updatedAt,
     updatedBy: current.updatedBy,
