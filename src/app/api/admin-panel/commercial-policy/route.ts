@@ -24,7 +24,7 @@ function decodeStored(value: string | null | undefined): Stored {
   if (!Number.isSafeInteger(current.version) || current.version < 1) throw new Error("نسخه سیاست مالی نامعتبر است");
   return {
     current: { ...clean, schemaVersion: 1, version: current.version, currency: "IRR", displayCurrency: "IRR", effectiveAt: current.effectiveAt, updatedAt: current.updatedAt, updatedBy: current.updatedBy },
-    history: stored.history.slice(0, 20) as CommercialPolicy[],
+    history: stored.history.slice(0, 20).map((entry) => ({ ...(entry as CommercialPolicy), currency: "IRR", displayCurrency: "IRR" })),
   };
 }
 
