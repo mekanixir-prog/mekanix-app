@@ -3,9 +3,8 @@ import Decimal from "decimal.js";
 /**
  * Canonical, policy-neutral money primitives for Iranian Rial (IRR).
  *
- * This module validates and calculates integer IRR values and provides an
- * explicit presentation-only IRR-to-Toman formatter. It does not infer
- * currencies, apply FX rates, or define business tariffs. Owner approval of
+ * This module validates and calculates integer IRR values. It does not infer
+ * currencies, apply FX rates, convert to Toman, or define business tariffs. Owner approval of
  * the IRR unit does not prove legacy-row provenance or authorize using these
  * helpers on an unclassified historical amount.
  */
