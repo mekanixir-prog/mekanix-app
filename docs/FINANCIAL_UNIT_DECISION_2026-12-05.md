@@ -15,7 +15,7 @@ This decision supersedes the Toman-presentation portion of the earlier decision 
 
 ## Pricing and historical data safety
 
-Issue #99 contains example tariff figures explicitly expressed in Toman. Those figures must not be copied into an IRR rate card, multiplied/divided, or treated as Rial values based on this presentation decision. The owner must separately confirm the intended numeric IRR tariffs before they are enabled.
+Issue #99 records the owner-approved initial rate-card baseline in Toman for presentation and explicitly states that its canonical persisted values are integer IRR at 10 IRR per Toman. The current `DEFAULT_PRICING_RATE_CARD` already contains those canonical integer-IRR values. This decision changes only the monetary unit used for input and display; it does not change the stored numeric baseline or perform a data conversion. Any future tariff change must be versioned and separately approved.
 
 Existing records, seeds, snapshots, invoices, wallet balances, and ledger entries retain their current stored values and provenance status. No historical value may be converted, relabelled, or promoted to verified IRR without record-level evidence and the controlled reconciliation procedure in Issue #81.
 
@@ -25,7 +25,7 @@ Existing records, seeds, snapshots, invoices, wallet balances, and ledger entrie
 - The shared formatter no longer invokes an IRR-to-Toman presentation helper.
 - The generic money primitives no longer export the Toman conversion helper.
 - Regression tests assert Rial-only output and reject fractional/unsafe IRR values.
-- No database schema, stored record, pricing amount, gateway, SMS provider, wallet release, or production setting is changed.
+- No database schema, stored record, pricing amount, gateway, SMS provider, wallet release, or production setting is changed. The approved numeric rate-card baseline remains unchanged; only its input/display unit is now IRR.
 
 ## Release status
 
