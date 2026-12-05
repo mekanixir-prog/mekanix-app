@@ -17,9 +17,9 @@ const input = {
   actorTechnicianId: "technician-profile-1",
   proposal: {
     proposedItem: "Hydraulic hose replacement",
-    partPrice: 120_000,
+    partPrice: 1_200_000,
     quantity: 2,
-    laborPrice: 80_000,
+    laborPrice: 800_000,
     findingId: null,
   },
   details: {
@@ -70,9 +70,9 @@ describe("CARE extra proposal atomic writer", () => {
         findingId: "finding-created",
         proposedItem: input.proposal.proposedItem,
         quantity: 2,
-        partPrice: 120_000,
-        laborPrice: 80_000,
-        totalPrice: 320_000,
+        partPrice: 1_200_000,
+        laborPrice: 800_000,
+        totalPrice: 3_200_000,
         status: "PROPOSED",
       }),
     });
