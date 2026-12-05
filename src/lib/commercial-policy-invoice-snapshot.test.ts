@@ -19,6 +19,7 @@ describe("commercial policy invoice snapshot", () => {
     expect(result.version).toBe(7);
     expect(snapshot.version).toBe(7);
     expect(snapshot.currency).toBe("IRR");
+    expect(snapshot.displayCurrency).toBe("IRR");
     expect(snapshot.capturedAt).toBe("2026-11-29T10:00:00.000Z");
     expect(snapshot.policy.commission.passengerRateBps).toBe(1200);
     expect(snapshot.policy.tax.enabled).toBe(false);
