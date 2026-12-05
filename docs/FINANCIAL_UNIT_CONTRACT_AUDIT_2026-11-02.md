@@ -385,3 +385,11 @@ The earlier statements in this audit that integer IRR approval is pending are su
 - PR #180 (atomic wallet initialization) and PR #201 (Next.js/Effect dependency security patch) are merged to main. PR #186 remains the integrated financial candidate and is still Draft.
 
 Do not interpret this correction as approval for production money movement.
+
+## Owner decision update — 2026-12-05: Rial-only contract
+
+The owner confirms **integer IRR (Iranian Rial) for storage, API input/output, calculations, and Persian UI presentation**. Do not convert IRR to Toman in customer, technician, admin, invoice, wallet, CARE, or report screens. Locale may affect digits and grouping only.
+
+This supersedes the earlier Toman-only presentation convention. It does not change the canonical integer-IRR storage rule and does not authorize any historical data conversion. The admin pricing and commercial-policy editors must accept and display the stored integer IRR values directly. CARE extra proposals and technician part-price entry also use integer IRR directly; no ×10 boundary conversion is allowed.
+
+Historical Toman-denominated tariffs remain unverified as IRR. No amount may be copied, scaled, relabelled, or activated without a separately confirmed numeric IRR tariff. Historical rows and snapshots retain their current provenance status.
