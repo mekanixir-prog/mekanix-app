@@ -13,8 +13,7 @@ function toPersianDigits(s: string | number): string {
  * Format a value in its declared currency without applying an implicit FX rate.
  * IRR is an integer accounting unit; invalid/non-integer IRR values are not
  * silently coerced, rounded, or converted and render as an unavailable marker.
- * Persian Toman presentation is intentionally deferred until read-side
- * provenance masking guarantees that only verified IRR reaches this formatter.
+ * Persian presentation remains in Rial; this formatter never changes units.
  */
 export function fmtMoney(amount: unknown, currency = "IRR", lang: "en" | "fa" = "en"): string {
   if (!Object.prototype.hasOwnProperty.call(CURRENCIES, currency)) {
