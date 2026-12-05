@@ -80,7 +80,6 @@ describe("durable admin audit events", () => {
     expect(envelope.requestId).toBe("req audit-test-001");
     expect(envelope.outcome).toBe("SUCCESS");
     expect(envelope.snapshot).not.toHaveProperty("basePrice");
-    const event = tx.auditLog.create.mock.calls[0][0].data;
     expect(event.ipAddress).toBe("198.51.100.27");
     expect(event.userAgent).toHaveLength(256);
     expect(event.userAgent).toMatch(/^Browser Injected/);
