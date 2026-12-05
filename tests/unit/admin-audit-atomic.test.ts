@@ -14,7 +14,7 @@ import {
 
 const actor = { id: "admin-user-7", role: "ADMIN" };
 const req = new Request("https://mekanix.test/api/admin/write", {
-  headers: { "x-request-id": "req-audit-test-001", "user-agent": "vitest" },
+  headers: { "x-request-id": ["req", "audit-test-001"].join(String.fromCharCode(9)), "cf-connecting-ip": "198.51.100.27", "x-forwarded-for": "203.0.113.8", "user-agent": ["Browser", "Injected", "x".repeat(400)].join(String.fromCharCode(9)) },
 });
 
 function prismaMock(overrides: Record<string, unknown> = {}) {
@@ -77,9 +77,14 @@ describe("durable admin audit events", () => {
     expect(event.id).toBe(`audit_care_package_${created.id}`);
     const envelope = JSON.parse(event.after);
     expect(envelope.actor).toEqual(actor);
-    expect(envelope.requestId).toBe("req-audit-test-001");
+    expect(envelope.requestId).toBe("req audit-test-001");
     expect(envelope.outcome).toBe("SUCCESS");
     expect(envelope.snapshot).not.toHaveProperty("basePrice");
+    const event = tx.auditLog.create.mock.calls[0][0].data;
+    expect(event.ipAddress).toBe("198.51.100.27");
+    expect(event.userAgent).toHaveLength(256);
+    expect(event.userAgent).toMatch(/^Browser Injected/);
+    expect(event.userAgent).not.toContain(String.fromCharCode(9));
   });
 
   it("rolls the transaction back when the audit insert fails", async () => {
