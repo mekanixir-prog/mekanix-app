@@ -1,0 +1,50 @@
+name: Refresh candidate dependency lockfile
+
+on:
+  push:
+    branches:
+      - fix/financial-display-irr-only
+    paths:
+      - .github/workflows/refresh-candidate-lockfile.yml
+
+permissions:
+  contents: write
+
+jobs:
+  refresh-lockfile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout candidate branch
+        uses: actions/checkout@v7
+        with:
+          ref: fix/financial-display-irr-only
+          fetch-depth: 0
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+
+      - name: Resolve lockfile without lifecycle scripts
+        run: bun install --ignore-scripts
+
+      - name: Apply compatible security fixes without lifecycle scripts
+        run: bun audit fix --latest --ignore-scripts
+
+      - name: Reconcile lockfile and verify audit
+        run: |
+          bun install --ignore-scripts
+          bun audit --audit-level=moderate
+
+      - name: Commit reviewed dependency manifest and lockfile updates
+        run: |
+          if git diff --quiet -- package.json bun.lock; then
+            echo "No dependency changes were generated."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package.json bun.lock
+          git commit -m "fix(deps): refresh vulnerable lockfile packages"
+          git push origin HEAD:refs/heads/fix/financial-display-irr-only
