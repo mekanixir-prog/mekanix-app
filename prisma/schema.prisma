@@ -398,6 +398,8 @@ model Invoice {
   total      Decimal       @default(0)
   currency   String        @default("IRR")
   pricingVersion String?
+  commercialPolicyVersion Int?
+  commercialPolicySnapshot String?
   notes      String?
   status     InvoiceStatus @default(DRAFT)
   createdAt  DateTime      @default(now())
