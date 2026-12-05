@@ -34,9 +34,9 @@ const approval = {
   id: "approval-1",
   status: "PROPOSED",
   financialUnitStatus: "VERIFIED_IRR",
-  partPrice: 120_000,
-  laborPrice: 80_000,
-  totalPrice: 320_000,
+  partPrice: 1_200_000,
+  laborPrice: 800_000,
+  totalPrice: 3_200_000,
 };
 
 function makeRequest(body: string) {
@@ -49,9 +49,9 @@ function makeRequest(body: string) {
 
 const validBody = {
   proposedItem: "Hydraulic hose replacement",
-  partPrice: 120_000,
+  partPrice: 1_200_000,
   quantity: 2,
-  laborPrice: 80_000,
+  laborPrice: 800_000,
   description: "Replace damaged hose",
   partName: "Hydraulic hose",
   partBrand: "OEM",
@@ -97,9 +97,9 @@ describe("CARE extra proposal route", () => {
       actorTechnicianId: "technician-profile-1",
       proposal: expect.objectContaining({
         proposedItem: validBody.proposedItem,
-        partPrice: 120_000,
+        partPrice: 1_200_000,
         quantity: 2,
-        laborPrice: 80_000,
+        laborPrice: 800_000,
         findingId: null,
       }),
       details: {
