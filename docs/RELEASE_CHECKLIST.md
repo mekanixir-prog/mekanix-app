@@ -25,7 +25,7 @@ This replaces the historical checklist snapshots from October. Do not use old �
 - [x] PRs #71/#73 closed; safe bank-only and D1 rollback work from #71 was ported to current-main PR #129; #73's USD/decimal policy was not ported.
 - [ ] Complete the authoritative payment attempt → provider verification → invoice/VIP/prepay fulfillment lifecycle in issue #24.
 - [ ] Add invoice settlement → commission → technician pending-wallet credit → RELEASE ledger flow. Current invoice simulator does not create technician earnings.
-- [x] Owner approved canonical integer IRR storage and Toman-only display conversion (10 IRR = 1 Toman); decision recorded in issue #81.
+- [x] Owner approved canonical integer IRR accounting/storage. The former Toman-only presentation rule from Issue #81 was superseded by the 2026-12-05 owner decision; all Persian display/input now uses IRR.
 - [x] PR #75 — merged integer-IRR validation, safe arithmetic, explicit ratio rounding, and signed ledger-delta helpers as `38cd3db63bc5c0389f608a3541146c5bdc43ec9b`. These primitives are not yet wired through legacy records or the complete payment/settlement lifecycle.
 - [x] PR #101 — merged non-destructive demo-seed protections as `5c191f7efdea278611a9a65f39d481072ed37189`; all five required PR workflows passed on the exact reviewed head. Subsequent full main-branch CI passed on `abf7f849c70d90580f08aa84a74fc7f93d1b9acf`.
 - [x] PR #103 — merged `formatTomanFromIrr` as `406f72b9c726e4d305ccfffc11ca9f6f01c5d50d`; exact 10:1 IRR→Toman presentation, signed values, locale-aware digits/separators, and validation tests. Helper-only; no legacy data conversion or UI call-site rollout.
@@ -42,9 +42,9 @@ This replaces the historical checklist snapshots from October. Do not use old �
 ### PR #137 — editable IRR rate card and customer quote
 
 - [x] Separate fixed-fee schedules implemented for supported foreign passenger vehicles and heavy machinery; unsupported asset classes fail closed.
-- [x] Admin rate-card editor, optimistic versioning, history, and server validation implemented. Every rate-change attempt is audited before the setting write; if audit persistence fails, the save is blocked with HTTP 503. Persisted money values are integer IRR; admin tariff entry is Toman.
+- [x] Admin rate-card editor, optimistic versioning, history, and server validation implemented. Every rate-change attempt is audited before the setting write; if audit persistence fails, the save is blocked with HTTP 503. Persisted money values and admin tariff entry are integer IRR.
 - [x] Production pricing remains disabled until explicit owner approval through `MEKANIX_PRICING_IRR_APPROVED=true`; saving a proposed card does not activate it.
-- [x] CARE customer preview now requests a server-calculated quote from the same rate-card engine, formats verified IRR as Toman, and pins the quote version when booking. API schema now requires that version; omitting it cannot bypass the stale-quote guard.
+- [x] CARE customer preview requests a server-calculated quote from the same rate-card engine, formats verified IRR as Rial, and pins the quote version when booking. API schema now requires that version; omitting it cannot bypass the stale-quote guard.
 - [x] Legacy hardcoded CARE preview amounts, the unapproved 9% tax display, and unsupported six-month warranty promises removed from the reviewed booking/invoice copy. VIP copy now describes periodic visits only; repairs and parts are excluded.
 - [x] Ambiguous CARE service types are rejected instead of silently falling back to diagnostic pricing.
 - [x] Admin rate-card writes compare-and-set against the original row read; concurrent admin updates return 409 rather than overwriting each other, with a regression test.
@@ -184,7 +184,7 @@ This section records changes after the previous 2026-11-03 checklist snapshot. T
 - [ ] Issue #24 — complete authoritative payment attempts, provider initiation/verification, callback idempotency, purpose-specific fulfillment, and invoice-to-technician ledger/escrow settlement.
 - [ ] Issue #81 — classify and reconcile historical money provenance under the owner-approved integer-IRR contract. Unknown rows remain quarantined; no blanket conversion.
 - [ ] Issue #130 — remove FX-based IRR formatting, mask unverified wallet/invoice reads, and enforce safe-integer IRR at writers.
-- [ ] Issue #99 — approve fixed-fee labor and separate IRR rate cards for priority heavy machinery and supported foreign passenger vehicles (excluding Iran Khodro/Saipa); approve tax, commission/escrow, annual VIP price (free periodic visits only; repairs/parts excluded), CARE boundary and withdrawal policy. No illustrative 15% commission or sample prices may be treated as approved.
+- [ ] Issue #99 — initial fixed-fee passenger/heavy rate-card baseline and annual VIP prices are approved; remaining decisions are tax, commission/escrow, withdrawal limits and VIP lifecycle/refunds. Keep these operational flags disabled until separately approved and validated.
 - [x] PRs #71/#73 are closed; useful safe work from #71 was ported to #129, while #73's USD/decimal policy was not ported. PR #78 remains a stale large branch and must be split/rebased into bounded changes before review.
 
 ### Launch infrastructure remains deliberately deferred
@@ -234,7 +234,7 @@ PR #136 remains open and Draft, but it is stale/diverged from `main` (160 commit
 
 - [ ] Enable the existing `main` repository ruleset. GitHub reports `enforcement=disabled`; its required status-check list is empty. Configure required checks to match actual workflow triggers.
 - [ ] Review the full 146-file PR #137 diff and both SQLite/D1 and PostgreSQL migration tracks; consider a deliberate squash strategy after review. Do not merge automatically.
-- [ ] Obtain owner approval for exact passenger/heavy tariff values, service-region policy, effective date, and the extra-distance method (current Haversine × 1.3 is not a routing-provider measurement).
+- [ ] Confirm service-region policy, effective date, and the extra-distance method (current Haversine × 1.3 is not a routing-provider measurement); the initial passenger/heavy numeric baseline is already approved in Issue #99.
 - [ ] Complete the authoritative payment-attempt/provider-verification/fulfillment lifecycle, invoice settlement, commission, technician wallet credit, escrow release, refunds, reconciliation, and payout evidence. Simulator routes remain unavailable in production.
 - [ ] Reconcile legacy financial provenance without guessing historical units or mass-converting ambiguous records.
 - [ ] Complete isolated remote staging for D1 migrations, backup/restore, Cron/escrow observation, real SMS delivery, and payment-provider sandbox round-trip.
@@ -249,7 +249,7 @@ PR #136 remains open and Draft, but it is stale/diverged from `main` (160 commit
 
 - [x] Initial editable fixed-fee baseline approved by the product owner in Issue #99 on 2026-11-04; heavy-equipment values still need regional calibration.
 - [x] Fixed-fee engine is wired into CARE and repair-invoice paths; production pricing still requires a persisted rate card and `MEKANIX_PRICING_IRR_APPROVED=true`.
-- [x] Integer IRR storage and Toman-only input/display are the canonical contract; no FX multiplication is used for IRR display.
+- [x] Integer IRR storage and IRR-only input/display are the canonical contract; no FX or Toman scaling is used for IRR.
 - [x] Invoice and wallet read projections apply fail-closed financial provenance masking, including nested relations, with regression coverage.
 - [x] Ambiguous `OTHER` and unknown asset types are rejected at registration, update, CARE, and service-request boundaries; Prisma and D1 write paths share the explicit supported-type allowlist.
 - [x] Job status role transitions are enforced at the atomic Prisma/D1 write boundary; customer approval cannot be used to jump job states.
@@ -299,4 +299,4 @@ This is the source-code validation snapshot before the documentation-only refres
 
 The owner confirms integer IRR for all monetary input, storage, calculation, API contracts, and Persian UI presentation. The previous Toman-only display/input convention is superseded. Customer/technician/admin screens and CARE extra proposal paths must use Rial directly without ×10 or ÷10 conversion.
 
-The Toman figures retained in Issue #99 and the historical rate-card document are not active IRR tariffs. Do not scale or relabel them. Numeric IRR tariff values require separate confirmation. This does not close Issue #81 provenance, Issue #99 commercial policy, Issue #24 payment lifecycle, or any production/staging release gate.
+Issue #99's initial numeric baseline remains owner-approved; the canonical IRR amounts already persisted in the rate-card implementation are unchanged. The 2026-12-05 decision only requires that all input, storage, calculation, API and Persian display use integer IRR. Do not perform any historical database conversion. Issue #81 provenance, the remaining Issue #99 settlement/tax/VIP decisions, Issue #24 payment lifecycle, and production/staging release gates remain open.
