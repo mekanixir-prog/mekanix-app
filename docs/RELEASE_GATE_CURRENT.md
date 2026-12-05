@@ -122,9 +122,9 @@ The stack order is main → #186 → #190 → #191 → (#195 and #197). Do not m
 
 ### Current release blockers
 1. **Financial provenance:** issue #81 remains open for historical row classification, writer validation, wallet/ledger reconciliation, and reversible migration/quarantine. No blanket conversions.
-2. **Commercial policy:** issue #99 remains open for approved rate card (heavy machinery separately), tax, commission/escrow, VIP pricing/benefits/refunds and withdrawal limits. Do not enable pricing/settlement flags.
+2. **Commercial policy:** Issue #99's initial integer-IRR rate-card baseline is owner-approved. The issue remains open for tax, commission/escrow, withdrawal limits and VIP lifecycle policy. Do not enable tax/settlement/VIP flags or live pricing until their separate gates pass.
 3. **Payment lifecycle:** issue #24 remains open. Zarinpal/IDPay adapter code exists, but production routes do not call it; simulator payment, gateway initiation/verification and VIP/prepay simulator paths remain unavailable in production. Readiness correctly reports the integration as unwired.
-4. **Persian money display:** main no longer uses FX conversion, but the shared money helper still displays the IRR symbol rather than the approved Toman-only presentation. Do not wire Toman display until every financial read path applies provenance masking.
+4. **Persian money display:** the Rial-only presentation correction is implemented on PR #246 (stacked on the release candidate). All customer, technician and admin money input/display must remain integer IRR; no Toman conversion is permitted.
 5. **Security/CI:** complete ZAP report triage, Redis authentication, route-by-route BOLA/IDOR matrix, and all exact-head workflows on the integrated candidate.
 6. **Cloudflare D1:** Cloudflare Build/local D1 tests do not prove a remote D1 staging deployment, migrations, concurrency or rollback. No remote D1 operation has been performed.
 7. **Operations:** real SMS phone test, payment sandbox round-trip, encrypted backup/restore in isolated staging, rollback rehearsal, monitoring and final launch review remain outstanding.
