@@ -23,7 +23,7 @@ function decodeStored(value: string | null | undefined): Stored {
   const clean = validateCommercialPolicy(current);
   if (!Number.isSafeInteger(current.version) || current.version < 1) throw new Error("نسخه سیاست مالی نامعتبر است");
   return {
-    current: { ...clean, schemaVersion: 1, version: current.version, currency: "IRR", displayCurrency: "TOMAN", effectiveAt: current.effectiveAt, updatedAt: current.updatedAt, updatedBy: current.updatedBy },
+    current: { ...clean, schemaVersion: 1, version: current.version, currency: "IRR", displayCurrency: "IRR", effectiveAt: current.effectiveAt, updatedAt: current.updatedAt, updatedBy: current.updatedBy },
     history: stored.history.slice(0, 20) as CommercialPolicy[],
   };
 }
@@ -70,7 +70,7 @@ export async function PUT(req: Request) {
       schemaVersion: 1,
       version: before.current.version + 1,
       currency: "IRR",
-      displayCurrency: "TOMAN",
+      displayCurrency: "IRR",
       effectiveAt: now,
       updatedAt: now,
       updatedBy: session.username || session.adminId,
