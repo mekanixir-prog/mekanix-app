@@ -50,7 +50,7 @@ export async function PUT(req: Request) {
     const clean = validatePricingRateCard((body as { rateCard: unknown }).rateCard);
     const now = new Date().toISOString();
     const current: PricingRateCard = {
-      ...clean, schemaVersion: 1, version: before.current.version + 1, currency: "IRR", displayCurrency: "TOMAN",
+      ...clean, schemaVersion: 1, version: before.current.version + 1, currency: "IRR", displayCurrency: "IRR",
       effectiveAt: now, updatedAt: now, updatedBy: session.username || session.adminId,
     };
     const next: Stored = { current, history: [before.current, ...before.history].slice(0, 20) };
