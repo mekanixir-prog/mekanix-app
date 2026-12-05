@@ -7,7 +7,7 @@ type Policy = {
   schemaVersion: 1;
   version: number;
   currency: "IRR";
-  displayCurrency: "TOMAN";
+  displayCurrency: "IRR";
   effectiveAt: string;
   updatedAt: string;
   updatedBy: string;
@@ -25,8 +25,6 @@ const serviceNames: Record<string, string> = {
   engine_major: "تعمیرات اساسی موتور", transmission: "گیربکس", hydraulic: "هیدرولیک", undercarriage: "زیربندی و شاسی",
 };
 const cadenceNames = { WEEKLY: "هفتگی", TWICE_MONTHLY: "دو بار در ماه", MONTHLY: "ماهانه" };
-const moneyFromIrr = (irr: number) => Math.round(irr / 10);
-const irrFromToman = (toman: number) => Math.round(toman) * 10;
 const fmt = (n: number) => new Intl.NumberFormat("fa-IR").format(n);
 
 export default function CommercialPolicyPage() {
@@ -94,9 +92,9 @@ export default function CommercialPolicyPage() {
 
   const money = (label: string, irr: number, onChange: (value: number) => void) => (
     <label className="block space-y-1 text-sm">
-      <span className="text-muted-foreground">{label} (تومان)</span>
-      <input type="number" min="0" step="1000" value={moneyFromIrr(irr)}
-        onChange={(e) => onChange(irrFromToman(Math.max(0, Number(e.target.value) || 0)))}
+      <span className="text-muted-foreground">{label} (ریال)</span>
+      <input type="number" min="0" step="1" value={irr}
+        onChange={(e) => onChange(Math.max(0, Math.trunc(Number(e.target.value) || 0)))}
         className="w-full rounded-lg border border-border bg-background px-3 py-2.5 focus:border-amber focus:outline-none" />
     </label>
   );
@@ -118,7 +116,7 @@ export default function CommercialPolicyPage() {
           <div>
             <a href="/admin-panel" className="text-sm text-amber-500 hover:underline">← بازگشت به پنل مدیریت</a>
             <h1 className="mt-2 text-2xl font-bold">سیاست‌های مالی و تسویه</h1>
-            <p className="mt-1 text-sm text-muted-foreground">تمام مبالغ ورودی به تومان و ذخیره‌سازی در پایگاه داده به ریال صحیح است.</p>
+            <p className="mt-1 text-sm text-muted-foreground">تمام مبالغ ورودی، محاسبات و ذخیره‌سازی به ریال صحیح انجام می‌شوند.</p>
           </div>
           <div className="rounded-xl border border-border bg-card px-4 py-3 text-sm">
             <span className="text-muted-foreground">نسخه سیاست</span>
