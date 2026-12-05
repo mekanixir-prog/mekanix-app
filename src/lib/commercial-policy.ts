@@ -4,7 +4,7 @@ export type CommercialPolicy = {
   schemaVersion: 1;
   version: number;
   currency: "IRR";
-  displayCurrency: "TOMAN";
+  displayCurrency: "IRR";
   effectiveAt: string;
   updatedAt: string;
   updatedBy: string;
@@ -60,7 +60,7 @@ export const DEFAULT_COMMERCIAL_POLICY: CommercialPolicy = {
   schemaVersion: 1,
   version: 1,
   currency: "IRR",
-  displayCurrency: "TOMAN",
+  displayCurrency: "IRR",
   effectiveAt: "2026-11-29T00:00:00.000Z",
   updatedAt: "2026-11-29T00:00:00.000Z",
   updatedBy: "MEKANIX_DRAFT_DEFAULTS",
@@ -249,7 +249,7 @@ export async function getCommercialPolicy() {
     schemaVersion: 1 as const,
     version: integer(current.version, "version", 1, 1_000_000),
     currency: "IRR" as const,
-    displayCurrency: "TOMAN" as const,
+    displayCurrency: "IRR" as const,
     effectiveAt: typeof current.effectiveAt === "string" ? current.effectiveAt : "",
     updatedAt: typeof current.updatedAt === "string" ? current.updatedAt : "",
     updatedBy: typeof current.updatedBy === "string" ? current.updatedBy : "",
