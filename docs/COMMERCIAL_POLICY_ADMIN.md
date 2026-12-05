@@ -7,7 +7,7 @@ The commercial policy is a versioned administrative configuration record, separa
 - Admin UI: `/admin-panel/commercial-policy`
 - API: `GET/PUT /api/admin-panel/commercial-policy`
 - Storage: `PlatformSetting` key `mekanix.commercial-policy.v1`
-- Currency: canonical integer IRR; admin display/input in Toman (10 IRR = 1 Toman)
+- Currency: integer IRR for all admin input, display, API values, invoice snapshots and storage; no Toman conversion
 - Authorization: authenticated reads; SUPER_ADMIN-only writes; cookie CSRF protection
 - Audit: strict audit write must succeed before persistence
 - Concurrency: expected-version check plus compare-and-set on the exact stored value
@@ -25,7 +25,7 @@ The commercial policy is a versioned administrative configuration record, separa
 | Settlement transfer target | 3 business days after batch close | Disabled |
 | Disputed amount | Hold only disputed amount | Disabled |
 | Rolling reserve | 0% | Disabled |
-| Minimum withdrawal | 100,000 Toman | Disabled |
+| Minimum withdrawal | 1,000,000 IRR | Disabled |
 | Withdrawal maximum | No product-level cap (0 sentinel) | Disabled |
 | Withdrawal cadence | Weekly | Disabled |
 | Transfer fee | Actual bank/provider fee only | Disabled |
