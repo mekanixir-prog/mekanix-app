@@ -125,7 +125,9 @@
     "vitest": "^5.0.1"
   },
   "overrides": {
-    "cross-spawn": "7.1.0",
+    "cross-spawn": "7.1.1",
+    "terser": "5.51.3",
+    "ws": "8.23.0",
     "effect": "3.22.1",
     "deepmerge-ts": "^8.0.1",
     "glob": "14.0.6",
