@@ -149,8 +149,18 @@ export async function findBestTechnicians(input: DispatchInput, limit = 5): Prom
   const candidates: DispatchCandidate[] = [];
 
   for (const tech of technicians) {
-    const techLat = tech.lat ?? input.lat;
-    const techLng = tech.lng ?? input.lng;
+    // A technician without a verified GPS fix cannot be ranked by distance.
+    // Never substitute the customer's coordinates: that would fabricate a
+    // zero-distance candidate and could incorrectly win automatic dispatch.
+    if (
+      typeof tech.lat !== "number" || !Number.isFinite(tech.lat) ||
+      tech.lat < -90 || tech.lat > 90 ||
+      typeof tech.lng !== "number" || !Number.isFinite(tech.lng) ||
+      tech.lng < -180 || tech.lng > 180
+    ) continue;
+
+    const techLat = tech.lat;
+    const techLng = tech.lng;
     const distance = haversineKm(input.lat, input.lng, techLat, techLng);
 
     // In-memory geospatial filter — skip if outside the search radius.
