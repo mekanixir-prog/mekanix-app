@@ -195,3 +195,9 @@ This section records implementation evidence and must not be read as production 
 ### Release gate
 
 Do not enable live provider credentials or mark a payment as settled until provider initiation, callback authenticity, server-side verification, idempotency/replay handling, purpose-specific fulfillment, immutable ledger settlement, refund/reconciliation, monitoring and staging recovery tests all pass on the exact release SHA. Commercial tax, commission, escrow and payout policy must be explicitly approved before settlement behavior is implemented.
+
+## Owner decision update — 2026-12-05
+
+The owner confirms integer IRR for all MEKANIX monetary input, persistence, API contracts, calculations, and Persian presentation. The earlier Toman-only Persian display convention is superseded. No conversion to Toman is permitted in UI or admin workflows; no conversion from Toman is permitted at the CARE or part-price input boundaries. Provider-facing values remain exact persisted integer IRR.
+
+This does not authorize live payment, settlement, wallet credit, payout, or any production deployment. Historical Toman-denominated tariff values and ambiguous legacy records remain unverified and must not be converted or activated without separate owner approval and record-level evidence.
