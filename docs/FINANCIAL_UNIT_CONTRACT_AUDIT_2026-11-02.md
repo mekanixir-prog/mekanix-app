@@ -392,7 +392,7 @@ The owner confirms **integer IRR (Iranian Rial) for storage, API input/output, c
 
 This supersedes the earlier Toman-only presentation convention. It does not change the canonical integer-IRR storage rule and does not authorize any historical data conversion. The admin pricing and commercial-policy editors must accept and display the stored integer IRR values directly. CARE extra proposals and technician part-price entry also use integer IRR directly; no ×10 boundary conversion is allowed.
 
-Historical Toman-denominated tariffs remain unverified as IRR. No amount may be copied, scaled, relabelled, or activated without a separately confirmed numeric IRR tariff. Historical rows and snapshots retain their current provenance status.
+The initial Issue #99 rate-card baseline remains owner-approved. Its canonical integer-IRR equivalents were already present in the rate-card implementation; the 2026-12-05 clarification changes only input/display denomination and does not change numeric stored amounts. Historical database rows and snapshots outside that approved rate-card baseline retain their existing provenance status and must not be converted or relabelled without record-level evidence.
 
 ## Superseding CARE proposal unit update — 2026-12-05
 
