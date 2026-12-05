@@ -36,7 +36,7 @@ The current draft defaults in `mekanix.commercial-policy.v1` remain:
 - Tax: 10% default rate, disabled, with no service presumed taxable.
 - Dispute window: 48 hours.
 - Weekly settlement, with a 3-business-day target after batch close.
-- Withdrawal minimum: 100,000 Toman; maximum unset at product level.
+- Withdrawal minimum: 1,000,000 IRR; maximum unset at product level.
 - Manual discount ceiling: 10%.
 
 Only the 10% HammerConnect fee and Tashyik's 48-hour confirmation window are directly comparable published figures among the reviewed sources. Sanjagh uses paid leads/direct settlement; Kaikili does not publish exact commission rates; Tashyik advertises 0% commission. The remaining MEKANIX values are internal pilot assumptions chosen for configurability and operational simplicity, not claims about competitor averages.
