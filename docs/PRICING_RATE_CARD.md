@@ -1,8 +1,8 @@
 # MEKANIX Editable IRR Rate Card
 
-Initial editable baseline approved by the product owner in Issue #99 on 2026-11-04. This approves the listed initial values for implementation; it does not authorize production activation. Canonical storage is integer IRR; admin input/display is integer Toman (10 IRR = 1 Toman). Each save creates a new version and retains the previous 20 versions.
+The figures retained below were recorded as a historical Toman baseline in Issue #99 on 2026-11-04. On 2026-12-05 the owner confirmed that MEKANIX input, storage, calculation, and Persian display must remain integer IRR. The historical Toman figures below are archival only: they are not an active IRR rate card and must not be copied, multiplied, divided, or relabelled as IRR. The admin editor now accepts and displays the stored integer IRR values directly. Each save creates a new version and retains the previous 20 versions.
 
-## Dispatch and inspection (Toman)
+## Historical dispatch and inspection figures (Toman — archival only)
 | Item | Foreign passenger | Heavy machinery |
 |---|---:|---:|
 | Base dispatch | 500,000 | 2,000,000 |
@@ -10,7 +10,7 @@ Initial editable baseline approved by the product owner in Issue #99 on 2026-11-
 | Included distance | 10 km | 10 km |
 | Additional distance | 10,000/km | 30,000/km |
 
-## Fixed labor fees (Toman; parts excluded)
+## Historical fixed labor figures (Toman — archival only; parts excluded)
 | Service | Passenger | Heavy |
 |---|---:|---:|
 | Diagnostics | 800,000 | 3,500,000 |
@@ -35,10 +35,10 @@ Emergency surcharge is 30% of fixed labor only. Parts are separately quoted and 
 - Manual discount cap: 10%, subject to admin authorization and audit.
 - No ambiguous legacy seed values are reused or re-labelled. Existing historical financial records remain unverified.
 - A new rate version applies only to new price calculations; existing orders retain their frozen PricingSnapshot.
-- The initial values are owner-approved as the implementation baseline. Heavy-equipment values remain internal estimates pending regional technician/supplier sampling. Production remains disabled until a persisted rate card exists and `MEKANIX_PRICING_IRR_APPROVED=true` is deliberately set.
+- The historical Toman figures are not approval evidence for an IRR tariff. The current IRR numeric tariff values require separate owner confirmation. Heavy-equipment values remain internal estimates pending regional technician/supplier sampling. Production remains disabled until a persisted IRR rate card exists and `MEKANIX_PRICING_IRR_APPROVED=true` is deliberately set.
 - Customer CARE quote is served by authenticated POST /api/care/bookings/quote, checks vehicle ownership, and uses the same rate-card engine as booking. The booking request carries the quoted rate-card version; if it changes before submission, booking returns 409 and requires a refreshed quote.
 - Extra-distance estimation uses the earliest job-scoped tracking point and currently computes Haversine straight-line distance × 1.3, rounded up; this is not a routing-provider measurement. Production extra-kilometre charges are disabled by default and require the separate `MEKANIX_EXTRA_DISTANCE_IRR_APPROVED=true` gate after explicit owner approval of this method or deployment of a verified routing provider. Until then, only the base dispatch fee is charged, even when a tracking estimate exists. If no job tracking point exists, only the base dispatch fee is charged in all environments.
 - Admin editor: /admin-panel/pricing. API: GET/PUT /api/admin-panel/pricing. Storage: PlatformSetting key mekanix.pricing.rate-card.v1. Each rate-change attempt is written to AuditLog before the setting is saved; if the audit write fails, the save is blocked with HTTP 503.
 - Production calculation remains fail-closed until MEKANIX_PRICING_IRR_APPROVED=true and a persisted rate-card record exists; production never falls back to the illustrative in-code defaults. Live payment, commission settlement, tax, and VIP activation remain separate release gates.
 
-Passenger-market calibration reference: Sanjagh mobile-mechanic price listing (September 1405) reports roughly 391k–517k Toman dispatch and 450k–800k Toman inspection/diagnostics. Heavy-equipment values are internal initial estimates pending regional technician and supplier sampling.
+Historical market reference only: Sanjagh mobile-mechanic price listing (September 1405) reported roughly 391k–517k Toman dispatch and 450k–800k Toman inspection/diagnostics. This reference does not establish an approved IRR tariff.
