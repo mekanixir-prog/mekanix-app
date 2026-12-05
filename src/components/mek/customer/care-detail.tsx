@@ -11,7 +11,6 @@ import { fmtMoney, toPersianDigits } from "@/lib/format";
 export function CareDetail() {
   const { params, back, go } = useApp();
   const { isFa } = useT();
-  const locale = isFa ? "fa-IR" : "en-US";
   const moneyIrr = (value: unknown) => {
     const amount = safeInteger(value);
     return amount === null ? "—" : fmtMoney(amount, "IRR", isFa ? "fa" : "en");
