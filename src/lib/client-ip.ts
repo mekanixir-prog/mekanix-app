@@ -22,6 +22,6 @@ export function getClientId(req: Request, userId?: string): string {
 export function getSafeUserAgent(req?: Request): string | null {
   const value = req?.headers.get("user-agent");
   if (!value) return null;
-  const normalized = value.replace(/[\\u0000-\\u001f\\u007f]/g, " ").replace(/\\s+/g, " ").trim();
+  const normalized = value.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
   return normalized ? normalized.slice(0, 256) : null;
 }
