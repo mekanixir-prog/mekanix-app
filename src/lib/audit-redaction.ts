@@ -19,7 +19,7 @@ function isSensitiveAuditKey(key: string): boolean {
     /(^|_)(card|account|payment|gateway)_(number|payload)(_|$)/.test(normalized) ||
     /(^|_)bank_account(_(number|id))?(_|$)/.test(normalized) ||
     /(^|_)session_(id|key)(_|$)/.test(normalized) ||
-    /(^|_)(user|customer|technician)_id(_|$)/.test(normalized)
+    /^(user|customer|technician)_id$/.test(normalized)
   );
 }
 
