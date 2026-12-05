@@ -35,12 +35,12 @@ describe("audit metadata hardening", () => {
 
   it("normalizes control characters and caps User-Agent metadata", () => {
     const req = new Request("https://mekanix.test", {
-      headers: { "user-agent": \`Browser\\tInjected \${"x".repeat(400)}\` },
+      headers: { "user-agent": ["Browser", "Injected", "x".repeat(400)].join(String.fromCharCode(9)) },
     });
     const value = getSafeUserAgent(req);
     expect(value).toHaveLength(256);
     expect(value).toMatch(/^Browser Injected/);
-    expect(value).not.toContain("\\t");
+    expect(value).not.toContain(String.fromCharCode(9));
   });
 
   it("redacts nested personal, credential and financial fields with bounded traversal", () => {
@@ -58,7 +58,7 @@ describe("audit metadata hardening", () => {
       cyclic,
       largeInteger: BigInt("9007199254740993"),
       items: Array.from({ length: 60 }, (_, index) => ({ index })),
-    }) as Record<string, any>;
+    }) as Record<string, unknown>;
 
     expect(value).toMatchObject({
       status: "ACTIVE",
@@ -70,7 +70,7 @@ describe("audit metadata hardening", () => {
     expect(value).not.toHaveProperty("nationalCode");
     expect(value).not.toHaveProperty("shebaNumber");
     expect(value).not.toHaveProperty("amount");
-    expect(value.cyclic.self).toBe("[REDACTED]");
+    expect((value.cyclic as Record<string, unknown>).self).toBe("[REDACTED]");
     expect(value.items).toHaveLength(50);
   });
 
@@ -80,7 +80,7 @@ describe("audit metadata hardening", () => {
       createdAt: date,
       label: "x".repeat(700),
       nested: { ok: true },
-    }) as Record<string, any>;
+    }) as Record<string, unknown>;
     expect(value.createdAt).toBe("2026-11-30T06:00:00.000Z");
     expect(value.label).toHaveLength(500);
   });
