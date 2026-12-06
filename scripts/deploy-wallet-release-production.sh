@@ -39,6 +39,16 @@ if [[ -z "${WALLET_RELEASE_PRODUCTION_DATABASE_ID:-}" ]]; then
 fi
 
 cd "$REPO_DIR"
+
+# The signed approval binds to HEAD, so the exact deployed source tree must
+# match that commit. Reject staged, unstaged, and untracked files before
+# verifying evidence or invoking Wrangler; otherwise local changes could be
+# deployed under an approval for a different source tree.
+if [[ -n "$(git status --porcelain --untracked-files=all)" ]]; then
+  echo "Refusing production deployment: Git working tree must be clean so the deployed source matches the signed commit."
+  exit 1
+fi
+
 WALLET_RELEASE_EXPECTED_COMMIT_SHA="$(git rev-parse HEAD)"
 export WALLET_RELEASE_EXPECTED_COMMIT_SHA
 echo "Verifying signed backup, restore, reconciliation and independent approval evidence..."
