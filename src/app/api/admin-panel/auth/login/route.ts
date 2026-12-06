@@ -6,11 +6,28 @@ import { writeAuditLog } from "@/lib/admin-api";
 import { createHash } from "node:crypto";
 
 // SEC-13: Mitigate user enumeration on admin login.
+//   - Unified error message + status for "user not found" and "wrong password"
+//     (both return 401 with the same Persian message). An attacker cannot
+//     distinguish "user doesn't exist" from "wrong password" via the response
+//     body — eliminating the enumeration vector.
+//   - Always run verifyPassword (against a dummy hash when the admin doesn't
+//     exist) so response timing doesn't reveal whether the user exists.
+//     Without this, the early-return on `!admin` would make responses for
+//     non-existent users significantly faster than for existing users (no
+//     bcrypt comparison), enabling timing-based enumeration.
 const DUMMY_HASH =
   "$2b$12$tpLZmwp/I64rrSkfS/Pjc.YRC4Gl7ZJs9.O5eret1H/OpfxNlSkFO";
 const UNAUTH_MSG = "ایمیل/یوزرنیم یا پسورد اشتباه است";
 
-// SEC-5: Rate limit admin login (5 attempts per 15 min per IP) + audit log.
+// SEC-5: Rate limit admin login (5 attempts per 15 min per IP) + audit log
+// all login attempts (failed + successful). Brute-force mitigation:
+//   - 5 attempts per 15 min per IP = max ~20 attempts/hour per IP
+//   - Failed attempts are audit-logged (with the attempted emailOrUsername
+//     redacted to a hash) so an operator can investigate attack patterns.
+//   - Successful attempts are audit-logged for compliance / forensics.
+//
+// Fail-closed policy: shared-store outage returns 503. Admin credentials
+// are too sensitive to bypass a missing distributed rate-limit counter.
 const LOGIN_RATE_LIMIT = { max: 5, windowMs: 15 * 60_000 };
 
 function noStoreJson(body: unknown, init?: ResponseInit) {
@@ -19,11 +36,14 @@ function noStoreJson(body: unknown, init?: ResponseInit) {
   return NextResponse.json(body, { ...init, headers });
 }
 
+
 export async function POST(req: Request) {
+  // Prevent login CSRF before consuming rate-limit capacity or touching credentials.
   if (!isSameOriginRequest(req)) {
     return noStoreJson({ error: "درخواست از مبدأ نامعتبر است" }, { status: 403 });
   }
 
+  // Rate-limit before any DB-backed bootstrap or credential lookup.
   const clientId = getClientId(req);
   const ipLimit = await rateLimitAsync(`admin-login:ip:${clientId}`, LOGIN_RATE_LIMIT.max, LOGIN_RATE_LIMIT.windowMs);
   if (ipLimit.unavailable) {
@@ -78,11 +98,18 @@ export async function POST(req: Request) {
     where: { OR: [{ email: identifier.toLowerCase() }, { username: identifier }] },
   });
 
+  // SEC-13: Always call verifyPassword — when admin is not found, compare
+  // against DUMMY_HASH so the bcrypt timing is consistent across both
+  // "user not found" and "wrong password" responses. This closes the
+  // timing side-channel that would otherwise reveal user existence.
   const ok = admin
     ? await verifyPassword(password, admin.passwordHash)
     : await verifyPassword(password, DUMMY_HASH);
 
   if (!admin || !ok) {
+    // SEC-5: audit log failed login (best-effort — never block on audit).
+    // When admin is null, we still log with adminId="unknown" so operators
+    // can see attempted-user patterns in the audit log.
     try {
       await writeAuditLog({
         session: admin
@@ -97,6 +124,8 @@ export async function POST(req: Request) {
     } catch (e) {
       console.error("[audit log error] FAILED_ADMIN_LOGIN", e);
     }
+    // Unified response for both "user not found" and "wrong password" —
+    // same status code, same message body. No enumeration signal.
     return noStoreJson({ error: UNAUTH_MSG }, { status: 401 });
   }
 
@@ -108,6 +137,7 @@ export async function POST(req: Request) {
     sessionVersion: admin.sessionVersion ?? 0,
   });
 
+  // SEC-5: audit log successful login (best-effort).
   try {
     await writeAuditLog({
       session: { adminId: admin.id, username: admin.username, role: admin.role },
