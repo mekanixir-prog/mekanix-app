@@ -12,7 +12,7 @@ const TECHNICIAN_INCLUDE = {
 function noStoreJson(body: unknown, init?: ResponseInit) {
   const headers = new Headers(init?.headers);
   headers.set("Cache-Control", "no-store");
-  return noStoreJson(body, { ...init, headers });
+  return NextResponse.json(body, { ...init, headers });
 }
 
 
