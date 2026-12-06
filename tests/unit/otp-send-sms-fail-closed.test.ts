@@ -61,6 +61,7 @@ describe("OTP send route SMS delivery handling", () => {
     const response = await POST(request());
     expect(response.status).toBe(503);
     expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
     expect(mocks.createOtp).not.toHaveBeenCalled();
     expect(mocks.send).not.toHaveBeenCalled();
   });
@@ -69,6 +70,7 @@ describe("OTP send route SMS delivery handling", () => {
     mocks.send.mockResolvedValue({ success: false, error: "provider rejected" });
     const response = await POST(request());
     expect(response.status).toBe(502);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
     expect(response.headers.get("Cache-Control")).toBe("no-store");
     expect(mocks.createOtp).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ phone: "+989121234567", code: "hash-123456" }),
@@ -86,6 +88,7 @@ describe("OTP send route SMS delivery handling", () => {
     const response = await POST(request());
     expect(response.status).toBe(503);
     expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
     expect(mocks.updateOtp).toHaveBeenCalledTimes(2);
     await expect(response.json()).resolves.not.toHaveProperty("code");
   });
@@ -101,6 +104,7 @@ describe("OTP send route SMS delivery handling", () => {
 
     expect(response.status).toBe(409);
     expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
     await expect(response.json()).resolves.toMatchObject({ code: "OTP_SEND_CONFLICT" });
     expect(mocks.send).not.toHaveBeenCalled();
   });
@@ -114,6 +118,7 @@ describe("OTP send route SMS delivery handling", () => {
     }));
     expect(response.status).toBe(200);
     expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
     expect(mocks.createOtp).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ phone: "+989121234567" }),
     }));
@@ -125,6 +130,7 @@ describe("OTP send route SMS delivery handling", () => {
     const response = await POST(request());
     expect(response.status).toBe(200);
     expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
     const data = await response.json();
     expect(data.ok).toBe(true);
     expect(data).not.toHaveProperty("code");
@@ -135,6 +141,7 @@ describe("OTP send route SMS delivery handling", () => {
     vi.stubEnv("NODE_ENV", "test");
     const response = await POST(request());
     expect(response.status).toBe(200);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
     expect(response.headers.get("Cache-Control")).toBe("no-store");
     await expect(response.json()).resolves.toMatchObject({ ok: true, code: "123456" });
   });
