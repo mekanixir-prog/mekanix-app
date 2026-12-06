@@ -154,4 +154,16 @@ describe("OTP verification phone rate limit", () => {
     expect(mocks.getDbForLib).not.toHaveBeenCalled();
   });
 
+  it("marks malformed verification payloads as non-cacheable", async () => {
+    const response = await POST(new Request("https://mekanix.ir/api/auth/otp/verify", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ phone: "09123456789", code: "bad" }),
+    }));
+
+    expect(response.status).toBe(400);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(mocks.getDbForLib).not.toHaveBeenCalled();
+  });
+
 });
