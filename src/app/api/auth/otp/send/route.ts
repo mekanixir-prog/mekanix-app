@@ -15,18 +15,6 @@ function noStoreJson(body: unknown, init?: ResponseInit) {
 function noStoreResponse(response: Response) {
   const headers = new Headers(response.headers);
   headers.set("Cache-Control", "no-store");
-  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
-}
-
-function noStoreJson(body: unknown, init?: ResponseInit) {
-  const headers = new Headers(init?.headers);
-  headers.set("Cache-Control", "no-store");
-  return NextResponse.json(body, { ...init, headers });
-}
-
-function noStoreResponse(response: Response) {
-  const headers = new Headers(response.headers);
-  headers.set("Cache-Control", "no-store");
   return new Response(response.body, {
     status: response.status,
     statusText: response.statusText,
