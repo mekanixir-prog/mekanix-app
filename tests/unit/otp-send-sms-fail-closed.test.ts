@@ -138,4 +138,19 @@ describe("OTP send route SMS delivery handling", () => {
     expect(response.headers.get("Cache-Control")).toBe("no-store");
     await expect(response.json()).resolves.toMatchObject({ ok: true, code: "123456" });
   });
+  it("marks validation failures as non-cacheable", async () => {
+    mocks.validate.mockResolvedValue({
+      ok: false,
+      response: new Response(JSON.stringify({ error: "invalid" }), {
+        status: 400,
+        headers: { "content-type": "application/json" },
+      }),
+    });
+
+    const response = await POST(request());
+
+    expect(response.status).toBe(400);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+  });
+
 });
