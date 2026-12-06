@@ -74,4 +74,49 @@ if [[ -e "$WALLET_RELEASE_TEST_MARKER" ]]; then
   exit 1
 fi
 
-echo "Production wallet Worker deploy guard rejects every missing evidence setting, database ID, and explicit opt-in before invoking the verifier."
+# A signed approval is bound to HEAD. Ensure untracked or modified source
+# cannot be deployed under that commit's approval.
+DIRTY_REPO="$TMP_DIR/dirty-repo"
+mkdir -p "$DIRTY_REPO/scripts"
+cp "$DEPLOY_SCRIPT" "$DIRTY_REPO/scripts/deploy-wallet-release-production.sh"
+cp "$REPO_DIR/wrangler.wallet-release.production.toml" "$DIRTY_REPO/wrangler.wallet-release.production.toml"
+cp "$REPO_DIR/wrangler.toml" "$DIRTY_REPO/wrangler.toml"
+git -C "$DIRTY_REPO" init -q
+git -C "$DIRTY_REPO" config user.email "wallet-release-test@example.invalid"
+git -C "$DIRTY_REPO" config user.name "Wallet release guard test"
+git -C "$DIRTY_REPO" add .
+git -C "$DIRTY_REPO" commit -qm "clean deploy fixture"
+touch "$DIRTY_REPO/untracked-source.ts"
+
+output="$TMP_DIR/untracked-source.log"
+if env -i PATH="$PATH" WALLET_RELEASE_TEST_MARKER="$WALLET_RELEASE_TEST_MARKER" \
+  "${base_env[@]}" ALLOW_WALLET_RELEASE_PRODUCTION_DEPLOY=YES \
+  WALLET_RELEASE_PRODUCTION_DATABASE_ID=production-database-id \
+  bash "$DIRTY_REPO/scripts/deploy-wallet-release-production.sh" >"$output" 2>&1; then
+  echo "Expected deployment guard to reject an untracked source file" >&2
+  exit 1
+fi
+grep -Fq "Git working tree must be clean" "$output"
+if [[ -e "$WALLET_RELEASE_TEST_MARKER" ]]; then
+  echo "Evidence verifier was invoked with an untracked source file" >&2
+  exit 1
+fi
+
+rm "$DIRTY_REPO/untracked-source.ts"
+printf '\n// modified after approval\n' >> "$DIRTY_REPO/scripts/deploy-wallet-release-production.sh"
+output="$TMP_DIR/modified-source.log"
+if env -i PATH="$PATH" WALLET_RELEASE_TEST_MARKER="$WALLET_RELEASE_TEST_MARKER" \
+  "${base_env[@]}" ALLOW_WALLET_RELEASE_PRODUCTION_DEPLOY=YES \
+  WALLET_RELEASE_PRODUCTION_DATABASE_ID=production-database-id \
+  bash "$DIRTY_REPO/scripts/deploy-wallet-release-production.sh" >"$output" 2>&1; then
+  echo "Expected deployment guard to reject modified tracked source" >&2
+  exit 1
+fi
+grep -Fq "Git working tree must be clean" "$output"
+if [[ -e "$WALLET_RELEASE_TEST_MARKER" ]]; then
+  echo "Evidence verifier was invoked with modified tracked source" >&2
+  exit 1
+fi
+
+echo "Production wallet Worker deploy guard rejects missing evidence, missing database ID, missing opt-in, untracked source and modified tracked source before invoking the verifier."
+
