@@ -119,6 +119,7 @@ describe("SEC-13 — admin login user enumeration mitigation", () => {
     const req = makeLoginRequest("nonexistent@example.com", "anypassword");
     const res = await POST(req);
     expect(res.status).toBe(401);
+    expect(res.headers.get("Cache-Control")).toBe("no-store");
     const body = await res.json();
     expect(body.error).toBe(UNAUTH_MSG);
   });
@@ -137,6 +138,7 @@ describe("SEC-13 — admin login user enumeration mitigation", () => {
     const req = makeLoginRequest("admin@mekanix.ir", "wrongpassword");
     const res = await POST(req);
     expect(res.status).toBe(401);
+    expect(res.headers.get("Cache-Control")).toBe("no-store");
     const body = await res.json();
     expect(body.error).toBe(UNAUTH_MSG);
   });
@@ -163,8 +165,10 @@ describe("SEC-13 — admin login user enumeration mitigation", () => {
 
     // Both must be identical (status + error message)
     expect(res1.status).toBe(res2.status);
+    expect(res1.headers.get("Cache-Control")).toBe("no-store");
     expect(body1.error).toBe(body2.error);
     expect(res1.status).toBe(401);
+    expect(res1.headers.get("Cache-Control")).toBe("no-store");
     expect(body1.error).toBe(UNAUTH_MSG);
   });
 
@@ -196,6 +200,7 @@ describe("SEC-13 — admin login user enumeration mitigation", () => {
     const req = makeLoginRequest("admin", "admin12345");
     const res = await POST(req);
     expect(res.status).toBe(200);
+    expect(res.headers.get("Cache-Control")).toBe("no-store");
     const body = await res.json();
     expect(body.token).toBeUndefined();
     expect(res.headers.get("set-cookie")).toContain("mekanix_admin_session=");
@@ -217,6 +222,7 @@ describe("SEC-13 — admin login user enumeration mitigation", () => {
     });
     const res = await POST(req);
     expect(res.status).toBe(403);
+    expect(res.headers.get("Cache-Control")).toBe("no-store");
     expect(mockAdminUserFindFirst).not.toHaveBeenCalled();
     expect(mockVerifyPassword).not.toHaveBeenCalled();
   });
@@ -225,6 +231,7 @@ describe("SEC-13 — admin login user enumeration mitigation", () => {
     const req = makeLoginRequest("", "");
     const res = await POST(req);
     expect(res.status).toBe(400);
+    expect(res.headers.get("Cache-Control")).toBe("no-store");
   });
 });
 
@@ -237,6 +244,7 @@ describe("SEC-5 — admin login rate limit + audit log", () => {
     const req = makeLoginRequest("admin@mekanix.ir", "wrong");
     const res = await POST(req);
     expect(res.status).toBe(429);
+    expect(res.headers.get("Cache-Control")).toBe("no-store");
     // Retry-After header should be present (in seconds)
     expect(res.headers.get("retry-after")).toBeTruthy();
     const retryAfter = Number(res.headers.get("retry-after"));
@@ -348,6 +356,7 @@ describe("SEC-5 — admin login rate limit + audit log", () => {
 
     // CRITICAL: login succeeds even though audit log failed
     expect(res.status).toBe(200);
+    expect(res.headers.get("Cache-Control")).toBe("no-store");
     const body = await res.json();
     expect(body.token).toBeUndefined();
     expect(res.headers.get("set-cookie")).toContain("HttpOnly");
@@ -366,6 +375,7 @@ describe("SEC-5 — admin login rate limit + audit log", () => {
     const res = await POST(req);
 
     expect(res.status).toBe(503);
+    expect(res.headers.get("Cache-Control")).toBe("no-store");
     expect(res.headers.get("Retry-After")).toBe("900");
     expect(mockVerifyPassword).not.toHaveBeenCalled();
     expect(mockAdminUserFindFirst).not.toHaveBeenCalled();
