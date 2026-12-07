@@ -81,7 +81,22 @@ grep -q 'UNBALANCED' "$INVALID_FILE"
 INVALID_STATE="$(curl --silent --show-error "http://127.0.0.1:$PORT/inspect?key=local-d1:invalid")"
 grep -q '"header":null' <<<"$INVALID_STATE"
 
-echo "3) Conflicting payload with reused idempotency key"
+echo "3) A pre-existing DRAFT with the same idempotency key must fail closed without appending lines"
+INCOMPLETE_DRAFT='{"draft":{"journalId":"journal-incomplete","eventType":"ADVANCE_RECEIVED","sourceType":"PaymentReceipt","sourceId":"receipt-incomplete","idempotencyKey":"local-d1:incomplete","currency":"IRR","financialUnitStatus":"VERIFIED_IRR","lines":[{"accountId":"gateway-clearing","side":"DEBIT","amountIrr":800,"sourceRecordType":"PaymentReceipt","sourceRecordId":"receipt-incomplete"},{"accountId":"customer-advance-liability","side":"CREDIT","amountIrr":800,"sourceRecordType":"PaymentReceipt","sourceRecordId":"receipt-incomplete"}]}}'
+curl --silent --show-error --fail-with-body -H 'content-type: application/json' \
+  -d "$INCOMPLETE_DRAFT" "http://127.0.0.1:$PORT/seed-incomplete" >/dev/null
+INCOMPLETE_FILE="$(mktemp)"
+TEMP_FILES+=("$INCOMPLETE_FILE")
+INCOMPLETE_STATUS="$(curl --silent --output "$INCOMPLETE_FILE" --write-out '%{http_code}' \
+  -H 'content-type: application/json' -d "$INCOMPLETE_DRAFT" \
+  "http://127.0.0.1:$PORT/post")"
+test "$INCOMPLETE_STATUS" = "409"
+grep -q 'INCOMPLETE_EXISTING' "$INCOMPLETE_FILE"
+INCOMPLETE_STATE="$(curl --silent --show-error "http://127.0.0.1:$PORT/inspect?key=local-d1:incomplete")"
+grep -q '"status":"DRAFT"' <<<"$INCOMPLETE_STATE"
+grep -Fq '"lines":[]' <<<"$INCOMPLETE_STATE"
+
+echo "4) Conflicting payload with reused idempotency key"
 CONFLICT_FILE="$(mktemp)"
 TEMP_FILES+=("$CONFLICT_FILE")
 CONFLICT_STATUS="$(curl --silent --output "$CONFLICT_FILE" --write-out '%{http_code}' \
@@ -91,7 +106,7 @@ CONFLICT_STATUS="$(curl --silent --output "$CONFLICT_FILE" --write-out '%{http_c
 test "$CONFLICT_STATUS" = "409"
 grep -q 'IDEMPOTENCY_CONFLICT' "$CONFLICT_FILE"
 
-echo "4) Failure injection after each batch write must roll back all rows"
+echo "5) Failure injection after each batch write must roll back all rows"
 for point in 1 2 3 4; do
   key="local-d1:rollback:$point"
   id="journal-rollback-$point"
@@ -104,7 +119,7 @@ for point in 1 2 3 4; do
   grep -Fq '"lines":[]' <<<"$state"
 done
 
-echo "5) Concurrent duplicate requests must produce one committed journal"
+echo "6) Concurrent duplicate requests must produce one committed journal"
 CONCURRENT_FILES=()
 PIDS=()
 for n in $(seq 1 12); do
