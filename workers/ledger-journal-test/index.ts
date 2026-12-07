@@ -1,5 +1,11 @@
-// Test-only Worker for exercising D1 batch semantics with Wrangler/workerd.
+// Test-only Worker for exercising the real journal domain validator/canonicalizer
+// against Wrangler/workerd's local D1 batch implementation.
 // This is not imported by the application and must never be deployed.
+import {
+  canonicalizeJournalDraft,
+  type JournalDraftInput,
+} from "../../src/lib/finance/ledger-journal";
+
 type D1Statement = {
   bind(...values: unknown[]): D1Statement;
   run(): Promise<{ meta: { changes: number } }>;
@@ -11,32 +17,13 @@ type D1Binding = {
   batch(statements: D1Statement[]): Promise<Array<{ meta: { changes: number } }>>;
 };
 type Env = { DB: D1Binding };
-type PostBody = {
-  journalId: string;
-  sourceId: string;
-  idempotencyKey: string;
-  fingerprint: string;
-  amountIrr: number;
-  failAt?: number;
-};
+type PostBody = { draft?: unknown; failAt?: number };
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
     status,
     headers: { "content-type": "application/json; charset=utf-8" },
   });
-
-function valid(body: PostBody): boolean {
-  return (
-    typeof body.journalId === "string" && body.journalId.trim().length > 0 &&
-    typeof body.sourceId === "string" && body.sourceId.trim().length > 0 &&
-    typeof body.idempotencyKey === "string" && body.idempotencyKey.trim().length > 0 &&
-    typeof body.fingerprint === "string" && body.fingerprint.trim().length > 0 &&
-    typeof body.amountIrr === "number" &&
-    Number.isSafeInteger(body.amountIrr) && body.amountIrr > 0 &&
-    (body.failAt === undefined || [1, 2, 3, 4].includes(body.failAt))
-  );
-}
 
 function statement(env: Env, sql: string, ...values: unknown[]) {
   return env.DB.prepare(sql).bind(...values);
@@ -57,29 +44,42 @@ export default {
       } catch {
         return json({ error: "INVALID_JSON" }, 400);
       }
-      if (!valid(body)) return json({ error: "INVALID_DRAFT" }, 400);
 
-      const lines = [
-        { id: body.journalId + ":debit", ordinal: 0, accountId: "gateway-clearing", side: "DEBIT" },
-        { id: body.journalId + ":credit", ordinal: 1, accountId: "customer-advance-liability", side: "CREDIT" },
-      ] as const;
+      if (
+        body.failAt !== undefined &&
+        (!Number.isInteger(body.failAt) || ![0, 1, 2, 3, 4].includes(body.failAt))
+      ) {
+        return json({ error: "INVALID_FAILURE_POINT" }, 400);
+      }
+
+      const canonicalized = canonicalizeJournalDraft(body.draft);
+      if (!canonicalized.ok) {
+        return json({ error: canonicalized.code }, 400);
+      }
+      const draft = body.draft as JournalDraftInput;
+      const fingerprint = canonicalized.canonical;
+      const lines = draft.lines;
 
       const statements = [
         statement(env,
           'INSERT INTO "JournalTestHeader" ("id","sourceId","idempotencyKey","fingerprint","status","debitTotal","creditTotal") VALUES (?,?,?,? ,\'DRAFT\',?,?) ON CONFLICT("idempotencyKey") DO NOTHING',
-          body.journalId, body.sourceId, body.idempotencyKey, body.fingerprint, body.amountIrr, body.amountIrr),
-        ...lines.map(line => statement(env,
+          draft.journalId, draft.sourceId, draft.idempotencyKey, fingerprint,
+          lines.filter(line => line.side === "DEBIT").reduce((total, line) => total + line.amountIrr, 0),
+          lines.filter(line => line.side === "CREDIT").reduce((total, line) => total + line.amountIrr, 0)),
+        ...lines.map((line, ordinal) => statement(env,
           'INSERT INTO "JournalTestLine" ("id","journalId","ordinal","accountId","side","amount","sourceId") SELECT ?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM "JournalTestHeader" WHERE "id"=? AND "fingerprint"=? AND "status"=\'DRAFT\')',
-          line.id, body.journalId, line.ordinal, line.accountId, line.side, body.amountIrr, body.sourceId, body.journalId, body.fingerprint)),
+          draft.journalId + ":" + ordinal, draft.journalId, ordinal, line.accountId,
+          line.side, line.amountIrr, line.sourceRecordId, draft.journalId, fingerprint)),
         statement(env,
-          'UPDATE "JournalTestHeader" SET "status"=\'POSTED\' WHERE "id"=? AND "fingerprint"=? AND "status"=\'DRAFT\' AND (SELECT COUNT(*) FROM "JournalTestLine" WHERE "journalId"=?)=2',
-          body.journalId, body.fingerprint, body.journalId),
+          'UPDATE "JournalTestHeader" SET "status"=\'POSTED\' WHERE "id"=? AND "fingerprint"=? AND "status"=\'DRAFT\' AND (SELECT COUNT(*) FROM "JournalTestLine" WHERE "journalId"=?)=?',
+          draft.journalId, fingerprint, draft.journalId, lines.length),
       ];
 
-      if (body.failAt) {
+      if (body.failAt && body.failAt > 0) {
         const failure = statement(env,
           'INSERT INTO "JournalTestLine" ("id","journalId","ordinal","accountId","side","amount","sourceId") VALUES (?,?,?,?,?,?,?)',
-          body.journalId + ":injected-failure", body.journalId, 99, "invalid-test-account", "DEBIT", -1, body.sourceId);
+          draft.journalId + ":injected-failure", draft.journalId, 999,
+          "invalid-test-account", "DEBIT", -1, draft.sourceId);
         statements.splice(body.failAt, 0, failure);
       }
 
@@ -87,15 +87,38 @@ export default {
         const results = await env.DB.batch(statements);
         const header = await env.DB.prepare(
           'SELECT "id","fingerprint","status","debitTotal","creditTotal" FROM "JournalTestHeader" WHERE "idempotencyKey"=?'
-        ).bind(body.idempotencyKey).first<{ id: string; fingerprint: string; status: string; debitTotal: number; creditTotal: number }>();
+        ).bind(draft.idempotencyKey).first<{
+          id: string; fingerprint: string; status: string;
+          debitTotal: number; creditTotal: number;
+        }>();
 
-        if (!header || header.fingerprint !== body.fingerprint) {
+        if (!header || header.fingerprint !== fingerprint) {
           return json({ error: "IDEMPOTENCY_CONFLICT" }, 409);
         }
+
         const created = results[0]?.meta.changes === 1;
-        return json({ ok: true, created, status: header.status });
-      } catch (error) {
-        return json({ error: "BATCH_ROLLED_BACK", detail: error instanceof Error ? error.message : String(error) }, 500);
+        if (!created) {
+          if (header.status !== "POSTED") {
+            return json({ error: "INCOMPLETE_EXISTING" }, 409);
+          }
+          return json({ ok: true, created: false, status: header.status });
+        }
+
+        const lineResults = results.slice(1, lines.length + 1);
+        const postedResult = results[lines.length + 1];
+        if (
+          lineResults.length !== lines.length ||
+          lineResults.some(result => result.meta.changes !== 1) ||
+          postedResult?.meta.changes !== 1 ||
+          header.status !== "POSTED" ||
+          header.debitTotal !== header.creditTotal
+        ) {
+          return json({ error: "PERSISTED_JOURNAL_INVARIANT_VIOLATION" }, 500);
+        }
+
+        return json({ ok: true, created: true, status: header.status });
+      } catch {
+        return json({ error: "BATCH_ROLLED_BACK" }, 500);
       }
     }
 
