@@ -3,6 +3,7 @@
 // This is not imported by the application and must never be deployed.
 import {
   canonicalizeJournalDraft,
+  validateBalancedJournal,
   type JournalDraftInput,
 } from "../../src/lib/finance/ledger-journal";
 
@@ -29,6 +30,19 @@ function statement(env: Env, sql: string, ...values: unknown[]) {
   return env.DB.prepare(sql).bind(...values);
 }
 
+function getValidatedDraft(input: unknown) {
+  const canonicalized = canonicalizeJournalDraft(input);
+  if (!canonicalized.ok) return canonicalized;
+  const validation = validateBalancedJournal(input);
+  if (!validation.ok) return validation;
+  return {
+    ok: true as const,
+    draft: input as JournalDraftInput,
+    canonical: canonicalized.canonical,
+    validation,
+  };
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
@@ -44,7 +58,6 @@ export default {
       } catch {
         return json({ error: "INVALID_JSON" }, 400);
       }
-
       if (
         body.failAt !== undefined &&
         (!Number.isInteger(body.failAt) || ![0, 1, 2, 3, 4].includes(body.failAt))
@@ -52,27 +65,26 @@ export default {
         return json({ error: "INVALID_FAILURE_POINT" }, 400);
       }
 
-      const canonicalized = canonicalizeJournalDraft(body.draft);
-      if (!canonicalized.ok) {
-        return json({ error: canonicalized.code }, 400);
-      }
-      const draft = body.draft as JournalDraftInput;
-      const fingerprint = canonicalized.canonical;
+      const validated = getValidatedDraft(body.draft);
+      if (!validated.ok) return json({ error: validated.code }, 400);
+      const { draft, canonical: fingerprint, validation } = validated;
       const lines = draft.lines;
+      // This token proves which request inserted the DRAFT header. A retry that
+      // collides on idempotency cannot append lines to an existing DRAFT row.
+      const postingToken = crypto.randomUUID();
 
       const statements = [
         statement(env,
-          'INSERT INTO "JournalTestHeader" ("id","sourceId","idempotencyKey","fingerprint","status","debitTotal","creditTotal") VALUES (?,?,?,? ,\'DRAFT\',?,?) ON CONFLICT("idempotencyKey") DO NOTHING',
-          draft.journalId, draft.sourceId, draft.idempotencyKey, fingerprint,
-          lines.filter(line => line.side === "DEBIT").reduce((total, line) => total + line.amountIrr, 0),
-          lines.filter(line => line.side === "CREDIT").reduce((total, line) => total + line.amountIrr, 0)),
+          'INSERT INTO "JournalTestHeader" ("id","sourceId","idempotencyKey","fingerprint","postingToken","status","debitTotal","creditTotal") VALUES (?,?,?,?,?,\'DRAFT\',?,?) ON CONFLICT("idempotencyKey") DO NOTHING',
+          draft.journalId, draft.sourceId, draft.idempotencyKey, fingerprint, postingToken,
+          validation.debitTotalIrr, validation.creditTotalIrr),
         ...lines.map((line, ordinal) => statement(env,
-          'INSERT INTO "JournalTestLine" ("id","journalId","ordinal","accountId","side","amount","sourceId") SELECT ?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM "JournalTestHeader" WHERE "id"=? AND "fingerprint"=? AND "status"=\'DRAFT\')',
+          'INSERT INTO "JournalTestLine" ("id","journalId","ordinal","accountId","side","amount","sourceId") SELECT ?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM "JournalTestHeader" WHERE "id"=? AND "fingerprint"=? AND "postingToken"=? AND "status"=\'DRAFT\')',
           draft.journalId + ":" + ordinal, draft.journalId, ordinal, line.accountId,
-          line.side, line.amountIrr, line.sourceRecordId, draft.journalId, fingerprint)),
+          line.side, line.amountIrr, line.sourceRecordId, draft.journalId, fingerprint, postingToken)),
         statement(env,
-          'UPDATE "JournalTestHeader" SET "status"=\'POSTED\' WHERE "id"=? AND "fingerprint"=? AND "status"=\'DRAFT\' AND (SELECT COUNT(*) FROM "JournalTestLine" WHERE "journalId"=?)=?',
-          draft.journalId, fingerprint, draft.journalId, lines.length),
+          'UPDATE "JournalTestHeader" SET "status"=\'POSTED\' WHERE "id"=? AND "fingerprint"=? AND "postingToken"=? AND "status"=\'DRAFT\' AND (SELECT COUNT(*) FROM "JournalTestLine" WHERE "journalId"=?)=?',
+          draft.journalId, fingerprint, postingToken, draft.journalId, lines.length),
       ];
 
       if (body.failAt && body.failAt > 0) {
@@ -107,7 +119,7 @@ export default {
         const lineResults = results.slice(1, lines.length + 1);
         const postedResult = results[lines.length + 1];
         if (
-          lineResults.length !== lines.length ||
+          results.length !== lines.length + 2 ||
           lineResults.some(result => result.meta.changes !== 1) ||
           postedResult?.meta.changes !== 1 ||
           header.status !== "POSTED" ||
@@ -120,6 +132,23 @@ export default {
       } catch {
         return json({ error: "BATCH_ROLLED_BACK" }, 500);
       }
+    }
+
+    if (url.pathname === "/seed-incomplete" && request.method === "POST") {
+      let body: PostBody;
+      try {
+        body = await request.json() as PostBody;
+      } catch {
+        return json({ error: "INVALID_JSON" }, 400);
+      }
+      const validated = getValidatedDraft(body.draft);
+      if (!validated.ok) return json({ error: validated.code }, 400);
+      const { draft, canonical, validation } = validated;
+      await env.DB.prepare(
+        'INSERT INTO "JournalTestHeader" ("id","sourceId","idempotencyKey","fingerprint","postingToken","status","debitTotal","creditTotal") VALUES (?,?,?,?,?,\'DRAFT\',?,?)'
+      ).bind(draft.journalId, draft.sourceId, draft.idempotencyKey, canonical,
+        "seeded-incomplete", validation.debitTotalIrr, validation.creditTotalIrr).run();
+      return json({ ok: true, seeded: true });
     }
 
     if (url.pathname === "/inspect" && request.method === "GET") {
