@@ -28,11 +28,6 @@ require_evidence_setting "WALLET_RELEASE_EVIDENCE_PUBLIC_KEY_SHA256"
 require_evidence_setting "WALLET_RELEASE_ALLOWED_APPROVER_IDS"
 require_evidence_setting "WALLET_RELEASE_APPROVER_KEYS_JSON"
 
-if [[ ! -f "$CONFIG" ]]; then
-  echo "Production Wrangler config is missing: $CONFIG"
-  exit 1
-fi
-
 if [[ -z "${WALLET_RELEASE_PRODUCTION_DATABASE_ID:-}" ]]; then
   echo "Set WALLET_RELEASE_PRODUCTION_DATABASE_ID to the production D1 ID independently verified in Cloudflare."
   exit 1
@@ -56,7 +51,51 @@ if git ls-files -v | grep -Eq '^[a-zS] '; then
   exit 1
 fi
 
+# Bind evidence to the exact committed revision, then deploy only from a
+# detached Git worktree materialized from that revision. The operator's
+# mutable checkout is never used as Wrangler's build directory.
 WALLET_RELEASE_EXPECTED_COMMIT_SHA="$(git rev-parse HEAD)"
+export WALLET_RELEASE_EXPECTED_COMMIT_SHA
+
+DEPLOY_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/mekanix-wallet-release-deploy.XXXXXX")"
+DEPLOY_DIR="$DEPLOY_ROOT/source"
+cleanup_deploy_snapshot() {
+  if [[ -n "${DEPLOY_DIR:-}" && -d "$DEPLOY_DIR" ]]; then
+    git -C "$REPO_DIR" worktree remove --force "$DEPLOY_DIR" >/dev/null 2>&1 || true
+  fi
+  if [[ -n "${DEPLOY_ROOT:-}" && -d "$DEPLOY_ROOT" ]]; then
+    rm -rf "$DEPLOY_ROOT"
+  fi
+}
+trap cleanup_deploy_snapshot EXIT
+
+echo "Creating isolated deployment checkout for $WALLET_RELEASE_EXPECTED_COMMIT_SHA..."
+git -C "$REPO_DIR" worktree add --quiet --detach "$DEPLOY_DIR" "$WALLET_RELEASE_EXPECTED_COMMIT_SHA"
+
+SNAPSHOT_SHA="$(git -C "$DEPLOY_DIR" rev-parse HEAD)"
+if [[ "$SNAPSHOT_SHA" != "$WALLET_RELEASE_EXPECTED_COMMIT_SHA" ]]; then
+  echo "Refusing deployment: isolated checkout does not match the signed commit."
+  exit 1
+fi
+if [[ -n "$(git -C "$DEPLOY_DIR" status --porcelain --untracked-files=all)" ]] || \
+   git -C "$DEPLOY_DIR" ls-files -v | grep -Eq '^[a-zS] '; then
+  echo "Refusing deployment: isolated deployment checkout is not clean."
+  exit 1
+fi
+
+DEPLOY_CONFIG="$DEPLOY_DIR/wrangler.wallet-release.production.toml"
+APP_CONFIG="$DEPLOY_DIR/wrangler.toml"
+if [[ ! -f "$DEPLOY_CONFIG" || ! -f "$APP_CONFIG" ]]; then
+  echo "Refusing deployment: required Wrangler configuration is missing from the approved commit."
+  exit 1
+fi
+
+echo "Verifying signed backup, restore, reconciliation and independent approval evidence..."
+(
+  cd "$DEPLOY_DIR"
+  bun "$DEPLOY_DIR/scripts/verify-wallet-release-evidence.mjs"
+)
+
 export WALLET_RELEASE_EXPECTED_COMMIT_SHA
 echo "Verifying signed backup, restore, reconciliation and independent approval evidence..."
 bun "$REPO_DIR/scripts/verify-wallet-release-evidence.mjs"
@@ -67,13 +106,13 @@ if [[ -z "${WALLET_RELEASE_PRODUCTION_ACCOUNT_ID:-}" ]] || \
   exit 1
 fi
 
-CONFIG_NAME="$(awk -F '"' '/^[[:space:]]*database_name[[:space:]]*=/ { print $2; exit }' "$CONFIG")"
-CONFIG_ID="$(awk -F '"' '/^[[:space:]]*database_id[[:space:]]*=/ { print $2; exit }' "$CONFIG")"
-WORKER_NAME="$(awk -F '"' '/^[[:space:]]*name[[:space:]]*=/ { print $2; exit }' "$CONFIG")"
-CONFIG_MAIN="$(awk -F '"' '/^[[:space:]]*main[[:space:]]*=/ { print $2; exit }' "$CONFIG")"
-WORKERS_DEV="$(awk -F '=' '/^[[:space:]]*workers_dev[[:space:]]*=/ { gsub(/[[:space:]]/, "", $2); print tolower($2); exit }' "$CONFIG")"
-CRON_OK="$(grep -Ec '^\[triggers\]$' "$CONFIG")"
-CRON_SCHEDULE_OK="$(grep -Ec '^[[:space:]]*crons[[:space:]]*=[[:space:]]*\["\*/15 \* \* \* \*"\][[:space:]]*$' "$CONFIG")"
+CONFIG_NAME="$(awk -F '"' '/^[[:space:]]*database_name[[:space:]]*=/ { print $2; exit }' "$DEPLOY_CONFIG")"
+CONFIG_ID="$(awk -F '"' '/^[[:space:]]*database_id[[:space:]]*=/ { print $2; exit }' "$DEPLOY_CONFIG")"
+WORKER_NAME="$(awk -F '"' '/^[[:space:]]*name[[:space:]]*=/ { print $2; exit }' "$DEPLOY_CONFIG")"
+CONFIG_MAIN="$(awk -F '"' '/^[[:space:]]*main[[:space:]]*=/ { print $2; exit }' "$DEPLOY_CONFIG")"
+WORKERS_DEV="$(awk -F '=' '/^[[:space:]]*workers_dev[[:space:]]*=/ { gsub(/[[:space:]]/, "", $2); print tolower($2); exit }' "$DEPLOY_CONFIG")"
+CRON_OK="$(grep -Ec '^\[triggers\]$' "$DEPLOY_CONFIG")"
+CRON_SCHEDULE_OK="$(grep -Ec '^[[:space:]]*crons[[:space:]]*=[[:space:]]*\["\*/15 \* \* \* \*"\][[:space:]]*$' "$DEPLOY_CONFIG")"
 
 APP_CONFIG="$REPO_DIR/wrangler.toml"
 APP_CONFIG_ID="$(awk -F '"' '/^[[:space:]]*database_id[[:space:]]*=/ { print $2; exit }' "$APP_CONFIG")"
@@ -83,7 +122,7 @@ if [[ -z "$APP_CONFIG_ID" || "$CONFIG_ID" != "$APP_CONFIG_ID" ]]; then
   exit 1
 fi
 
-if grep -Eq '^[[:space:]]*(migrations_dir|migrations_pattern)[[:space:]]*=' "$CONFIG"; then
+if grep -Eq '^[[:space:]]*(migrations_dir|migrations_pattern)[[:space:]]*=' "$DEPLOY_CONFIG"; then
   echo "Refusing deployment: production Worker config must not apply D1 migrations."
   exit 1
 fi
@@ -108,10 +147,10 @@ if [[ -z "$CONFIG_ID" || "$CONFIG_ID" == "00000000-0000-0000-0000-000000000000" 
   exit 1
 fi
 
-cd "$REPO_DIR"
+cd "$DEPLOY_DIR"
 
 echo "Checking active Cloudflare account..."
-WHOAMI_OUTPUT="$(bunx wrangler whoami 2>&1)" || {
+WHOAMI_OUTPUT="$(bunx wrangler@4.148.0 whoami 2>&1)" || {
   echo "$WHOAMI_OUTPUT"
   echo "Unable to verify Cloudflare identity; deployment cancelled."
   exit 1
@@ -128,6 +167,6 @@ echo "Target D1: $CONFIG_NAME ($CONFIG_ID)"
 echo "Signed evidence bundle verified for commit $WALLET_RELEASE_EXPECTED_COMMIT_SHA."
 echo "No migrations will be applied by this script."
 echo "Validating production Worker build (dry run)..."
-bunx wrangler deploy --dry-run --config "$CONFIG"
+bunx wrangler@4.148.0 deploy --dry-run --config "$DEPLOY_CONFIG"
 echo "Deploying scheduled Worker..."
-bunx wrangler deploy --config "$CONFIG"
+bunx wrangler@4.148.0 deploy --config "$DEPLOY_CONFIG"
