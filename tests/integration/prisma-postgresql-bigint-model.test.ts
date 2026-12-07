@@ -90,7 +90,7 @@ describe.skipIf(!isPostgres)("generated Prisma BigInt model on PostgreSQL", () =
       data: { id: "pg-bigint:" + runId + ":first", amountIrr: BigInt(100), idempotencyKey: key },
     });
     await expect(
-      prisma.prismaPostgresBigIntProbe.create({
+      db.prismaPostgresBigIntProbe.create({
         data: { id: "pg-bigint:" + runId + ":second", amountIrr: BigInt(200), idempotencyKey: key },
       })
     ).rejects.toMatchObject({ code: "P2002" });
