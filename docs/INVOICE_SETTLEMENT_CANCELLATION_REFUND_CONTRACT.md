@@ -303,3 +303,201 @@ The route is simulator-only and returns 404 in production. Its commission rate i
 ### 14.4 Evidence limits
 
 This mapping is based on the Prisma schema, source implementations and tests at the stated baseline. Tests use synthetic in-memory SQLite/D1 fixtures. They establish expected code behavior under those fixtures only; they do not establish the contents, correctness or completeness of any deployed database, nor the existence of real customer payments. Production records, provider receipts and live reconciliation remain unverified.
+
+
+## 15. Double-entry subledger design — technical proposal
+
+**Status:** Proposed architecture for technical review only. This is not a statutory chart of accounts, tax policy, revenue-recognition policy, commission approval or authorization to move funds. Account names are operational control buckets; final taxonomy and accounting treatment require owner/finance approval.
+
+### 15.1 Design boundary
+
+Introduce an append-only, balanced **operational financial subledger** for invoice settlement and customer advances. Do not silently call it the platform's statutory general ledger.
+
+Requirements:
+- Integer IRR only for every posted amount.
+- At least two lines per journal; total debits equal total credits per journal and currency.
+- Each line has one positive amount and exactly one side (DEBIT or CREDIT).
+- Posted journals are immutable; corrections use linked reversal journals.
+- Every journal references its originating business event and source records.
+- Idempotency is enforced at the journal/event boundary.
+- Unverified legacy amounts cannot be posted.
+- Keep this subledger separate from the technician wallet subledger until a reviewed reconciliation boundary links them.
+- Draft/incomplete journal lines never affect balances or financial read APIs.
+
+### 15.2 Candidate operational accounts
+
+These are account roles, not approved beneficiary shares or revenue classifications.
+
+| Account role | Normal balance | Purpose |
+|---|---|---|
+| GATEWAY_CLEARING | Debit | Amounts confirmed by the provider but not yet reconciled to bank settlement |
+| CASH_SETTLEMENT | Debit | Funds confirmed as settled into the platform-controlled bank/cash account, only with bank evidence |
+| CUSTOMER_ADVANCE_LIABILITY | Credit | Verified customer funds received before application to an invoice |
+| INVOICE_SETTLEMENT_CLEARING | Transient | Temporary boundary through which invoice gross is settled before allocation |
+| TECHNICIAN_PAYABLE | Credit | Amount approved for the technician under the owner-approved allocation policy |
+| PLATFORM_PAYABLE_OR_REVENUE | Credit | Platform allocation destination; payable vs revenue depends on approved accounting policy |
+| PARTS_SUPPLIER_PAYABLE | Credit | Amount payable to an identified supplier only if supplier settlement is in scope and evidenced |
+| TAX_PAYABLE | Credit | Tax liability only after tax policy and amount are approved |
+| CUSTOMER_REFUND_PAYABLE | Credit | Approved refund obligation not yet confirmed as paid |
+| REFUND_SUSPENSE | Either | Temporary reconciliation bucket for ambiguous refund outcomes; never a place to hide unresolved balances |
+
+Do not post to an account whose business treatment is unapproved. Do not assume platform share is revenue, all parts are supplier payable, or a tax amount/rate exists.
+
+### 15.3 Journal templates
+
+Notation: Dr = debit; Cr = credit. A = verified advance received, X = advance applied, G = invoice gross, F = verified final payment, E = excess advance. All variables are non-negative integer IRR.
+
+**A. Verified advance receipt**
+
+Only after server-side payment verification:
+
+- Dr GATEWAY_CLEARING (or CASH_SETTLEMENT only after bank settlement evidence) = A
+- Cr CUSTOMER_ADVANCE_LIABILITY = A
+
+No technician wallet credit, commission posting, revenue recognition or settlement allocation occurs here.
+
+**B. Apply an advance during invoice settlement**
+
+For applied amount X:
+
+- Dr CUSTOMER_ADVANCE_LIABILITY = X
+- Cr INVOICE_SETTLEMENT_CLEARING = X
+
+This consumes the advance liability exactly once and does not create another cash receipt.
+
+**C. Receive final payment**
+
+For verified final payment F:
+
+- Dr GATEWAY_CLEARING (or CASH_SETTLEMENT after bank evidence) = F
+- Cr INVOICE_SETTLEMENT_CLEARING = F
+
+Before allocation, applied advance X plus verified final payment F must equal eligible invoice gross G. If not, do not post allocation; move settlement to reconciliation review.
+
+**D. Allocate settled invoice gross**
+
+After reconciliation, post one allocation journal:
+
+- Dr INVOICE_SETTLEMENT_CLEARING = G
+- Cr approved destination account lines whose sum is exactly G.
+
+Destination lines and amounts must come from a versioned, owner-approved allocation policy. This document does not specify percentages, ordering, tax, parts treatment, hold/vesting or rounding.
+
+**E. Excess advance**
+
+If verified advances exceed invoice gross, apply only the amount needed to settle G. The remainder E stays in CUSTOMER_ADVANCE_LIABILITY. Do not allocate E to clearing, technician payable, platform revenue or any beneficiary.
+
+**F. Refund of an unapplied advance**
+
+After an authorized refund is provider-confirmed:
+
+- Dr CUSTOMER_ADVANCE_LIABILITY = confirmed refund amount
+- Cr GATEWAY_CLEARING / CASH_SETTLEMENT = confirmed refund amount, according to actual cash/clearing evidence.
+
+If approved-but-unconfirmed refunds are to be recognized as a payable, that recognition event requires owner-approved policy. Do not reduce customer advance liability merely because a refund was requested.
+
+**G. Refund after allocation**
+
+Do not reuse template F. A post-allocation refund requires an approved clawback/negative-balance policy and compensating journals linked to the original allocation. Until then, keep it RECONCILIATION_REQUIRED; do not invent a debit to technician or platform and do not erase the original allocation.
+
+### 15.4 Numerical control equations
+
+For one invoice settlement:
+
+- appliedAdvance + verifiedFinalPayment = invoiceGross
+- sum(allocationCredits) = invoiceGross
+- sum(allocationDebits) = invoiceGross
+- sum(journalDebits) = sum(journalCredits) for every posted journal
+- receivedAdvance = appliedAdvance + unappliedAdvance + confirmedAdvanceRefunds (with reversals separately linked and accounted for; never overwrite the original receipt)
+- refundableBalance = verifiedReceipts - confirmedRefunds - amounts validly consumed by settlement, derived from immutable records and never client input.
+
+If any equation fails, settlement remains unposted/reconciliation-required. Never force a balancing line to an arbitrary account.
+
+### 15.5 Candidate persistence model
+
+Names and fields are proposals; confirm D1 and PostgreSQL portability before schema work.
+
+**LedgerAccount**
+- id, stable unique code, neutral name, accountType, normalSide, active, timestamps.
+- No arbitrary account creation from API input.
+- Disabling an account must not break historical reads.
+
+**LedgerJournal**
+- id, unique journalCode, eventType, sourceType, sourceId, unique idempotencyKey, currency fixed to IRR for this contract, status (DRAFT/POSTED/REVERSED), effectiveAt, postedAt, reversalOfJournalId, policyVersion, createdBy, timestamps.
+- Unique source-event identity where the event must post once.
+- A posted journal is immutable; no direct update/delete endpoint.
+
+**LedgerJournalLine**
+- id, journalId, accountId, side (DEBIT/CREDIT), amountIrr integer, sourceRecordType, sourceRecordId, memo, createdAt.
+- Positive safe integer amount; no floating-point or Decimal arithmetic in application accounting.
+- Exactly one side per line. Journal equality is validated before POSTED.
+- Index by account/time and source reference.
+
+**CustomerAdvance**
+- id, customer/user identity, job ID, original verified Payment/PaymentAttempt identity, receivedAmountIrr, appliedAmountIrr (derived/cache only), status, timestamps.
+- Unique original receipt association; one receipt cannot create multiple advance roots.
+- Original receipt is authoritative; never infer one from a Job boolean.
+
+**AdvanceApplication**
+- id, customerAdvanceId, immutable invoice snapshot/version ID, amountIrr, unique idempotencyKey, status, reversalOfApplicationId, actor/time.
+- Active applications cannot exceed verified receipt or invoice remaining amount.
+- Concurrency requires database uniqueness/conditional updates or a tested transaction/batch strategy.
+
+**InvoiceSnapshot**
+- Immutable invoice version/component snapshot, integer IRR totals, source provenance, pricing version, issue actor/time, supersedes/voids links.
+- Never overwrite an issued snapshot.
+
+**Settlement**
+- Unique invoice snapshot reference, gross IRR, applied advance IRR, verified final payment IRR, allocation policy version, status and journal links.
+- One effective settlement per invoice snapshot; adjustments require linked records.
+
+**SettlementAllocation**
+- Settlement ID, beneficiary role/identity, account ID, amount IRR, policy version, calculation-basis reference, journal line ID.
+- Amounts are server-derived; sum must equal gross exactly.
+
+**RefundAttempt / RefundEvent**
+- Original receipt/payment identity, optional settlement/allocation identity, requested IRR amount, provider, idempotency key, provider refund identity, status, timestamps, sanitized error and confirmation reference.
+- Request and provider confirmation are separate events. Only confirmed refunds affect confirmed-refund totals.
+- Never store card PAN, CVV, OTP, credentials or unnecessary raw callback payload.
+
+### 15.6 Transaction boundaries and D1/PostgreSQL parity
+
+1. Provider network I/O is outside DB transactions. Persist attempt first, call provider, then persist result with a conditional state transition.
+2. Advance receipt: verified Payment result, CustomerAdvance, journal header/lines and outbox event commit atomically using the repository's tested DB abstraction.
+3. Advance application: application row, remaining-balance guard and journal posting are one atomic unit. Concurrent applications cannot overspend an advance.
+4. Settlement: verify payment/advance inputs; create Settlement, allocation rows, balanced journals and outbox event atomically. Failure leaves no partial posted settlement.
+5. Refund: persist attempt before provider call. Provider-confirmed refund event and corresponding journal are atomic and idempotent.
+6. Do not assume Prisma interactive transactions behave identically in SQLite, D1 and PostgreSQL. Prove equivalent behavior with actual adapters and concurrency/replay tests before selecting persistence shape.
+7. Avoid database triggers unsupported or inconsistent across providers. If journal balance cannot be enforced portably by DB constraints, enforce it in one trusted posting service plus immutable posted-state transition, and test that application roles cannot bypass it.
+
+### 15.7 Wallet integration boundary
+
+The new journal is the settlement-accounting source for invoice gross and beneficiary allocations. Existing Wallet / WalletTransaction / WalletLedger remain the technician spendable-balance subledger.
+
+Only after an allocation policy approves a technician payable amount may a purpose-specific outbox event create the technician wallet escrow transaction. The event references the exact posted SettlementAllocation and is unique per allocation. Wallet credit and wallet-ledger entries are atomic and idempotent. Replay cannot create another credit.
+
+Do not calculate wallet credit from Invoice.total, Job.netEarnings, Wallet.totalEarned or a prepay transaction. The authoritative amount is the approved technician allocation line. Existing 12-hour hold/release remains a separate policy and is not presumed approved for new settlement.
+
+### 15.8 Historical reconciliation and cutover
+
+- Existing PREPAY transactions remain historical technician-wallet events; they are not automatically migrated to CustomerAdvance.
+- Existing commission rows and wallet aggregates remain legacy evidence; do not reinterpret them as posted journals.
+- Reconcile historical records by source receipt, payment/provider evidence, Job, Invoice, wallet transaction and wallet ledger identities.
+- Classify each legacy record as verified, conflicting, incomplete, duplicate, simulator-only or unknown. Unknown/conflicting records remain quarantined and excluded from new calculations.
+- New journal posting starts only for newly verified events after approved cutover. Historical opening balances require a separately approved, row-scoped, reversible reconciliation plan.
+- No production data was inspected in this design phase; no claim is made about historical record counts or values.
+
+### 15.9 Acceptance tests for the ledger boundary
+
+- Reject zero, negative, fractional, unsafe integer, non-IRR, unverified and mismatched-provenance postings.
+- Reject unbalanced and one-line journals; reject duplicate event/idempotency keys.
+- Posted journal cannot be edited/deleted; reversal must link to original and balance.
+- Advance receipt creates liability only once and no technician wallet/commission effect.
+- Applying an advance twice, concurrently or to another invoice cannot consume more than the receipt balance.
+- Settlement cannot post until verified applied advance + verified final payment equals gross.
+- Allocation lines total gross and match the approved policy version.
+- Excess advance remains customer liability and is never allocated.
+- Refund request alone changes no confirmed-refund balance; provider confirmation is idempotent.
+- Post-allocation refund is blocked for manual review until clawback policy is approved.
+- Outbox replay creates one wallet credit per technician allocation.
+- D1 and PostgreSQL tests produce equivalent outcomes under concurrency, retry, injected failure and rollback.
