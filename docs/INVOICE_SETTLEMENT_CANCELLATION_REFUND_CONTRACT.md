@@ -244,3 +244,62 @@ Until approved, the implementation must fail closed for any action that depends 
 - No changes to `main`.
 - No automatic commission, tax, cancellation-fee or refund policy inference.
 - No claim of production readiness from source review or CI alone.
+
+
+## 14. Existing financial-record mapping (source audit)
+
+**Audit basis:** source files fetched at baseline `4dfdeec9b4a7684818eed23bbfa801454d9a9a82`. This section describes the code/schema contract only. No production database or customer/technician records were queried.
+
+| Existing model / field | Current source meaning and behavior | Compatibility with the approved contract | Decision |
+|---|---|---|---|
+| `Job.prepayPaid`, `prepayPaidAt` | Boolean/time marker set by the prepay writer in the same atomic unit as the wallet records | Useful as a legacy workflow marker, but not proof by itself of a customer advance balance or final invoice application | Retain as historical/workflow evidence; do not treat as the accounting source of truth |
+| `Job.inspectionFee`, `travelFee` | Stores the prepay fee components | Can help explain the original prepay amount if provenance is verified; does not identify a customer receipt or remaining customer credit | Preserve; reconcile against original payment evidence before conversion |
+| `Job.platformCommission`, `netEarnings` | Current prepay writer calculates and persists commission/net at prepay time | Directly conflicts with “no commission or mechanic earnings finalized at prepayment” | Do not carry these fields forward as authoritative settlement results |
+| `WalletTransaction(PREPAY)` | Technician-wallet transaction with gross, commission and net fields; status PENDING; hold/release lifecycle targets its net amount | It is an entitlement/escrow record in the technician wallet, not a customer receipt or customer-advance liability | Do not repurpose it as CustomerAdvance or Payment |
+| `WalletTransaction(COMMISSION)` | Separate technician-wallet row with negative net amount and COMPLETED status | Encodes an early commission deduction in the technician wallet; does not establish a balanced platform-revenue journal | Historical evidence only; new settlement policy must decide when/how commission is earned |
+| `Wallet.pendingBalance` | Aggregate of held technician net amounts | Not a customer liability account and not settlement clearing | Do not use for customer advances |
+| `Wallet.balance` | Technician withdrawable balance | Technician-specific spendable balance; not a general cash/clearing account | Keep within technician-wallet scope |
+| `Wallet.totalEarned` | Prepay writer increments this by the **gross** prepayment amount, while pending balance is incremented by **net** | Field label/usage does not consistently mean technician net earnings; reporting can overstate mechanic earnings if interpreted literally | Must not be used as settlement truth without a separately approved redefinition and historical reconciliation |
+| `Wallet.totalCommission` | Incremented at prepayment time by the calculated commission | Commission is recorded before final invoice settlement | Do not use as authoritative earned commission under the new rule |
+| `WalletLedger` | Wallet-scoped before/after balance history. `HOLD` increments pending balance; `COMMISSION` row carries a negative amount but records no further balance delta; withdrawal/release rows track technician wallet movements | This is not a double-entry general ledger: there are no debit/credit account lines or balancing journal invariant across customer, clearing, platform and technician accounts | Retain as technician-wallet audit trail; do not claim it proves gross-first settlement |
+| `Payment` | One optional Payment per Invoice (`invoiceId @unique`); stores payer, amount, method and status | No direct relationship to prepay receipt, multiple payments, advance applications, settlement allocations or refund attempts | Insufficient as the complete settlement/refund domain |
+| `Invoice` | One Invoice per Job (`jobId @unique`); total and component amounts; status enum lacks VOIDED/CANCELLED and has REFUNDED | Does not snapshot versions or applied advances; status alone cannot express void/refund lifecycle | Needs version/adjustment and advance-application design |
+| `WithdrawalRequest` + `WalletLedger` | Withdrawal request debits technician available balance; rejection credits it back; PAID records bank reference and a zero-delta payout audit row | Useful bounded technician withdrawal flow, but unrelated to customer invoice allocation/refund accounting | Keep separate; do not reuse as customer refund mechanism |
+
+### 14.1 Atomic prepay writer: exact current effect
+
+`src/lib/prepay-atomic.ts` currently validates:
+
+- `gross = inspectionFee + travelFee`
+- `gross = commission + net`
+- all inputs are safe, non-negative integer amounts
+
+It then atomically:
+1. marks the Job prepaid and stores inspection/travel, commission and net values;
+2. creates a PENDING `WalletTransaction(PREPAY)` with gross/commission/net;
+3. creates a COMPLETED `WalletTransaction(COMMISSION)` with negative net;
+4. creates two `WalletLedger` rows (HOLD and COMMISSION);
+5. increments `Wallet.pendingBalance` by net, `totalEarned` by gross, and `totalCommission` by commission.
+
+The route is simulator-only and returns 404 in production. Its commission rate is read from environment configuration only after a policy-approved flag is set; this audit does not endorse that rate or its calculation basis.
+
+### 14.2 What the existing records can and cannot prove
+
+- The deterministic idempotency keys and `validatePrepayRecordSet()` can prove internal consistency among the Job marker, two technician-wallet transactions and two wallet-ledger rows.
+- They do **not** prove provider-side receipt/settlement, because the reviewed prepay route is a simulator and does not create a `Payment` row or a provider-confirmed customer receipt.
+- They do **not** prove a customer-advance liability, an invoice application, or a gross-first allocation.
+- The wallet ledger's balance-before/after checks prove a technician-wallet aggregate movement, not balanced accounting across all beneficiaries.
+- The invoice route currently issues one invoice per job and does not subtract prepayment. The Payment model's one-to-one invoice relation does not represent multiple receipts/advance applications.
+
+### 14.3 Reuse and migration posture
+
+1. Preserve existing Job, WalletTransaction and WalletLedger rows as historical source evidence; do not rewrite their meaning in place.
+2. Do not automatically convert historical PREPAY rows into customer advances. Conversion requires receipt/provider evidence and owner-approved reconciliation rules; current simulator records alone are not proof of actual customer funds received.
+3. Do not backfill customer credits from `Job.prepayPaid` or `Wallet.totalEarned` alone.
+4. Introduce a separate customer-advance/receipt and application boundary if implementation proceeds, with a durable original receipt identity and immutable application/reversal records.
+5. Introduce a separate balanced journal/settlement boundary if gross-first allocation is implemented. Keep technician WalletLedger as a subledger unless a future, explicit design proves it can satisfy general-ledger invariants.
+6. Treat `Wallet.totalEarned`, `totalCommission`, and the old Job commission/net fields as legacy aggregates requiring reconciliation before any reporting or migration relies on them.
+
+### 14.4 Evidence limits
+
+This mapping is based on the Prisma schema, source implementations and tests at the stated baseline. Tests use synthetic in-memory SQLite/D1 fixtures. They establish expected code behavior under those fixtures only; they do not establish the contents, correctness or completeness of any deployed database, nor the existence of real customer payments. Production records, provider receipts and live reconciliation remain unverified.
