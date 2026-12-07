@@ -253,10 +253,12 @@ export function validatePostingEnvelopeV2(
     }
   }
 
+  // This envelope does not carry the new journalId, so self-reference
+  // cannot be decided in the pure validator. The posting service must compare
+  // reversalOfJournalId with its server-generated journalId before persistence.
   if (
     posting.reversalOfJournalId !== null &&
-    (!isNonBlank(posting.reversalOfJournalId) ||
-      posting.reversalOfJournalId === posting.postingKey)
+    !isNonBlank(posting.reversalOfJournalId)
   ) {
     return failure("INVALID_REVERSAL", "posting.reversalOfJournalId");
   }
