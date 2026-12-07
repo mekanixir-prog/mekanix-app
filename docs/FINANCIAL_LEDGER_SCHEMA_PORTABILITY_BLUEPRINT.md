@@ -103,9 +103,10 @@ The current adapter test PRs establish different levels of evidence:
 - PR #270 validates the proposed journal draft in memory; its unit suite includes 17 journal validation tests.
 - PR #271 exercises test-owned persistence tables, idempotency, conflicting payloads and injected rollback failures. Its D1 path uses a `node:sqlite` batch emulator; its Prisma transaction path runs against CI-selected SQLite/PostgreSQL.
 - PR #275 adds a test-only Worker against Wrangler's actual local D1 binding (workerd/Miniflare). Its CI job passed exact safe-integer persistence, duplicate replay, conflicting idempotency payload, 12 concurrent duplicate requests and rollback after each of four batch-write boundaries.
-- The PR #275 result proves direct local D1 binding batch behavior. It still does **not** prove that PrismaD1 serializes and reads Prisma `BigInt` values correctly on an actual Cloudflare D1 binding.
+- PR #276 adds a separate generated Prisma Client with `engineType = "client"` and runs the repository's `@prisma/adapter-d1` inside a Wrangler local Worker. The CI job passed on commit `d135901680f757b340be0401d3b36f6fa7d79ed6`: maximum safe-integer BigInt round-trip, read-back on a separate Worker request, exact value above 32-bit range, unique-key conflict surfaced by Prisma, and rejection above the approved JavaScript safe-integer business bound.
+- This is direct evidence for PrismaD1 + SQLite/D1 BigInt serialization on the tested adapter version and local Worker runtime. It is not evidence that remote D1 has the same schema, that production has applied any migration, or that PostgreSQL Prisma BigInt behavior has been tested by this probe.
 
-Before introducing Prisma financial models, add a separate PrismaD1 adapter test for BigInt read/write, safe-integer boundaries and query behavior. The node:sqlite emulator and direct D1 binding Worker are complementary proofs; neither substitutes for the PrismaD1 adapter test.
+The node:sqlite emulator, direct D1 binding Worker and PrismaD1 Worker are complementary proofs. The isolated Prisma probe does not alter or migrate the application schema.
 
 ## 5. Atomic posting strategy: provider-specific adapters, one domain contract
 
@@ -165,7 +166,7 @@ A separate historical audit document, `docs/AUDIT_D1_PRISMA.md`, describes missi
 - [ ] Owner-approved allocation, commission, tax, discount, cancellation, refund, excess-credit and release policies.
 - [ ] Exact Prisma BigInt ↔ SQLite/D1 ↔ PostgreSQL round-trip proof.
 - [ ] Wrangler local-D1 batch atomicity, rollback and concurrency proof.
-- [ ] PrismaD1 adapter behavior proof, separate from direct D1 binding tests.
+- [x] PrismaD1 adapter behavior proof on Wrangler local D1 (PR #276; exact CI head commit recorded above).
 - [ ] PostgreSQL concurrency and rollback proof.
 - [ ] Migration parity from empty databases for both providers.
 - [ ] Receipt verification, reconciliation and outbox lifecycle design approved.
