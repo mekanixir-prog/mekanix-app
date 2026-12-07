@@ -91,7 +91,7 @@ for point in 1 2 3 4; do
   grep -q 'BATCH_ROLLED_BACK' "$fail_file"
   state="$(curl --silent --show-error "http://127.0.0.1:$PORT/inspect?key=$key")"
   grep -q '"header":null' <<<"$state"
-  grep -q '"lines":[]' <<<"$state"
+  grep -Fq '"lines":[]' <<<"$state"
 done
 
 echo "4) Concurrent duplicate requests must produce one committed journal"
