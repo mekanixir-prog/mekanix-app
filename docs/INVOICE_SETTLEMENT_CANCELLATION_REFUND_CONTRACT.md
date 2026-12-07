@@ -1,0 +1,246 @@
+# MEKANIX — Invoice Settlement, Cancellation & Refund Contract
+
+**Status:** Draft engineering contract — owner policy approval required before implementation  
+**Prepared against:** `fix/financial-display-irr-only` at `4dfdeec9b4a7684818eed23bbfa801454d9a9a82`  
+**Related contracts:** `PAYMENT_LIFECYCLE_CONTRACT_2026-11-03.md`, `FINANCIAL_RECORD_PROVENANCE_CONTRACT.md`  
+**Scope:** Repair-job invoice, inspection/travel prepayment, settlement allocation, cancellation, invoice voiding, refunds and customer credit.
+
+> This document is a design contract, not implementation evidence. It does not approve commission rates, beneficiary shares, tax, cancellation fees, refund timing, provider activation, production migrations, historical-data conversion or movement of funds. All money values in this contract are integer IRR only.
+
+## 1. Decisions already confirmed by the business owner
+
+The following two rules are approved and must be treated as invariants:
+
+1. **Gross-first settlement.** The full gross invoice amount is recognized into a settlement-clearing boundary first. Only then is it allocated among the explicitly approved beneficiaries and destinations. Gross invoice value is not synonymous with mechanic earnings.
+2. **Prepayment is an advance against the same invoice.** Inspection/travel prepayment reduces the customer's remaining payable amount. Its original receipt and provenance remain independently traceable. It is not extra revenue, must not be collected again, and must not trigger final mechanic/platform allocation before invoice settlement.
+
+The following conservative handling is also adopted as a safety default pending owner policy: any prepayment exceeding the final invoice total remains a customer liability/credit. It is not revenue and is not allocated to the platform or technician. Refund versus carry-forward requires an explicit customer/owner policy.
+
+## 2. Current source observations at the reviewed baseline
+
+These are source-code observations, not production-state claims:
+
+- `src/app/api/prepay/route.ts` currently computes commission immediately and calls the atomic prepay writer.
+- `src/lib/prepay-atomic.ts` currently records prepayment, commission and technician net pending-wallet effects, including mechanic aggregates. This conflicts with the approved advance-credit rule.
+- `src/app/api/invoices/route.ts` calculates invoice components but does not apply prior prepayment as a credit to the amount due.
+- `src/app/api/invoices/[id]/route.ts` permits sending a draft invoice but does not support invoice cancellation/voiding. Its comments state that `InvoiceStatus` has no `CANCELLED` value.
+- `src/app/api/payments/route.ts` is a simulator path guarded from production. The reviewed flow can mark invoice/job complete but is not a complete invoice settlement allocation lifecycle.
+- `src/app/api/admin/[resource]/[id]/route.ts` deliberately rejects generic payment-status edits with `409 PAYMENT_STATUS_REQUIRES_RECONCILIATION`.
+- The schema has `PaymentStatus.REFUNDED`, but an enum value is not a refund workflow. No first-class refund-attempt / provider-confirmed refund lifecycle was established in this audit.
+
+## 3. Terms and accounting boundaries
+
+- **Invoice gross total:** immutable total payable for a specific issued invoice version, before applying customer advances.
+- **Customer advance:** verified funds received from the customer before final settlement, held as a liability/credit until linked to an invoice and consumed.
+- **Amount due:** invoice gross total minus valid advances applied to that invoice, floored at zero.
+- **Settlement clearing:** temporary accounting boundary receiving the gross invoice settlement value before distribution.
+- **Allocation:** immutable journaled distribution of invoice value to approved beneficiaries/destinations.
+- **Refund requested:** a request has been created; no assertion that money has left the platform.
+- **Refund confirmed:** provider or authorized payment rail has confirmed the exact refund amount and reference.
+- **Compensating journal:** append-only reversal/correction entries linked to the original journal; never deletion or rewriting of the original financial evidence.
+
+Every persisted money amount must satisfy the repository's financial provenance contract: safe integer IRR with `VERIFIED_IRR` provenance before financial use. Unknown, contradictory or unverified amounts must fail closed.
+
+## 4. Core invariants
+
+1. The server derives every invoice, advance, payment, allocation and refund amount. Clients never authoritatively submit amounts or financial statuses.
+2. A prepayment receipt is recorded once and remains traceable by its original payment/receipt identity.
+3. An advance can be applied to at most one invoice, and only up to the remaining unapplied amount.
+4. An advance applied to an invoice reduces the customer's amount due; it is not collected a second time.
+5. The gross invoice is settled and accounted for once. Allocations sum exactly to the eligible gross settlement amount, subject to explicit approved policy and documented rounding.
+6. No commission, technician earning or beneficiary allocation is finalized at prepayment time.
+7. Every allocation, reversal, refund and customer-credit movement is represented by immutable, linked ledger/journal evidence.
+8. No successful payment or refund is inferred from a browser redirect, client claim, local status edit or unverified callback.
+9. Every external payment/refund operation has a durable attempt identity and idempotency key before network I/O.
+10. Replays, concurrent requests, worker retries and duplicate callbacks cannot create duplicate receipts, allocations or refunds.
+11. Invoice versions are immutable once issued or financially referenced. A correction creates a new version/adjustment; it does not overwrite historical amounts.
+12. Cancellation does not erase a payment, advance, invoice or ledger record.
+13. A refund request does not release a customer liability until provider confirmation. Failed/unknown refund outcomes remain reconcilable.
+14. Job status, invoice status, payment status, refund status and ledger state must not be advanced independently into contradictory states.
+15. No production payment, provider activation, payout, migration or movement of funds is authorized by this document.
+
+## 5. Calculation rules
+
+For an invoice version:
+
+`amountDue = max(0, invoiceGrossTotal - appliedAdvanceTotal)`
+
+`unappliedAdvance = receivedAdvanceTotal - appliedAdvanceTotal`
+
+The amount due and advance application must be computed with safe integer IRR arithmetic. A negative amount due is forbidden.
+
+At final settlement:
+
+- Confirm that the sum of valid advances applied to this invoice plus the verified final payment equals the invoice gross total, or exceeds it only as an explicitly recorded customer overpayment.
+- Move the gross invoice value through settlement clearing.
+- Create allocation journal lines according to an approved allocation policy.
+- Keep any excess customer funds as a customer liability/credit until refund or carry-forward policy is selected.
+- Do not create a second revenue event for the prepayment.
+
+The precise allocation formula, commission basis, tax treatment, parts reimbursement, platform share, technician share, discounts and rounding policy remain owner decisions. Do not infer them from current code or environment variables.
+
+## 6. Lifecycle and scenario matrix
+
+| Scenario | Required behavior | Financial result |
+|---|---|---|
+| Cancel before any payment | Validate actor and current job state; atomically transition job/request | No financial journal |
+| Cancel after advance, before invoice | Stop future work; retain receipt; create customer-advance liability; initiate refund only through a separately verified refund process | No commission or technician earnings |
+| Cancel after invoice, before final payment | Void/withdraw the invoice version with reason and actor; retain linked advances as customer credit/liability | No final allocation |
+| Invoice total equals applied advances | Mark amount due as zero; settle only after invoice/advance validation; allocate gross exactly once | No second customer charge |
+| Invoice total exceeds advances | Collect only remaining amount due; after verified payment, settle gross once and allocate | Advance + final payment = gross |
+| Advance exceeds invoice | Apply only up to invoice total; retain excess as customer liability | Excess not allocated |
+| Invoice correction before payment | Supersede by a new immutable version; recompute advance application and amount due; retain old version | No overwritten history |
+| Payment succeeds, then job is cancelled | Cancellation is not a refund; require policy-based refund/adjustment workflow | Original payment and allocation remain |
+| Full refund before allocation | Create refund attempt; on provider confirmation, reverse the corresponding receipt/clearing balance | No allocation |
+| Partial refund before allocation | Refund only validated amount within refundable balance | Remaining balance stays traceable |
+| Refund after allocation | Create compensating journal entries against original allocation; apply approved clawback/negative-balance policy | Never mutate/delete original allocation |
+| Provider refund timeout/unknown result | Keep refund pending/reconciliation-required; query provider using original attempt identity | Do not mark refunded; do not retry as a new refund |
+| Duplicate refund callback/retry | Idempotent event processing and unique provider refund identity | One refund effect only |
+
+## 7. State model proposal
+
+These are proposed domain states, not claims about existing Prisma enums.
+
+### Invoice version
+`DRAFT -> ISSUED -> PARTIALLY_SETTLED -> SETTLED`
+
+Alternative terminal/review states:
+`VOID_REQUESTED | VOIDED | SUPERSEDED | DISPUTED`
+
+### Advance
+`RECEIVED -> AVAILABLE -> PARTIALLY_APPLIED -> FULLY_APPLIED`
+
+Alternative states:
+`REFUND_PENDING | PARTIALLY_REFUNDED | REFUNDED | RECONCILIATION_REQUIRED`
+
+### Refund attempt
+`CREATED -> SUBMISSION_PENDING -> SUBMITTED -> PROVIDER_CONFIRMED`
+
+Alternative/review states:
+`SUBMISSION_FAILED | OUTCOME_UNKNOWN | REJECTED | RECONCILIATION_REQUIRED`
+
+A local timeout is not proof of failure. A provider-confirmed refund is required before marking funds returned.
+
+## 8. Proposed persistence boundaries
+
+Names are candidates; schema design must be checked against SQLite/D1 and PostgreSQL parity before migration.
+
+### InvoiceVersion / InvoiceSnapshot
+- Invoice ID, version number, immutable line-item/component snapshot, gross total, currency/provenance status, pricing version, issue timestamp, actor and superseded/voided linkage.
+- Unique invoice + version.
+- Existing invoice compatibility must be assessed before choosing version table versus immutable snapshot JSON plus normalized lines.
+
+### CustomerAdvance
+- Customer, job, original verified receipt/payment ID, gross received amount, applied amount, unapplied amount, status and timestamps.
+- Unique original receipt association; prevent one receipt being consumed by multiple invoices.
+- Keep the receipt immutable; applications are separate records.
+
+### AdvanceApplication
+- Advance ID, invoice-version ID, amount applied, idempotency key, actor/time and reversal linkage.
+- Unique idempotency key and constraints preventing total applications above received amount or invoice balance.
+
+### Settlement / SettlementAllocation
+- Invoice-version ID, gross total, applied advance total, final payment total, settlement state and policy version.
+- Allocation lines identify beneficiary/destination, amount, calculation basis, policy version and immutable source references.
+- Sum checks and unique settlement identity prevent double allocation.
+
+### LedgerJournal / LedgerJournalLine
+- Append-only journal with source event, idempotency key, currency/provenance, effective time, actor/system identity and reversal link.
+- Debit/credit lines must balance per journal and currency.
+- Existing WalletLedger compatibility and semantics must be audited before introducing or adapting a general ledger.
+
+### RefundAttempt / RefundEvent
+- Original payment/receipt identity, optional settlement/allocation references, requested amount, provider, idempotency key, provider refund identity, status, timestamps and sanitized failure/reconciliation fields.
+- Never store card PAN, CVV, OTP or provider secrets.
+- Refundable balance is derived from verified receipts minus confirmed refunds, not from client input.
+
+### SettlementOutbox
+- Durable, uniquely keyed event created atomically with settlement/refund state transitions.
+- Bounded retries, dead-letter/manual-review state and safe idempotent handlers.
+
+Do not add all candidate models blindly. First map existing WalletTransaction, WalletLedger, PaymentGatewayLog and outbox semantics; reuse only where their invariants genuinely match.
+
+## 9. Required service/API boundaries
+
+- **Advance receipt:** authenticate payer; derive inspection/travel fees from verified server-side sources; create verified receipt + customer liability; unlock permitted communication; do not create commission or technician earnings.
+- **Invoice issue:** freeze invoice version; validate provenance; apply eligible advances exactly once; calculate amount due; require customer approval where applicable.
+- **Payment initiation:** create durable attempt before provider network call; amount comes from invoice amount due; no client-supplied amount.
+- **Payment verification:** server-to-server verification; exact amount/provider/order matching; idempotent success; atomic payment record + settlement/outbox.
+- **Settlement worker/service:** verify all receipt components; clear gross invoice amount; create allocations once using approved policy; release no funds until hold/release policy is approved.
+- **Cancellation/void:** enforce role/state matrix; preserve all financial evidence; route outstanding advances and payments into customer liability/refund review.
+- **Refund initiation:** enforce refundable balance, original payment linkage, role approval and idempotency; persist before provider network I/O.
+- **Refund verification/reconciliation:** server-to-server confirmation; append compensating journal; never mark refunded on request alone.
+- **Read APIs:** show customer amount due, applied advance, unapplied credit, payment and refund statuses from authoritative persisted records with financial masking.
+
+## 10. Required tests and acceptance gates
+
+### Arithmetic and provenance
+- Reject fractional, negative, unsafe-integer, unverified or non-IRR money.
+- Test exact equality, zero due, partial advance, excess advance and maximum safe integer boundaries.
+- Verify all displayed and persisted amounts remain integer IRR.
+
+### Idempotency and concurrency
+- Two concurrent advance applications cannot consume the same balance.
+- Two final-payment callbacks cannot create duplicate Payment or Settlement.
+- Worker replay cannot duplicate allocation or wallet credit.
+- Duplicate refund request/callback cannot create a second refund.
+- Reusing an idempotency key with a different payer, invoice, amount or purpose returns conflict.
+
+### Lifecycle
+- Cover every scenario in §6, including cancellation before/after advance, before/after invoice, after payment, partial/full refund and invoice supersession.
+- Ensure job completion/warranty cannot occur before the required settlement/approval policy says so.
+- Ensure refund and cancellation cannot independently mutate the same financial balance without a compare-and-set boundary.
+
+### Accounting
+- Every journal balances.
+- Allocation sum equals approved settlement gross.
+- Customer advance liability is reduced only by application or provider-confirmed refund.
+- Refunds after allocation create linked compensating entries.
+- Historical records are never silently rewritten.
+
+### Release gates
+1. Owner approves all commercial policy decisions in §11.
+2. Schema and atomicity design passes SQLite/D1 and PostgreSQL parity review.
+3. Unit, integration, concurrency, replay and failure-injection tests pass.
+4. Provider sandbox payment and refund roundtrips pass, including timeout and duplicate callback cases.
+5. Backup/restore, reconciliation and operational runbook evidence exists.
+6. Production readiness is separately reviewed. CI success alone is insufficient.
+
+## 11. Explicit owner decisions still required
+
+The engineering team must not invent these values or policies:
+
+- Beneficiary list and allocation formula for labor, parts, travel, inspection, emergency work and tax.
+- Commission percentage and the exact base to which it applies.
+- Whether commission is earned at invoice settlement, after warranty/hold, or at another explicitly approved event.
+- Cancellation fee rules by lifecycle stage, actor and reason.
+- Who bears gateway fees and whether they are refundable.
+- Refund eligibility, approval authority, timelines and customer communication.
+- Whether customer excess credit is refunded automatically, offered as carry-forward credit, or requires customer choice.
+- Treatment of parts already purchased/installed and work already performed when cancelled.
+- Tax calculation, tax beneficiary and refund/credit-note treatment.
+- Rounding policy for any percentage allocation.
+- Whether final settlement requires customer confirmation in addition to provider payment verification.
+
+Until approved, the implementation must fail closed for any action that depends on an unresolved policy. The conservative excess-advance liability rule in §1 remains the safe default.
+
+## 12. Implementation sequence (no production activation)
+
+1. **Contract approval:** approve the two confirmed rules and resolve §11 policy decisions.
+2. **Existing-record mapping:** document how current prepay transactions, wallet ledger entries, aggregates, payments and invoices map to the proposed accounting boundaries. Do not rewrite history.
+3. **Domain services and schema design:** define immutable advance, invoice snapshot, settlement, allocation, refund and journal contracts; test D1/PostgreSQL atomicity before migration.
+4. **Prepayment correction:** stop early commission/technician earnings; preserve receipt and communication unlock; record customer advance liability.
+5. **Invoice crediting:** link advance applications to immutable invoice versions and derive amount due.
+6. **Gross-first settlement:** implement verified payment, clearing, policy-driven allocation and idempotent outbox.
+7. **Cancellation and refunds:** implement void, refund attempts, provider confirmation, compensating journals and reconciliation.
+8. **Operational evidence:** add reports, alerts, reconciliation tools, backup/restore and runbooks.
+9. **Staged release:** sandbox only, then separately approved production readiness. No live provider activation or money movement without explicit authorization.
+
+## 13. Non-goals and safety boundaries
+
+- No live payment or refund provider activation.
+- No production database migration or historical financial conversion.
+- No payout, withdrawal or transfer of funds.
+- No changes to `main`.
+- No automatic commission, tax, cancellation-fee or refund policy inference.
+- No claim of production readiness from source review or CI alone.
