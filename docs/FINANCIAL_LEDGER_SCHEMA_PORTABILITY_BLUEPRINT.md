@@ -3,7 +3,7 @@
 **Status:** Design-only proposal; no schema or migration is authorized by this document.  
 **Related contracts:** `INVOICE_SETTLEMENT_CANCELLATION_REFUND_CONTRACT.md` §15–16; `LEDGER_JOURNAL_POSTING_ENGINE_CONTRACT.md`.  
 **Financial source baseline:** `4dfdeec9b4a7684818eed23bbfa801454d9a9a82`.  
-**Adapter-test source inspected:** PR #277 head `b7ad1e5b775d5a9ca2f790dcb830d3f0b84b4596` (cumulative test branch; includes prior adapter-test work).
+**Adapter-test source inspected:** PR #277 head `a8c836395c378e71187f62fb16afec8d7767c6fb` (cumulative test branch; includes prior adapter-test work).
 
 ## 1. Purpose and non-goals
 
@@ -115,7 +115,7 @@ The node:sqlite emulator, direct D1 binding Worker, PrismaD1 Worker and PostgreS
 
 The tests above prove provider/runtime primitives and isolated adapter-contract behavior; they do **not** prove that an application-ready journal posting service exists:
 
-- The Wrangler local-D1 journal Worker is a test-only harness. It imports and calls validateBalancedJournal and canonicalizeJournalDraft, accepts a complete balanced draft, persists the ordered lines and checks header/line/POSTED change counts. A per-attempt posting token prevents a retry from appending lines to a pre-existing DRAFT; a seeded incomplete record is tested to fail closed. It still accepts test-provided account IDs and idempotency keys; it does not resolve a production chart of accounts, create outbox events, or call any application payment/prepayment route.
+- The Wrangler local-D1 journal Worker is a test-only harness. It imports and calls validateBalancedJournal and canonicalizeJournalDraft, accepts a complete balanced draft, persists the ordered lines and checks header/line/POSTED change counts. A per-attempt posting token prevents a retry from appending lines to a pre-existing DRAFT; a seeded incomplete record is tested to fail closed. The Worker verifies actual persisted line count and exact debit/credit totals before reporting success. It still accepts test-provided account IDs and idempotency keys; it does not resolve a production chart of accounts, create outbox events, or call any application payment/prepayment route.
 - The node:sqlite test is a serialized batch emulator; it is supplemental and not evidence of Cloudflare D1 runtime behavior.
 - The PostgreSQL transaction test uses test-owned tables and raw Prisma transaction calls. It covers header/line/POSTED rollback and concurrent retries, but it does not yet test outbox rows, production account resolution, source receipt verification, or application orchestration.
 - The PrismaD1 and PostgreSQL generated-model tests each prove isolated BigInt field behavior and uniqueness only. They are not migrations or validations of the application's current Prisma financial models.
