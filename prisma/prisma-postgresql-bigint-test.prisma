@@ -2,7 +2,7 @@
 // Does not modify the application schema or migration history.
 generator client {
   provider = "prisma-client-js"
-  output   = "../tests/generated/prisma-postgresql-bigint"
+  output   = "../node_modules/.prisma/prisma-postgresql-bigint"
 }
 
 datasource db {
