@@ -62,6 +62,10 @@ jobs:
       
       - name: Generate Prisma Client
         run: bunx prisma generate
+      - name: Generate isolated PostgreSQL BigInt test client
+        run: bunx prisma generate --schema prisma/prisma-postgresql-bigint-test.prisma
+        env:
+          DATABASE_URL: postgresql://mekanix:mekanix_test@localhost:5432/mekanix_test
         env:
           DATABASE_URL: postgresql://mekanix:mekanix_test@localhost:5432/mekanix_test
       
