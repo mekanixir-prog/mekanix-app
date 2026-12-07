@@ -105,13 +105,13 @@ The current adapter test PRs establish different levels of evidence:
 - PR #275 adds a test-only Worker against Wrangler's actual local D1 binding (workerd/Miniflare). The cumulative PR #277 current-head CI run passed exact safe-integer persistence, duplicate replay, conflicting idempotency payload, 12 concurrent duplicate requests and rollback after each of four batch-write boundaries.
 - PR #277 adds a separate generated Prisma Client with `engineType = "client"` and runs the repository's pinned `@prisma/adapter-d1` inside a Wrangler local Worker. The current PR head CI passed maximum safe-integer BigInt round-trip, read-back on a separate Worker request, exact value above 32-bit range, unique-key conflict surfaced by Prisma, and rejection above the approved JavaScript safe-integer business bound.
 - PR #271's PostgreSQL CI path runs the Prisma transaction adapter against a PostgreSQL service, stores `BIGINT` amounts using Prisma raw-query parameters, reads them back exactly, and tests same-key replay, conflicting fingerprints, rollback at header/line/posted boundaries, and concurrent duplicate delivery. The prior PR #277 head passed these PostgreSQL tests; the latest head re-runs them.
-- PR #277 adds a second isolated PostgreSQL schema/client and a model-level `create`/`findUnique` BigInt test for maximum-safe and above-32-bit values plus unique-key enforcement. The test is included in both standard CI and PostgreSQL CI generation paths. All three model-level tests passed in PostgreSQL CI on PR #277 head `5eef6d4421121998fbec457ecc5d4985f2472ce3`; latest head re-runs the same isolated test.
+- PR #277 adds a second isolated PostgreSQL schema/client and a model-level `create`/`findUnique` BigInt test for maximum-safe and above-32-bit values plus unique-key enforcement. The test is included in both standard CI and PostgreSQL CI generation paths. All three model-level tests passed in PostgreSQL CI on PR #277 head `684ee983cc0e06ab21e5bfb0341c45f51f376a42`; the latest completed green head also passed the full PostgreSQL CI, and head `b7ad1e5b775d5a9ca2f790dcb830d3f0b84b4596` re-runs the same isolated test.
 - These are local/CI proofs only. They do not prove that remote D1 or production PostgreSQL has the same schema, that production has applied any migration, or that live financial data is valid.
 
 The node:sqlite emulator, direct D1 binding Worker, PrismaD1 Worker and PostgreSQL Prisma transaction/model tests are complementary proofs. All new probe tables are isolated test-owned tables and do not alter or migrate the application schema.
 
 
-### Scope limits of the current green test suite
+### Scope limits of the isolated test suite
 
 The tests above prove provider/runtime primitives and isolated adapter-contract behavior; they do **not** prove that an application-ready journal posting service exists:
 
@@ -176,10 +176,10 @@ A separate historical audit document, `docs/AUDIT_D1_PRISMA.md`, describes missi
 ## 8. Acceptance gates before implementation
 
 - [ ] Owner-approved allocation, commission, tax, discount, cancellation, refund, excess-credit and release policies.
-- [x] Generated Prisma BigInt model round-trip on PostgreSQL (PR #277; PostgreSQL CI passed three model-level tests on head `684ee983cc0e06ab21e5bfb0341c45f51f376a42`).
+- [x] Generated Prisma BigInt model round-trip on PostgreSQL (PR #277; three model-level tests passed on head `684ee983cc0e06ab21e5bfb0341c45f51f376a42`; latest completed green head also passed PostgreSQL CI).
 - [x] Wrangler local-D1 batch atomicity, rollback and 12-request concurrency proof against the Wrangler/workerd local binding (test-only harness; see scope limits above).
-- [x] PrismaD1 generated-model BigInt behavior on Wrangler local D1 (PR #277 current-head CI passed; isolated probe only).
-- [x] PostgreSQL test-table transaction replay, conflict, rollback and 12-request concurrency proof (PR #277 current-head PostgreSQL CI passed; no outbox/application orchestration coverage yet).
+- [x] PrismaD1 generated-model BigInt behavior on Wrangler local D1 (PR #277 latest completed green head passed; isolated probe only; new head re-runs this).
+- [x] PostgreSQL test-table transaction replay, conflict, rollback and 12-request concurrency proof (latest completed green PR #277 head passed; no outbox/application orchestration coverage yet; new head re-runs this).
 - [ ] Migration parity from empty databases for both providers.
 - [ ] Receipt verification, reconciliation and outbox lifecycle design approved.
 - [ ] Historical-data mapping and cutover plan separately approved.
