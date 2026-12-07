@@ -49,6 +49,13 @@ if [[ -n "$(git status --porcelain --untracked-files=all)" ]]; then
   exit 1
 fi
 
+# Git can hide modified tracked files when assume-unchanged or skip-worktree
+# index bits are set. Reject those index states instead of trusting status.
+if git ls-files -v | grep -Eq '^[a-zS] '; then
+  echo "Refusing production deployment: Git index contains assume-unchanged or skip-worktree entries."
+  exit 1
+fi
+
 WALLET_RELEASE_EXPECTED_COMMIT_SHA="$(git rev-parse HEAD)"
 export WALLET_RELEASE_EXPECTED_COMMIT_SHA
 echo "Verifying signed backup, restore, reconciliation and independent approval evidence..."
