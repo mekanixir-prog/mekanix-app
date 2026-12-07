@@ -152,5 +152,73 @@ if [[ -e "$WALLET_RELEASE_TEST_MARKER" ]]; then
   exit 1
 fi
 
-echo "Production wallet Worker deploy guard rejects missing evidence, missing database ID, missing opt-in, untracked source, modified tracked source and hidden Git index states before invoking the verifier."
+# A clean operator checkout must deploy from a detached checkout of the
+# approved commit, not from the mutable original worktree. The dry-run stub
+# deliberately mutates the original source after snapshot creation; the final
+# deploy stub must still see the committed source in its isolated worktree.
+CLEAN_REPO="$TMP_DIR/clean-repo"
+mkdir -p "$CLEAN_REPO/scripts" "$CLEAN_REPO/workers/wallet-release" "$CLEAN_REPO/src/lib"
+cp "$DEPLOY_SCRIPT" "$CLEAN_REPO/scripts/deploy-wallet-release-production.sh"
+cp "$REPO_DIR/scripts/verify-wallet-release-evidence.mjs" "$CLEAN_REPO/scripts/verify-wallet-release-evidence.mjs"
+cp "$REPO_DIR/wrangler.wallet-release.production.toml" "$CLEAN_REPO/wrangler.wallet-release.production.toml"
+cp "$REPO_DIR/wrangler.toml" "$CLEAN_REPO/wrangler.toml"
+printf 'export const fixture = "fixture-original";\\n' > "$CLEAN_REPO/workers/wallet-release/index.ts"
+printf 'export const fixture = "module";\\n' > "$CLEAN_REPO/src/lib/wallet-release-d1.ts"
+git -C "$CLEAN_REPO" init -q
+git -C "$CLEAN_REPO" config user.email "wallet-release-test@example.invalid"
+git -C "$CLEAN_REPO" config user.name "Wallet release snapshot test"
+git -C "$CLEAN_REPO" add .
+git -C "$CLEAN_REPO" commit -qm "approved immutable deployment fixture"
+
+cat > "$TMP_DIR/bin/bun" <<'STUB'
+#!/usr/bin/env bash
+printf 'bun|%s|%s\\n' "$PWD" "$*" >> "$WALLET_RELEASE_TEST_MARKER"
+exit 0
+STUB
+cat > "$TMP_DIR/bin/bunx" <<'STUB'
+#!/usr/bin/env bash
+printf 'bunx|%s|%s\\n' "$PWD" "$*" >> "$WALLET_RELEASE_TEST_MARKER"
+case "$*" in
+  *"whoami"*)
+    printf '%s\\n' "$WALLET_RELEASE_PRODUCTION_ACCOUNT_ID"
+    ;;
+  *"--dry-run"*)
+    printf '\\n// changed only in mutable original checkout\\n' >> "$WALLET_RELEASE_TEST_ORIGINAL_REPO/workers/wallet-release/index.ts"
+    ;;
+  *"deploy --config"*)
+    grep -Fq 'fixture-original' "$PWD/workers/wallet-release/index.ts" || {
+      echo "Deploy did not use the committed snapshot source" >&2
+      exit 88
+    }
+    ;;
+esac
+exit 0
+STUB
+chmod +x "$TMP_DIR/bin/bun" "$TMP_DIR/bin/bunx"
+: > "$WALLET_RELEASE_TEST_MARKER"
+export WALLET_RELEASE_TEST_ORIGINAL_REPO="$CLEAN_REPO"
+ACCOUNT_ID="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+output="$TMP_DIR/immutable-snapshot.log"
+env -i PATH="$PATH" HOME="$HOME" WALLET_RELEASE_TEST_MARKER="$WALLET_RELEASE_TEST_MARKER" \\
+  WALLET_RELEASE_TEST_ORIGINAL_REPO="$CLEAN_REPO" \\
+  "${base_env[@]}" ALLOW_WALLET_RELEASE_PRODUCTION_DEPLOY=YES \\
+  WALLET_RELEASE_PRODUCTION_DATABASE_ID=f8dbaaf3-4c6b-40d5-9dce-ecaa839780e2 \\
+  WALLET_RELEASE_PRODUCTION_ACCOUNT_ID="$ACCOUNT_ID" \\
+  bash "$CLEAN_REPO/scripts/deploy-wallet-release-production.sh" >"$output" 2>&1 || {
+    echo "Expected clean deployment to succeed using the detached approved checkout:" >&2
+    cat "$output" >&2
+    exit 1
+  }
+if ! grep -Fq 'bunx|*/mekanix-wallet-release-deploy.' "$WALLET_RELEASE_TEST_MARKER"; then
+  echo "Expected Wrangler stub to run from the isolated deployment checkout" >&2
+  cat "$WALLET_RELEASE_TEST_MARKER" >&2
+  exit 1
+fi
+if ! grep -Fq 'fixture-original' "$CLEAN_REPO/workers/wallet-release/index.ts" || \\
+   ! grep -Fq 'changed only in mutable original checkout' "$CLEAN_REPO/workers/wallet-release/index.ts"; then
+  echo "Snapshot isolation regression test did not mutate the original checkout as expected" >&2
+  exit 1
+fi
+
+echo "Production wallet Worker deploy guard rejects missing evidence, missing database ID, missing opt-in, untracked source, modified tracked source and hidden Git index states; clean deployments use a detached commit checkout isolated from subsequent mutations to the operator worktree."
 
