@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { validateBalancedJournal, type JournalDraftInput } from "@/lib/finance/ledger-journal";
+import { canonicalizeJournalDraft, validateBalancedJournal, type JournalDraftInput } from "@/lib/finance/ledger-journal";
 
 function validDraft(overrides: Partial<JournalDraftInput> = {}): JournalDraftInput {
   return {
@@ -124,5 +124,59 @@ describe("double-entry journal draft validation", () => {
     const before = structuredClone(draft);
     validateBalancedJournal(draft);
     expect(draft).toEqual(before);
+  });
+});
+
+
+describe("journal draft canonicalization", () => {
+  it("creates deterministic canonical JSON and encodes IRR as a decimal string", () => {
+    const result = canonicalizeJournalDraft(validDraft());
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const parsed = JSON.parse(result.canonical);
+    expect(parsed.schemaVersion).toBe(1);
+    expect(parsed.lines[0].amountIrr).toBe("125000");
+    expect(typeof parsed.lines[0].amountIrr).toBe("string");
+    expect(parsed).not.toHaveProperty("journalId");
+    expect(parsed).not.toHaveProperty("idempotencyKey");
+  });
+
+  it("does not fingerprint generated IDs, idempotency keys or display-only memo text", () => {
+    const base = validDraft();
+    const first = canonicalizeJournalDraft(base);
+    const changed = canonicalizeJournalDraft({
+      ...base,
+      journalId: "journal-retry-002",
+      idempotencyKey: "retry-key-002",
+      lines: base.lines.map((line) => ({ ...line, memo: "different display memo" })),
+    });
+    expect(first.ok).toBe(true);
+    expect(changed).toEqual(first);
+  });
+
+  it("preserves line order because line order is part of the posting fingerprint", () => {
+    const base = validDraft();
+    const normal = canonicalizeJournalDraft(base);
+    const reversed = canonicalizeJournalDraft({ ...base, lines: [...base.lines].reverse() });
+    expect(normal.ok).toBe(true);
+    expect(reversed.ok).toBe(true);
+    if (!normal.ok || !reversed.ok) return;
+    expect(reversed.canonical).not.toBe(normal.canonical);
+  });
+
+  it("includes the reversal link and normalizes an absent link to null", () => {
+    const normal = canonicalizeJournalDraft(validDraft());
+    const reversal = canonicalizeJournalDraft(validDraft({ reversalOfJournalId: "journal-original" }));
+    expect(normal.ok).toBe(true);
+    expect(reversal.ok).toBe(true);
+    if (!normal.ok || !reversal.ok) return;
+    expect(JSON.parse(normal.canonical).reversalOfJournalId).toBeNull();
+    expect(JSON.parse(reversal.canonical).reversalOfJournalId).toBe("journal-original");
+    expect(reversal.canonical).not.toBe(normal.canonical);
+  });
+
+  it("returns the validator's error without canonicalizing invalid drafts", () => {
+    expect(canonicalizeJournalDraft(validDraft({ currency: "USD" })))
+      .toEqual({ ok: false, code: "INVALID_CURRENCY" });
   });
 });
