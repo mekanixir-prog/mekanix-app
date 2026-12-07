@@ -27,6 +27,15 @@ require_evidence_setting "WALLET_RELEASE_EVIDENCE_PUBLIC_KEY_SHA256"
 require_evidence_setting "WALLET_RELEASE_ALLOWED_APPROVER_IDS"
 require_evidence_setting "WALLET_RELEASE_APPROVER_KEYS_JSON"
 
+# Resolve the evidence bundle before changing into the detached worktree so
+# both absolute and operator-relative protected paths retain their meaning.
+if [[ ! -d "$WALLET_RELEASE_EVIDENCE_DIR" ]]; then
+  echo "Refusing production deployment: WALLET_RELEASE_EVIDENCE_DIR must point to an existing evidence directory."
+  exit 1
+fi
+WALLET_RELEASE_EVIDENCE_DIR="$(cd "$WALLET_RELEASE_EVIDENCE_DIR" && pwd -P)"
+export WALLET_RELEASE_EVIDENCE_DIR
+
 if [[ -z "${WALLET_RELEASE_PRODUCTION_DATABASE_ID:-}" ]]; then
   echo "Set WALLET_RELEASE_PRODUCTION_DATABASE_ID to the production D1 ID independently verified in Cloudflare."
   exit 1
