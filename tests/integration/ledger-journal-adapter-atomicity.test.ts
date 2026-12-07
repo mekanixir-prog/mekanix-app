@@ -34,8 +34,8 @@ function makeDraft(label: string, amount = Number.MAX_SAFE_INTEGER): Draft {
 }
 function validate(input: Draft) {
   if (!input.sourceId.trim() || !input.idempotencyKey.trim() || input.lines.length < 2) throw new Error("INVALID_DRAFT");
-  let debit = 0n;
-  let credit = 0n;
+  let debit = BigInt(0);
+  let credit = BigInt(0);
   for (const line of input.lines) {
     if (!line.accountId.trim() || !line.sourceId.trim() || !Number.isSafeInteger(line.amount) || line.amount <= 0) throw new Error("INVALID_LINE");
     if (line.side === "DEBIT") debit += BigInt(line.amount);
