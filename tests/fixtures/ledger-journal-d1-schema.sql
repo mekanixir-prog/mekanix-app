@@ -5,6 +5,7 @@ CREATE TABLE IF NOT EXISTS "JournalTestHeader" (
   "sourceId" TEXT NOT NULL,
   "idempotencyKey" TEXT NOT NULL UNIQUE,
   "fingerprint" TEXT NOT NULL,
+  "postingToken" TEXT NOT NULL,
   "status" TEXT NOT NULL CHECK ("status" IN ('DRAFT', 'POSTED')),
   "debitTotal" INTEGER NOT NULL CHECK ("debitTotal" > 0),
   "creditTotal" INTEGER NOT NULL CHECK ("creditTotal" > 0)
