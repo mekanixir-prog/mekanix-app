@@ -162,8 +162,8 @@ cp "$DEPLOY_SCRIPT" "$CLEAN_REPO/scripts/deploy-wallet-release-production.sh"
 cp "$REPO_DIR/scripts/verify-wallet-release-evidence.mjs" "$CLEAN_REPO/scripts/verify-wallet-release-evidence.mjs"
 cp "$REPO_DIR/wrangler.wallet-release.production.toml" "$CLEAN_REPO/wrangler.wallet-release.production.toml"
 cp "$REPO_DIR/wrangler.toml" "$CLEAN_REPO/wrangler.toml"
-printf 'export const fixture = "fixture-original";\\n' > "$CLEAN_REPO/workers/wallet-release/index.ts"
-printf 'export const fixture = "module";\\n' > "$CLEAN_REPO/src/lib/wallet-release-d1.ts"
+printf 'export const fixture = "fixture-original";\n' > "$CLEAN_REPO/workers/wallet-release/index.ts"
+printf 'export const fixture = "module";\n' > "$CLEAN_REPO/src/lib/wallet-release-d1.ts"
 git -C "$CLEAN_REPO" init -q
 git -C "$CLEAN_REPO" config user.email "wallet-release-test@example.invalid"
 git -C "$CLEAN_REPO" config user.name "Wallet release snapshot test"
@@ -172,18 +172,18 @@ git -C "$CLEAN_REPO" commit -qm "approved immutable deployment fixture"
 
 cat > "$TMP_DIR/bin/bun" <<'STUB'
 #!/usr/bin/env bash
-printf 'bun|%s|%s\\n' "$PWD" "$*" >> "$WALLET_RELEASE_TEST_MARKER"
+printf 'bun|%s|%s\n' "$PWD" "$*" >> "$WALLET_RELEASE_TEST_MARKER"
 exit 0
 STUB
 cat > "$TMP_DIR/bin/bunx" <<'STUB'
 #!/usr/bin/env bash
-printf 'bunx|%s|%s\\n' "$PWD" "$*" >> "$WALLET_RELEASE_TEST_MARKER"
+printf 'bunx|%s|%s\n' "$PWD" "$*" >> "$WALLET_RELEASE_TEST_MARKER"
 case "$*" in
   *"whoami"*)
-    printf '%s\\n' "$WALLET_RELEASE_PRODUCTION_ACCOUNT_ID"
+    printf '%s\n' "$WALLET_RELEASE_PRODUCTION_ACCOUNT_ID"
     ;;
   *"--dry-run"*)
-    printf '\\n// changed only in mutable original checkout\\n' >> "$WALLET_RELEASE_TEST_ORIGINAL_REPO/workers/wallet-release/index.ts"
+    printf '\n// changed only in mutable original checkout\n' >> "$WALLET_RELEASE_TEST_ORIGINAL_REPO/workers/wallet-release/index.ts"
     ;;
   *"deploy --config"*)
     grep -Fq 'fixture-original' "$PWD/workers/wallet-release/index.ts" || {
@@ -199,11 +199,11 @@ chmod +x "$TMP_DIR/bin/bun" "$TMP_DIR/bin/bunx"
 export WALLET_RELEASE_TEST_ORIGINAL_REPO="$CLEAN_REPO"
 ACCOUNT_ID="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 output="$TMP_DIR/immutable-snapshot.log"
-env -i PATH="$PATH" HOME="$HOME" WALLET_RELEASE_TEST_MARKER="$WALLET_RELEASE_TEST_MARKER" \\
-  WALLET_RELEASE_TEST_ORIGINAL_REPO="$CLEAN_REPO" \\
-  "${base_env[@]}" ALLOW_WALLET_RELEASE_PRODUCTION_DEPLOY=YES \\
-  WALLET_RELEASE_PRODUCTION_DATABASE_ID=f8dbaaf3-4c6b-40d5-9dce-ecaa839780e2 \\
-  WALLET_RELEASE_PRODUCTION_ACCOUNT_ID="$ACCOUNT_ID" \\
+env -i PATH="$PATH" HOME="$HOME" WALLET_RELEASE_TEST_MARKER="$WALLET_RELEASE_TEST_MARKER" \
+  WALLET_RELEASE_TEST_ORIGINAL_REPO="$CLEAN_REPO" \
+  "${base_env[@]}" ALLOW_WALLET_RELEASE_PRODUCTION_DEPLOY=YES \
+  WALLET_RELEASE_PRODUCTION_DATABASE_ID=f8dbaaf3-4c6b-40d5-9dce-ecaa839780e2 \
+  WALLET_RELEASE_PRODUCTION_ACCOUNT_ID="$ACCOUNT_ID" \
   bash "$CLEAN_REPO/scripts/deploy-wallet-release-production.sh" >"$output" 2>&1 || {
     echo "Expected clean deployment to succeed using the detached approved checkout:" >&2
     cat "$output" >&2
@@ -214,7 +214,7 @@ if ! grep -Fq 'bunx|/tmp/mekanix-wallet-release-deploy.' "$WALLET_RELEASE_TEST_M
   cat "$WALLET_RELEASE_TEST_MARKER" >&2
   exit 1
 fi
-if ! grep -Fq 'fixture-original' "$CLEAN_REPO/workers/wallet-release/index.ts" || \\
+if ! grep -Fq 'fixture-original' "$CLEAN_REPO/workers/wallet-release/index.ts" || \
    ! grep -Fq 'changed only in mutable original checkout' "$CLEAN_REPO/workers/wallet-release/index.ts"; then
   echo "Snapshot isolation regression test did not mutate the original checkout as expected" >&2
   exit 1
