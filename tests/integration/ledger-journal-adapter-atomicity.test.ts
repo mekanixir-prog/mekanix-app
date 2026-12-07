@@ -85,12 +85,12 @@ async function postD1(d1: ReturnType<typeof makeD1>["d1"], input: Draft) {
   const totals = validate(input);
   const statements: Array<{ sql: string; values: unknown[] }> = [];
   const add = (sql: string, ...values: unknown[]) => statements.push({ sql, values });
-  add('INSERT INTO "JournalTestHeader" ("id","sourceId","idempotencyKey","fingerprint","status","debitTotal","creditTotal") VALUES (?,?,?,? ,\\'DRAFT\\',?,?) ON CONFLICT("idempotencyKey") DO NOTHING',
+  add('INSERT INTO "JournalTestHeader" ("id","sourceId","idempotencyKey","fingerprint","status","debitTotal","creditTotal") VALUES (?,?,?,? ,\'DRAFT\',?,?) ON CONFLICT("idempotencyKey") DO NOTHING',
     input.id,input.sourceId,input.idempotencyKey,input.fingerprint,totals.debit,totals.credit);
   input.lines.forEach((line,index)=>add(
-    'INSERT INTO "JournalTestLine" ("id","journalId","ordinal","accountId","side","amount","sourceId") SELECT ?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM "JournalTestHeader" WHERE "id"=? AND "fingerprint"=? AND "status"=\\'DRAFT\\')',
+    'INSERT INTO "JournalTestLine" ("id","journalId","ordinal","accountId","side","amount","sourceId") SELECT ?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM "JournalTestHeader" WHERE "id"=? AND "fingerprint"=? AND "status"=\'DRAFT\')',
     input.id+":line:"+index,input.id,index,line.accountId,line.side,BigInt(line.amount),line.sourceId,input.id,input.fingerprint));
-  add('UPDATE "JournalTestHeader" SET "status"=\\'POSTED\\' WHERE "id"=? AND "fingerprint"=? AND "status"=\\'DRAFT\\' AND (SELECT COUNT(*) FROM "JournalTestLine" WHERE "journalId"=?)=?',
+  add('UPDATE "JournalTestHeader" SET "status"=\'POSTED\' WHERE "id"=? AND "fingerprint"=? AND "status"=\'DRAFT\' AND (SELECT COUNT(*) FROM "JournalTestLine" WHERE "journalId"=?)=?',
     input.id,input.fingerprint,input.id,input.lines.length);
   const results = await d1.batch(statements);
   return results[0]?.meta.changes === 1;
@@ -117,7 +117,7 @@ async function postPrisma(db: RawDb, input: Draft, postgres: boolean, fail?: Fai
     const headerValues = [input.id,input.sourceId,input.idempotencyKey,input.fingerprint,totals.debit,totals.credit];
     const inserted = await tx.$executeRawUnsafe(
       'INSERT INTO "JournalTestHeader" ("id","sourceId","idempotencyKey","fingerprint","status","debitTotal","creditTotal") VALUES (' +
-      marks(4,postgres) + ',\\'DRAFT\\',' + (postgres ? "$5,$6" : "?,?") + ') ON CONFLICT("idempotencyKey") DO NOTHING',
+      marks(4,postgres) + ',\'DRAFT\',' + (postgres ? "$5,$6" : "?,?") + ') ON CONFLICT("idempotencyKey") DO NOTHING',
       ...headerValues);
     if (fail === "header") throw new Error("INJECTED_AFTER_HEADER");
     const p = (n: number) => postgres ? "$" + n : "?";
@@ -136,7 +136,7 @@ async function postPrisma(db: RawDb, input: Draft, postgres: boolean, fail?: Fai
       if (fail === (i === 0 ? "line1" : "line2")) throw new Error("INJECTED_AFTER_LINE");
     }
     const updated = await tx.$executeRawUnsafe(
-      'UPDATE "JournalTestHeader" SET "status"=\\'POSTED\\' WHERE "id"='+p(1)+' AND "fingerprint"='+p(2)+' AND "status"=\\'DRAFT\\' AND (SELECT COUNT(*) FROM "JournalTestLine" WHERE "journalId"='+p(3)+')='+p(4),
+      'UPDATE "JournalTestHeader" SET "status"=\'POSTED\' WHERE "id"='+p(1)+' AND "fingerprint"='+p(2)+' AND "status"=\'DRAFT\' AND (SELECT COUNT(*) FROM "JournalTestLine" WHERE "journalId"='+p(3)+')='+p(4),
       input.id,input.fingerprint,input.id,input.lines.length);
     if (updated !== 1) throw new Error("POST_ASSERTION_FAILED");
     if (fail === "posted") throw new Error("INJECTED_AFTER_POSTED");
@@ -181,8 +181,9 @@ describe.skipIf(!hasPrismaDb)("Prisma SQLite/PostgreSQL transaction adapter",()=
   beforeAll(async()=>ensurePrismaTables(prisma,isPg));
   afterAll(async()=>{
     try {
-      await prisma.$executeRawUnsafe('DELETE FROM "JournalTestLine" WHERE "journalId" IN (SELECT "id" FROM "JournalTestHeader" WHERE "idempotencyKey" LIKE $1)',"journal-adapter:"+runId+":%");
-      await prisma.$executeRawUnsafe('DELETE FROM "JournalTestHeader" WHERE "idempotencyKey" LIKE $1',"journal-adapter:"+runId+":%");
+      const cleanupParam = isPg ? "$1" : "?";
+      await prisma.$executeRawUnsafe('DELETE FROM "JournalTestLine" WHERE "journalId" IN (SELECT "id" FROM "JournalTestHeader" WHERE "idempotencyKey" LIKE ' + cleanupParam + ')',"journal-adapter:"+runId+":%");
+      await prisma.$executeRawUnsafe('DELETE FROM "JournalTestHeader" WHERE "idempotencyKey" LIKE ' + cleanupParam,"journal-adapter:"+runId+":%");
     } finally { await prisma.$disconnect(); }
   });
   it("stores exact safe-integer IRR amounts beyond 32-bit and treats replay as no-op",async()=>{
@@ -198,7 +199,7 @@ describe.skipIf(!hasPrismaDb)("Prisma SQLite/PostgreSQL transaction adapter",()=
   it("rejects a conflicting payload that reuses an idempotency key",async()=>{
     const input=makeDraft("prisma-conflict",400);
     expect(await postPrisma(prisma,input,isPg)).toBe(true);
-    await expect(postPrisma(prisma,{...input,sourceId:input.sourceId+"-different"},isPg)).rejects.toThrow("IDEMPOTENCY_CONFLICT");
+    await expect(postPrisma(prisma,{...input,sourceId:input.sourceId+"-different",fingerprint:input.fingerprint+"-different"},isPg)).rejects.toThrow("IDEMPOTENCY_CONFLICT");
     expect(await prismaCounts(prisma,input,isPg)).toEqual({headers:1,lines:2});
   });
   it.each(["header","line1","line2","posted"] as Failure[])("rolls back after injected failure at %s",async point=>{
