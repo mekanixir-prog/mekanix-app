@@ -68,7 +68,7 @@ Configure these only in the protected production deployment environment; never c
 - `WALLET_RELEASE_PRODUCTION_DATABASE_ID`
 - `WALLET_RELEASE_PRODUCTION_ACCOUNT_ID`
 
-The guard first requires a clean Git working tree (no staged, unstaged, or untracked files), then derives the expected commit SHA from the checked-out Git revision. This prevents local source changes from being deployed under an approval for a different commit. The signed manifest and signed approval must both bind to that exact SHA and the configured production D1 database ID.
+The guard first requires a clean Git working tree (no staged, unstaged, or untracked files) and rejects Git index entries marked `assume-unchanged` or `skip-worktree`, which can otherwise hide tracked-file modifications from ordinary status output. It then derives the expected commit SHA from the checked-out Git revision. This prevents local source changes from being deployed under an approval for a different commit. The signed manifest and signed approval must both bind to that exact SHA and the configured production D1 database ID.
 
 ### Cryptographic key separation
 
