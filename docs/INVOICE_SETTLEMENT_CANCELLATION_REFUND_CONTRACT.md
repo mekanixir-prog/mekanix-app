@@ -501,3 +501,109 @@ Do not calculate wallet credit from Invoice.total, Job.netEarnings, Wallet.total
 - Post-allocation refund is blocked for manual review until clawback policy is approved.
 - Outbox replay creates one wallet credit per technician allocation.
 - D1 and PostgreSQL tests produce equivalent outcomes under concurrency, retry, injected failure and rollback.
+
+
+## 16. Implementation blueprint and schema corrections
+
+This section refines the proposal after inspecting the current Prisma schema and the actual Prisma/D1 writers on the contract branch. It remains a design-only change.
+
+### 16.1 Critical amount-type correction
+
+The candidate field `amountIrr integer` in §15.5 must **not** be implemented as Prisma `Int`. Prisma `Int` maps to a signed 32-bit database integer on PostgreSQL and can overflow well below the repository's safe-integer IRR ceiling.
+
+Preferred candidate:
+- Use Prisma `BigInt` for persisted integer IRR journal amounts and balances, backed by SQLite/D1 INTEGER and PostgreSQL BIGINT.
+- Keep the business contract bounded to `0 < amount <= Number.MAX_SAFE_INTEGER`; reject values outside that range even though the storage type can hold more.
+- Convert to/from JavaScript `number` only through a single checked adapter; serialize API amounts as decimal strings where JSON BigInt serialization would otherwise fail.
+- Prove Prisma SQLite, PrismaD1/D1 and PostgreSQL adapter parity before adopting this type. If the deployed adapter cannot safely support BigInt, use an explicitly bounded exact Decimal representation instead; never fall back to 32-bit Int or floating-point arithmetic.
+
+Every journal line remains strictly positive and integer-valued. Debit/credit side is a separate enum, never encoded by a signed amount.
+
+### 16.2 Existing schema constraints that shape the design
+
+1. `Payment.invoiceId` is nullable but unique. It permits at most one Payment row per invoice, so it cannot represent an invoice paid by multiple verified receipts, a prepayment plus final payment, or partial payment attempts.
+2. `PaymentGatewayLog` already records gateway, purpose, amount, status, reference, and optional `paymentId`; however, its purpose is a generic string and its callback payload is a raw string. It is not a normalized immutable receipt/application/refund model and must not be overloaded as one.
+3. `Invoice.jobId` is unique and the Invoice has mutable component fields plus a status enum. It does not provide immutable issued versions or a void/reissue chain.
+4. `Wallet` is technician-scoped (`technicianId @unique`); `WalletTransaction` and `WalletLedger` are wallet-scoped. Their relations cascade with Wallet deletion. They are unsuitable as platform-wide journal accounts and should not become the customer advance ledger.
+5. Existing financial writers use both Prisma interactive transactions and D1 transactional batches with explicit compare-and-set / one-row assertions. The new posting service must follow this repository-specific pattern, not assume a generic transaction abstraction is automatically portable.
+6. Existing prepay writes `Job.prepayPaid`, `platformCommission`, `netEarnings`, two wallet transactions, two wallet ledger rows and three wallet aggregates in one atomic unit. It does not create a `Payment` or provider-verified receipt. The route itself is a simulator and production-blocked. The consistency validator proves the internal record set only, not cash receipt.
+
+### 16.3 Recommended domain boundaries
+
+Do not force all events into the current `Payment` model. Introduce purpose-specific records with explicit identity:
+
+- **PaymentAttempt**: a request to collect or refund funds; provider, purpose, idempotency key, amount, currency, lifecycle status and sanitized provider references. Attempt creation precedes network I/O.
+- **PaymentReceipt**: immutable provider-verified incoming receipt; unique provider transaction identity; payer, purpose, amount, currency, verified timestamp and source attempt. A receipt is the authoritative root for an advance or invoice payment.
+- **CustomerAdvance**: one liability root per verified advance receipt. It references the receipt and customer/job; its remaining balance is derived from immutable applications and reversals. A cached aggregate may exist only if transactionally maintained and reconcilable.
+- **AdvanceApplication**: immutable consumption of part of one advance against one immutable invoice snapshot. Reversal is a separate linked record, not an update or deletion.
+- **InvoiceSnapshot**: immutable version of all priced components, integer IRR amounts, pricing version, provenance and issue event. Void/reissue creates linked records; it never edits the issued snapshot.
+- **Settlement**: one settlement attempt per invoice snapshot, including gross, verified advance applications, verified final receipts, approved policy version and posting state.
+- **SettlementAllocation**: immutable, server-derived allocation rows linked to the posted journal lines. Beneficiary identities and amounts must be policy-derived, never client-supplied.
+- **RefundAttempt / RefundConfirmation**: request and provider-confirmed result are separate events. The confirmation references the exact original receipt and provider refund identity. A timeout or ambiguous provider response stays pending/reconciliation-required, not refunded.
+
+Existing `Payment` remains a compatibility/read model during transition. Do not remove its unique invoice relation or repurpose it until all consumers and historical dependencies have been inventoried. New multi-receipt flows must not be forced through that one-to-one constraint.
+
+### 16.4 Posting service: single trusted boundary
+
+Create one internal posting service (name provisional: `postBalancedJournal`) used by all financial event handlers. It must:
+
+1. Validate event provenance, IRR currency, safe integer amounts, source identity and idempotency key.
+2. Validate every line has one side and a positive amount; require at least two lines.
+3. Sum debit and credit totals using exact integer arithmetic; reject if unequal.
+4. Insert journal header and lines in one atomic transaction/batch.
+5. Transition DRAFT to POSTED only after all validations and inserts succeed.
+6. Make source-event/idempotency uniqueness part of the database write boundary; duplicate delivery returns the existing committed result or a deterministic conflict, never a second posting.
+7. Prevent updates/deletes of posted journals through service permissions and API design. Corrections use linked reversal journals.
+8. Emit outbox events in the same commit as the posted journal when a downstream wallet action is required.
+
+A balance read must be derived from posted journal lines only. DRAFT, rejected, pending-provider, or reconciliation-required records never affect posted balances.
+
+### 16.5 Event-to-journal execution order
+
+| Business event | Required precondition | Journal effect | Wallet effect |
+|---|---|---|---|
+| Advance received | Provider verification succeeded; receipt identity unique | Dr gateway clearing / Cr customer advance liability | None |
+| Advance applied | Receipt verified; invoice snapshot fixed; remaining balances guarded | Dr customer advance liability / Cr invoice settlement clearing | None |
+| Final invoice payment received | Provider verification succeeded; receipt tied to invoice settlement | Dr gateway clearing / Cr invoice settlement clearing | None |
+| Invoice settlement allocated | Applied advance + verified final receipts = invoice gross; allocation policy approved | Dr invoice settlement clearing / Cr approved destinations totaling gross | Only the technician allocation may enqueue a separate wallet escrow event |
+| Excess advance retained | Verified receipt exceeds invoice amount | No allocation of excess; liability remains open | None |
+| Advance refund confirmed | Provider confirms refund against original receipt | Dr customer advance liability / Cr gateway clearing (or cash settlement according to evidence) | None |
+| Post-allocation refund | Explicit approved clawback/recovery policy and reconciled original allocation | Linked compensating journals only | No automatic technician debit until policy and recovery mechanism are approved |
+
+The exact debit/credit account for provider settlement must reflect whether the provider has merely verified the payment or whether funds have reached the platform bank account. Do not label a provider-verified amount as bank-settled cash.
+
+### 16.6 Required code and test work before schema implementation
+
+Implementation should be split into independently reviewable steps:
+
+1. Add pure integer/IRR journal validation helpers and exhaustive unit tests; no database changes.
+2. Add adapter-level atomic posting tests for Prisma SQLite, D1 and PostgreSQL, including duplicate idempotency, concurrent posting, injected failure after each write and rollback.
+3. Add schema models and migrations only after BigInt/Decimal adapter compatibility is proven.
+4. Add verified receipt ingestion, with provider network calls outside DB transactions and idempotent verification.
+5. Add customer advance receipt and application services; verify partial applications, concurrency, reversal and excess liability.
+6. Add immutable invoice snapshot and void/reissue lifecycle; do not mutate issued invoice values.
+7. Add settlement and allocation services only after beneficiary policy, rounding and parts/tax treatment are approved.
+8. Add refund attempt/confirmation lifecycle; keep ambiguous outcomes in reconciliation review.
+9. Add outbox-to-technician-wallet integration from an approved technician allocation only.
+10. Add reconciliation reports and a feature-flagged cutover for new events; historical backfill remains a separate approved project.
+
+### 16.7 Explicit blockers before money-affecting implementation
+
+The following decisions are not answered by the two confirmed owner rules and must not be inferred:
+
+- What exact invoice components form the allocation basis, and who receives each component?
+- Whether/when a platform allocation is revenue or a payable, and the legal/accounting treatment.
+- Whether tax applies, its basis, rounding, and who is responsible for it.
+- Whether parts are paid to the technician, platform, or supplier; evidence required for supplier payables.
+- Commission basis, rate, rounding and recognition event.
+- Cancellation eligibility and any fee/refund consequences at each job/invoice state.
+- Refund authorization roles, provider capabilities, retry window and handling of partial/ambiguous refunds.
+- Post-allocation clawback and negative-balance recovery policy.
+- Whether unused customer credit is refunded automatically, retained, or carried forward after a defined period.
+- Whether technician hold/vesting timing remains the current 12-hour rule for newly settled work.
+
+Until these decisions are approved, the implementation can safely build pure validation, schema-neutral tests, and non-posting read/reconciliation tooling. It must not post beneficiary allocations, calculate a new commission, issue refunds, or move money.
+
+### 16.8 Verification boundary
+
+This refinement is based on repository source and schema at the PR head recorded in the PR metadata. It is not a production database inspection. No production data, provider receipts, bank settlement evidence, or historical row counts were accessed. No migration, runtime code change, provider activation, payout, refund, merge, or deployment was performed.
