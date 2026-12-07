@@ -219,6 +219,11 @@ if ! grep -Fq 'fixture-original' "$CLEAN_REPO/workers/wallet-release/index.ts" |
   echo "Snapshot isolation regression test did not mutate the original checkout as expected" >&2
   exit 1
 fi
+if git -C "$CLEAN_REPO" worktree list --porcelain | grep -Fq '/tmp/mekanix-wallet-release-deploy.'; then
+  echo "Temporary deployment worktree registration was not cleaned up" >&2
+  git -C "$CLEAN_REPO" worktree list --porcelain >&2
+  exit 1
+fi
 
 echo "Production wallet Worker deploy guard rejects missing evidence, missing database ID, missing opt-in, untracked source, modified tracked source and hidden Git index states; clean deployments use a detached commit checkout isolated from subsequent mutations to the operator worktree."
 
