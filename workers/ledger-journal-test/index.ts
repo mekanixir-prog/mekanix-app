@@ -66,13 +66,13 @@ export default {
 
       const statements = [
         statement(env,
-          'INSERT INTO "JournalTestHeader" ("id","sourceId","idempotencyKey","fingerprint","status","debitTotal","creditTotal") VALUES (?,?,?,? ,\\'DRAFT\\',?,?) ON CONFLICT("idempotencyKey") DO NOTHING',
+          'INSERT INTO "JournalTestHeader" ("id","sourceId","idempotencyKey","fingerprint","status","debitTotal","creditTotal") VALUES (?,?,?,? ,\'DRAFT\',?,?) ON CONFLICT("idempotencyKey") DO NOTHING',
           body.journalId, body.sourceId, body.idempotencyKey, body.fingerprint, body.amountIrr, body.amountIrr),
         ...lines.map(line => statement(env,
-          'INSERT INTO "JournalTestLine" ("id","journalId","ordinal","accountId","side","amount","sourceId") SELECT ?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM "JournalTestHeader" WHERE "id"=? AND "fingerprint"=? AND "status"=\\'DRAFT\\')',
+          'INSERT INTO "JournalTestLine" ("id","journalId","ordinal","accountId","side","amount","sourceId") SELECT ?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM "JournalTestHeader" WHERE "id"=? AND "fingerprint"=? AND "status"=\'DRAFT\')',
           line.id, body.journalId, line.ordinal, line.accountId, line.side, body.amountIrr, body.sourceId, body.journalId, body.fingerprint)),
         statement(env,
-          'UPDATE "JournalTestHeader" SET "status"=\\'POSTED\\' WHERE "id"=? AND "fingerprint"=? AND "status"=\\'DRAFT\\' AND (SELECT COUNT(*) FROM "JournalTestLine" WHERE "journalId"=?)=2',
+          'UPDATE "JournalTestHeader" SET "status"=\'POSTED\' WHERE "id"=? AND "fingerprint"=? AND "status"=\'DRAFT\' AND (SELECT COUNT(*) FROM "JournalTestLine" WHERE "journalId"=?)=2',
           body.journalId, body.fingerprint, body.journalId),
       ];
 
