@@ -338,3 +338,114 @@ describe("Outbox V2 event identity", () => {
     expect(() => deriveOutboxEventKeyV2("posting:1", -1, "EVENT_A", 1)).toThrow();
   });
 });
+
+
+describe("Posting Envelope V2 canonical field coverage", () => {
+  it("changes canonical bytes for every source and policy identity field", () => {
+    const base = validEnvelope();
+    const baseline = canonical(base);
+    const mutations: Array<(value: PostingEnvelopeV2) => void> = [
+      (value) => { value.posting.postingKey = "invoice:invoice-002:settlement"; value.outbox.forEach((event, index) => {
+        event.eventKey = deriveOutboxEventKeyV2(value.posting.postingKey, index, event.eventType, event.eventSchemaVersion);
+      }); },
+      (value) => { value.posting.sourceEventKey = "invoice-snapshot:snapshot-002:settle"; },
+      (value) => { value.posting.eventType = "INVOICE_ADJUSTMENT"; },
+      (value) => { value.posting.source.type = "CreditNoteSnapshot"; },
+      (value) => { value.posting.source.id = "invoice-002"; },
+      (value) => { value.posting.source.versionOrSnapshotId = "snapshot-001-v2"; },
+      (value) => { value.posting.policy!.policyId = "other-policy"; },
+      (value) => { value.posting.policy!.policyVersionId = "settlement-policy-v4"; },
+      (value) => { value.posting.policy!.policyContentDigest = "sha256:other-digest"; },
+      (value) => { value.posting.reversalOfJournalId = "journal-original"; },
+    ];
+
+    for (const mutate of mutations) {
+      const changed = structuredClone(base);
+      mutate(changed);
+      expect(validatePostingEnvelopeV2(changed).ok).toBe(true);
+      expect(canonical(changed)).not.toBe(baseline);
+    }
+  });
+
+  it("changes canonical bytes for every journal-line accounting field", () => {
+    const base = validEnvelope();
+    const baseline = canonical(base);
+    const mutations: Array<(value: PostingEnvelopeV2) => void> = [
+      (value) => { value.journal.lines[0].accountCode = "OTHER_CLEARING"; },
+      (value) => {
+        value.journal.lines[0].side = "CREDIT";
+        value.journal.lines[1].side = "DEBIT";
+      },
+      (value) => {
+        value.journal.lines[0].amountIrr = "125001";
+        value.journal.lines[1].amountIrr = "125001";
+      },
+      (value) => { value.journal.lines[0].sourceRecordType = "InvoiceSnapshot"; },
+      (value) => { value.journal.lines[0].sourceRecordId = "snapshot-001-v2"; },
+      (value) => {
+        value.journal.lines.reverse();
+        value.journal.lines.forEach((line, index) => { line.lineNumber = index + 1; });
+      },
+    ];
+
+    for (const mutate of mutations) {
+      const changed = structuredClone(base);
+      mutate(changed);
+      expect(validatePostingEnvelopeV2(changed).ok).toBe(true);
+      expect(canonical(changed)).not.toBe(baseline);
+    }
+  });
+
+  it("changes canonical bytes for every outbox publication field", () => {
+    const base = validEnvelope();
+    const baseline = canonical(base);
+    const mutations: Array<(value: PostingEnvelopeV2) => void> = [
+      (value) => {
+        value.outbox[0].eventType = "SETTLEMENT_RECONCILED";
+        value.outbox[0].eventKey = deriveOutboxEventKeyV2(
+          value.posting.postingKey, 0, value.outbox[0].eventType, value.outbox[0].eventSchemaVersion,
+        );
+      },
+      (value) => {
+        value.outbox[0].eventSchemaVersion = 2;
+        value.outbox[0].eventKey = deriveOutboxEventKeyV2(
+          value.posting.postingKey, 0, value.outbox[0].eventType, value.outbox[0].eventSchemaVersion,
+        );
+      },
+      (value) => { value.outbox[0].aggregateType = "Settlement"; },
+      (value) => { value.outbox[0].aggregateId = "settlement-002"; },
+      (value) => { value.outbox[0].payload = { journalRef: "journal-ref-002" }; },
+      (value) => {
+        value.outbox[0].eventKey = deriveOutboxEventKeyV2(
+          value.posting.postingKey, 0, value.outbox[0].eventType, value.outbox[0].eventSchemaVersion,
+        ) + ":changed";
+      },
+    ];
+
+    for (const mutate of mutations) {
+      const changed = structuredClone(base);
+      mutate(changed);
+      if (validatePostingEnvelopeV2(changed).ok) {
+        expect(canonical(changed)).not.toBe(baseline);
+      } else {
+        expect(canonicalizePostingEnvelopeV2(changed).ok).toBe(false);
+      }
+    }
+  });
+
+  it("rejects non-IRR and unverified financial provenance as hard accounting invariants", () => {
+    const wrongCurrency = validEnvelope();
+    (wrongCurrency.posting as { currency: string }).currency = "USD";
+    expect(validatePostingEnvelopeV2(wrongCurrency)).toMatchObject({
+      ok: false,
+      code: "INVALID_POSTING",
+    });
+
+    const wrongProvenance = validEnvelope();
+    (wrongProvenance.posting as { financialUnitStatus: string }).financialUnitStatus = "UNVERIFIED";
+    expect(validatePostingEnvelopeV2(wrongProvenance)).toMatchObject({
+      ok: false,
+      code: "INVALID_POSTING",
+    });
+  });
+});
