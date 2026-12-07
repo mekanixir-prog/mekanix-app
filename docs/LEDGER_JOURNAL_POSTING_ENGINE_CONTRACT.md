@@ -158,7 +158,8 @@ Requirements:
 - No `--remote` test command.
 - No separate read-then-write idempotency preflight.
 - Validate every returned `meta.changes` count.
-- After an insert conflict, read the existing header and compare fingerprint/state before returning `REPLAYED` or `IDEMPOTENCY_CONFLICT`.
+- Include a server-generated per-attempt posting token in the header insert. Conditional line inserts and the POSTED compare-and-set must require that exact token, so a retry that collides on the idempotency key cannot append lines to an existing DRAFT record.
+- After an insert conflict, read the existing header and compare fingerprint/state before returning `REPLAYED` or `IDEMPOTENCY_CONFLICT`; an existing non-POSTED header is `INCOMPLETE_EXISTING` and must remain unchanged.
 - A batch error must roll back all statements. A conditional no-op or unexpected change count must not be reported as a successful post; mark it as an invariant failure and reconcile the test-owned DRAFT record if the database semantics allowed the batch to commit.
 - Verify the exact deployed `@prisma/adapter-d1` version only where Prisma is used; journal persistence should use the explicitly tested D1 binding contract unless an adapter transaction guarantee is proven.
 
