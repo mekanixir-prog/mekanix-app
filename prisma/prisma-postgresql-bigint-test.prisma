@@ -1,0 +1,19 @@
+// Test-only Prisma schema for PostgreSQL BigInt model round-trip.
+// Does not modify the application schema or migration history.
+generator client {
+  provider = "prisma-client-js"
+  output   = "../tests/generated/prisma-postgresql-bigint"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model PrismaPostgresBigIntProbe {
+  id             String @id
+  amountIrr      BigInt
+  idempotencyKey String @unique
+
+  @@map("PrismaPostgresBigIntProbe")
+}
