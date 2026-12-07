@@ -102,9 +102,10 @@ The current adapter test PRs establish different levels of evidence:
 
 - PR #270 validates the proposed journal draft in memory; its unit suite includes 17 journal validation tests.
 - PR #271 exercises test-owned persistence tables, idempotency, conflicting payloads and injected rollback failures. Its D1 path uses a `node:sqlite` batch emulator; its Prisma transaction path runs against CI-selected SQLite/PostgreSQL.
-- Neither result proves that PrismaD1 serializes and reads Prisma `BigInt` values correctly on an actual Cloudflare D1 binding.
+- PR #275 adds a test-only Worker against Wrangler's actual local D1 binding (workerd/Miniflare). Its CI job passed exact safe-integer persistence, duplicate replay, conflicting idempotency payload, 12 concurrent duplicate requests and rollback after each of four batch-write boundaries.
+- The PR #275 result proves direct local D1 binding batch behavior. It still does **not** prove that PrismaD1 serializes and reads Prisma `BigInt` values correctly on an actual Cloudflare D1 binding.
 
-Before introducing Prisma financial models, add an isolated Wrangler local-D1 test for the actual D1 binding and a separate PrismaD1 adapter test for BigInt read/write, safe-integer boundaries, duplicate keys and failure behavior. A node:sqlite emulator is useful but is not a substitute for either runtime test.
+Before introducing Prisma financial models, add a separate PrismaD1 adapter test for BigInt read/write, safe-integer boundaries and query behavior. The node:sqlite emulator and direct D1 binding Worker are complementary proofs; neither substitutes for the PrismaD1 adapter test.
 
 ## 5. Atomic posting strategy: provider-specific adapters, one domain contract
 
