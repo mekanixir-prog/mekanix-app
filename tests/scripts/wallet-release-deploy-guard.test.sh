@@ -219,7 +219,7 @@ if ! grep -Fq 'fixture-original' "$CLEAN_REPO/workers/wallet-release/index.ts" |
   echo "Snapshot isolation regression test did not mutate the original checkout as expected" >&2
   exit 1
 fi
-if git -C "$CLEAN_REPO" worktree list --porcelain | grep -Fq '/tmp/mekanix-wallet-release-deploy.'; then
+if git -C "$CLEAN_REPO" worktree list --porcelain | grep -Fq "${TMPDIR:-/tmp}/mekanix-wallet-release-deploy."; then
   echo "Temporary deployment worktree registration was not cleaned up" >&2
   git -C "$CLEAN_REPO" worktree list --porcelain >&2
   exit 1
