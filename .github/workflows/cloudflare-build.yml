@@ -38,6 +38,10 @@ on:
       - 'tests/types/node-sqlite.d.ts'
       - 'scripts/wallet-release-staging-fixture.sh'
       - 'scripts/test-wallet-release-local-d1.sh'
+      - 'workers/ledger-journal-test/**'
+      - 'wrangler.ledger-journal-test.toml'
+      - 'tests/fixtures/ledger-journal-d1-*.sql'
+      - 'scripts/test-ledger-journal-local-d1.sh'
       - 'scripts/wallet-release-staging-*.sql'
       - 'src/**'
       - 'tests/integration/idempotent-create-flows-d1-sqlite.test.ts'
@@ -109,6 +113,11 @@ jobs:
         run: |
           bash -n scripts/test-wallet-release-local-d1.sh
           bash scripts/test-wallet-release-local-d1.sh
+
+      - name: Exercise journal posting against isolated local D1
+        run: |
+          bash -n scripts/test-ledger-journal-local-d1.sh
+          bash scripts/test-ledger-journal-local-d1.sh
 
       - name: Build Cloudflare Worker
         env:
