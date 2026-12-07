@@ -104,6 +104,8 @@ Rules:
 6. A repeated key with a different fingerprint is an `IDEMPOTENCY_CONFLICT`; it must never be treated as success.
 7. A key found with a non-POSTED journal is an integrity failure requiring reconciliation, not an invitation to append missing lines silently.
 
+The pure domain module now provides `canonicalizeJournalDraft` version 1. It validates first, preserves line order, encodes each IRR amount as a base-10 string, and returns deterministic canonical JSON (not a hash). Version 1 deliberately excludes `journalId`, `idempotencyKey` and display-only `memo`; it includes event/source identity, currency/provenance, reversal link and ordered accounting lines. The orchestration layer is responsible for hashing these exact bytes. Future additions such as policy version and outbox identity require an explicit canonical schema-version change.
+
 The key must be derived from a trusted source event or server operation. Client-supplied idempotency strings may be retained as correlation metadata, but cannot be the sole accounting identity.
 
 ## 5. Shared posting outcomes
