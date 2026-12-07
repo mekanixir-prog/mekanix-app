@@ -166,7 +166,7 @@ bunx wrangler@4.148.0 deploy --dry-run --config "$DEPLOY_CONFIG"
 # Catch unexpected writes or source changes caused during the dry-run build.
 if [[ "$(git -C "$DEPLOY_DIR" rev-parse HEAD)" != "$WALLET_RELEASE_EXPECTED_COMMIT_SHA" ]] || \
    [[ -n "$(git -C "$DEPLOY_DIR" status --porcelain --untracked-files=all)" ]] || \
-   git -C "$DEPLOY_DIR" diff --quiet "$WALLET_RELEASE_EXPECTED_COMMIT_SHA" --; then
+   ! git -C "$DEPLOY_DIR" diff --quiet "$WALLET_RELEASE_EXPECTED_COMMIT_SHA" --; then
   echo "Refusing deployment: isolated source snapshot changed during Wrangler dry-run."
   exit 1
 fi
