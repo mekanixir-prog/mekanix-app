@@ -1,7 +1,7 @@
 # MEKANIX — Financial Ledger Schema Portability Blueprint
 
 **Status:** Design-only proposal; no schema or migration is authorized by this document.  
-**Related contract:** `INVOICE_SETTLEMENT_CANCELLATION_REFUND_CONTRACT.md` §15–16.  
+**Related contracts:** `INVOICE_SETTLEMENT_CANCELLATION_REFUND_CONTRACT.md` §15–16; `LEDGER_JOURNAL_POSTING_ENGINE_CONTRACT.md`.  
 **Financial source baseline:** `4dfdeec9b4a7684818eed23bbfa801454d9a9a82`.  
 **Adapter-test source inspected:** PR #271 head `8b0621c5043ea864084655a34226204d12dc63aa`.
 
@@ -103,10 +103,12 @@ The current adapter test PRs establish different levels of evidence:
 - PR #270 validates the proposed journal draft in memory; its unit suite includes 17 journal validation tests.
 - PR #271 exercises test-owned persistence tables, idempotency, conflicting payloads and injected rollback failures. Its D1 path uses a `node:sqlite` batch emulator; its Prisma transaction path runs against CI-selected SQLite/PostgreSQL.
 - PR #275 adds a test-only Worker against Wrangler's actual local D1 binding (workerd/Miniflare). Its CI job passed exact safe-integer persistence, duplicate replay, conflicting idempotency payload, 12 concurrent duplicate requests and rollback after each of four batch-write boundaries.
-- PR #276 adds a separate generated Prisma Client with `engineType = "client"` and runs the repository's `@prisma/adapter-d1` inside a Wrangler local Worker. The CI job passed on commit `d135901680f757b340be0401d3b36f6fa7d79ed6`: maximum safe-integer BigInt round-trip, read-back on a separate Worker request, exact value above 32-bit range, unique-key conflict surfaced by Prisma, and rejection above the approved JavaScript safe-integer business bound.
-- This is direct evidence for PrismaD1 + SQLite/D1 BigInt serialization on the tested adapter version and local Worker runtime. It is not evidence that remote D1 has the same schema, that production has applied any migration, or that PostgreSQL Prisma BigInt behavior has been tested by this probe.
+- PR #277 adds a separate generated Prisma Client with `engineType = "client"` and runs the repository's pinned `@prisma/adapter-d1` inside a Wrangler local Worker. The adapter test passed on the prior PR head; the current PR head re-runs it alongside the full CI suite. It verifies maximum safe-integer BigInt round-trip, read-back on a separate Worker request, exact value above 32-bit range, unique-key conflict surfaced by Prisma, and rejection above the approved JavaScript safe-integer business bound.
+- PR #271's PostgreSQL CI path runs the Prisma transaction adapter against a PostgreSQL service, stores `BIGINT` amounts using Prisma raw-query parameters, reads them back exactly, and tests same-key replay, conflicting fingerprints, rollback at header/line/posted boundaries, and concurrent duplicate delivery. The PostgreSQL CI run passed on PR #277's prior head.
+- PR #277 adds a second isolated PostgreSQL schema/client and a model-level `create`/`findUnique` BigInt test for maximum-safe and above-32-bit values plus unique-key enforcement. The test is now included in both standard CI and PostgreSQL CI generation paths; its result is pending on the latest PR head.
+- These are local/CI proofs only. They do not prove that remote D1 or production PostgreSQL has the same schema, that production has applied any migration, or that live financial data is valid.
 
-The node:sqlite emulator, direct D1 binding Worker and PrismaD1 Worker are complementary proofs. The isolated Prisma probe does not alter or migrate the application schema.
+The node:sqlite emulator, direct D1 binding Worker, PrismaD1 Worker and PostgreSQL Prisma transaction/model tests are complementary proofs. All new probe tables are isolated test-owned tables and do not alter or migrate the application schema.
 
 ## 5. Atomic posting strategy: provider-specific adapters, one domain contract
 
@@ -164,9 +166,9 @@ A separate historical audit document, `docs/AUDIT_D1_PRISMA.md`, describes missi
 ## 8. Acceptance gates before implementation
 
 - [ ] Owner-approved allocation, commission, tax, discount, cancellation, refund, excess-credit and release policies.
-- [ ] Exact Prisma BigInt ↔ SQLite/D1 ↔ PostgreSQL round-trip proof.
+- [ ] Generated Prisma BigInt model round-trip on PostgreSQL (PR #277 test added; CI result pending).
 - [ ] Wrangler local-D1 batch atomicity, rollback and concurrency proof.
-- [x] PrismaD1 adapter behavior proof on Wrangler local D1 (PR #276; exact CI head commit recorded above).
+- [x] PrismaD1 adapter behavior proof on Wrangler local D1 (PR #277; prior-head CI passed, latest-head rerun in progress).
 - [ ] PostgreSQL concurrency and rollback proof.
 - [ ] Migration parity from empty databases for both providers.
 - [ ] Receipt verification, reconciliation and outbox lifecycle design approved.
