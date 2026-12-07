@@ -209,7 +209,7 @@ env -i PATH="$PATH" HOME="$HOME" WALLET_RELEASE_TEST_MARKER="$WALLET_RELEASE_TES
     cat "$output" >&2
     exit 1
   }
-if ! grep -Fq 'bunx|*/mekanix-wallet-release-deploy.' "$WALLET_RELEASE_TEST_MARKER"; then
+if ! grep -Fq 'bunx|/tmp/mekanix-wallet-release-deploy.' "$WALLET_RELEASE_TEST_MARKER"; then
   echo "Expected Wrangler stub to run from the isolated deployment checkout" >&2
   cat "$WALLET_RELEASE_TEST_MARKER" >&2
   exit 1
