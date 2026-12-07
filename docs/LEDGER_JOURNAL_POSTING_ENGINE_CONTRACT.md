@@ -106,6 +106,8 @@ Rules:
 
 The pure domain module now provides `canonicalizeJournalDraft` version 1. It validates first, preserves line order, encodes each IRR amount as a base-10 string, and returns deterministic canonical JSON (not a hash). Version 1 deliberately excludes `journalId`, `idempotencyKey` and display-only `memo`; it includes event/source identity, currency/provenance, reversal link and ordered accounting lines. The orchestration layer is responsible for hashing these exact bytes. Future additions such as policy version and outbox identity require an explicit canonical schema-version change.
 
+**Important limitation:** version 1 is only a draft-level canonical representation. The current input type uses `accountId` rather than the proposed immutable `accountCode`, and has no `policyVersionId` or `outboxEvents`; those fields therefore are not represented. It is not yet a complete posting-envelope fingerprint and must not be used as the persisted idempotency fingerprint for financial posting. Before that use, define a versioned posting-envelope type that includes the resolved stable account identity, approved policy version where applicable, and stable outbox event identities, then add parity tests proving that every accounting-significant field changes the canonical bytes. The current green D1 Worker is a separate test harness and does not call this serializer or validator.
+
 The key must be derived from a trusted source event or server operation. Client-supplied idempotency strings may be retained as correlation metadata, but cannot be the sole accounting identity.
 
 ## 5. Shared posting outcomes
