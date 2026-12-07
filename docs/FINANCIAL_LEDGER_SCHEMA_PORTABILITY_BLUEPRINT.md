@@ -3,7 +3,7 @@
 **Status:** Design-only proposal; no schema or migration is authorized by this document.  
 **Related contracts:** `INVOICE_SETTLEMENT_CANCELLATION_REFUND_CONTRACT.md` §15–16; `LEDGER_JOURNAL_POSTING_ENGINE_CONTRACT.md`.  
 **Financial source baseline:** `4dfdeec9b4a7684818eed23bbfa801454d9a9a82`.  
-**Adapter-test source inspected:** PR #277 head `5eef6d4421121998fbec457ecc5d4985f2472ce3` (cumulative test branch; includes prior adapter-test work).
+**Adapter-test source inspected:** PR #277 head `b7ad1e5b775d5a9ca2f790dcb830d3f0b84b4596` (cumulative test branch; includes prior adapter-test work).
 
 ## 1. Purpose and non-goals
 
@@ -104,8 +104,8 @@ The current adapter test PRs establish different levels of evidence:
 - PR #271 exercises test-owned persistence tables, idempotency, conflicting payloads and injected rollback failures. Its D1 path uses a `node:sqlite` batch emulator; its Prisma transaction path runs against CI-selected SQLite/PostgreSQL.
 - PR #275 adds a test-only Worker against Wrangler's actual local D1 binding (workerd/Miniflare). The cumulative PR #277 current-head CI run passed exact safe-integer persistence, duplicate replay, conflicting idempotency payload, 12 concurrent duplicate requests and rollback after each of four batch-write boundaries.
 - PR #277 adds a separate generated Prisma Client with `engineType = "client"` and runs the repository's pinned `@prisma/adapter-d1` inside a Wrangler local Worker. The current PR head CI passed maximum safe-integer BigInt round-trip, read-back on a separate Worker request, exact value above 32-bit range, unique-key conflict surfaced by Prisma, and rejection above the approved JavaScript safe-integer business bound.
-- PR #271's PostgreSQL CI path runs the Prisma transaction adapter against a PostgreSQL service, stores `BIGINT` amounts using Prisma raw-query parameters, reads them back exactly, and tests same-key replay, conflicting fingerprints, rollback at header/line/posted boundaries, and concurrent duplicate delivery. The current PR #277 PostgreSQL CI run passed these tests.
-- PR #277 adds a second isolated PostgreSQL schema/client and a model-level `create`/`findUnique` BigInt test for maximum-safe and above-32-bit values plus unique-key enforcement. The test is included in both standard CI and PostgreSQL CI generation paths. All three model-level tests passed in PostgreSQL CI on current PR #277 head `5eef6d4421121998fbec457ecc5d4985f2472ce3`.
+- PR #271's PostgreSQL CI path runs the Prisma transaction adapter against a PostgreSQL service, stores `BIGINT` amounts using Prisma raw-query parameters, reads them back exactly, and tests same-key replay, conflicting fingerprints, rollback at header/line/posted boundaries, and concurrent duplicate delivery. The prior PR #277 head passed these PostgreSQL tests; the latest head re-runs them.
+- PR #277 adds a second isolated PostgreSQL schema/client and a model-level `create`/`findUnique` BigInt test for maximum-safe and above-32-bit values plus unique-key enforcement. The test is included in both standard CI and PostgreSQL CI generation paths. All three model-level tests passed in PostgreSQL CI on PR #277 head `5eef6d4421121998fbec457ecc5d4985f2472ce3`; latest head re-runs the same isolated test.
 - These are local/CI proofs only. They do not prove that remote D1 or production PostgreSQL has the same schema, that production has applied any migration, or that live financial data is valid.
 
 The node:sqlite emulator, direct D1 binding Worker, PrismaD1 Worker and PostgreSQL Prisma transaction/model tests are complementary proofs. All new probe tables are isolated test-owned tables and do not alter or migrate the application schema.
@@ -115,7 +115,7 @@ The node:sqlite emulator, direct D1 binding Worker, PrismaD1 Worker and PostgreS
 
 The tests above prove provider/runtime primitives and isolated adapter-contract behavior; they do **not** prove that an application-ready journal posting service exists:
 
-- The Wrangler local-D1 journal Worker is a test-only harness. It accepts a test-supplied fingerprint and one amount, then writes a hard-coded two-line debit/credit pair. It does not import validateBalancedJournal or canonicalizeJournalDraft, resolve a chart of accounts, create outbox events, or call any application payment/prepayment route.
+- The Wrangler local-D1 journal Worker is a test-only harness. It now imports and calls validateBalancedJournal through canonicalizeJournalDraft, accepts a complete balanced draft, persists the supplied ordered lines and checks header/line/POSTED change counts. It still accepts test-provided account IDs and idempotency keys; it does not resolve a production chart of accounts, create outbox events, or call any application payment/prepayment route.
 - The node:sqlite test is a serialized batch emulator; it is supplemental and not evidence of Cloudflare D1 runtime behavior.
 - The PostgreSQL transaction test uses test-owned tables and raw Prisma transaction calls. It covers header/line/POSTED rollback and concurrent retries, but it does not yet test outbox rows, production account resolution, source receipt verification, or application orchestration.
 - The PrismaD1 and PostgreSQL generated-model tests each prove isolated BigInt field behavior and uniqueness only. They are not migrations or validations of the application's current Prisma financial models.
