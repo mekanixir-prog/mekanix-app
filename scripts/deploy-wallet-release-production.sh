@@ -5,7 +5,6 @@
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-CONFIG="$REPO_DIR/wrangler.wallet-release.production.toml"
 EXPECTED_NAME="mekanix"
 EXPECTED_WORKER="mekanix-wallet-escrow-release-prod"
 
@@ -96,10 +95,6 @@ echo "Verifying signed backup, restore, reconciliation and independent approval 
   bun "$DEPLOY_DIR/scripts/verify-wallet-release-evidence.mjs"
 )
 
-export WALLET_RELEASE_EXPECTED_COMMIT_SHA
-echo "Verifying signed backup, restore, reconciliation and independent approval evidence..."
-bun "$REPO_DIR/scripts/verify-wallet-release-evidence.mjs"
-
 if [[ -z "${WALLET_RELEASE_PRODUCTION_ACCOUNT_ID:-}" ]] || \
    ! [[ "$WALLET_RELEASE_PRODUCTION_ACCOUNT_ID" =~ ^[a-fA-F0-9]{32}$ ]]; then
   echo "Set WALLET_RELEASE_PRODUCTION_ACCOUNT_ID to the 32-character Cloudflare account ID verified in the dashboard."
@@ -114,7 +109,6 @@ WORKERS_DEV="$(awk -F '=' '/^[[:space:]]*workers_dev[[:space:]]*=/ { gsub(/[[:sp
 CRON_OK="$(grep -Ec '^\[triggers\]$' "$DEPLOY_CONFIG")"
 CRON_SCHEDULE_OK="$(grep -Ec '^[[:space:]]*crons[[:space:]]*=[[:space:]]*\["\*/15 \* \* \* \*"\][[:space:]]*$' "$DEPLOY_CONFIG")"
 
-APP_CONFIG="$REPO_DIR/wrangler.toml"
 APP_CONFIG_ID="$(awk -F '"' '/^[[:space:]]*database_id[[:space:]]*=/ { print $2; exit }' "$APP_CONFIG")"
 
 if [[ -z "$APP_CONFIG_ID" || "$CONFIG_ID" != "$APP_CONFIG_ID" ]]; then
