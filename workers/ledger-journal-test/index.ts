@@ -108,27 +108,43 @@ export default {
           return json({ error: "IDEMPOTENCY_CONFLICT" }, 409);
         }
 
-        const created = results[0]?.meta.changes === 1;
-        if (!created) {
-          if (header.status !== "POSTED") {
-            return json({ error: "INCOMPLETE_EXISTING" }, 409);
-          }
-          return json({ ok: true, created: false, status: header.status });
+        const headerChanges = results[0]?.meta.changes;
+        if (headerChanges !== 0 && headerChanges !== 1) {
+          return json({ error: "PERSISTED_JOURNAL_INVARIANT_VIOLATION" }, 500);
+        }
+        const created = headerChanges === 1;
+        if (!created && header.status !== "POSTED") {
+          return json({ error: "INCOMPLETE_EXISTING" }, 409);
         }
 
         const lineResults = results.slice(1, lines.length + 1);
         const postedResult = results[lines.length + 1];
         if (
           results.length !== lines.length + 2 ||
-          lineResults.some(result => result.meta.changes !== 1) ||
-          postedResult?.meta.changes !== 1 ||
-          header.status !== "POSTED" ||
-          header.debitTotal !== header.creditTotal
+          (created && lineResults.some(result => result.meta.changes !== 1)) ||
+          (created && postedResult?.meta.changes !== 1) ||
+          header.status !== "POSTED"
         ) {
           return json({ error: "PERSISTED_JOURNAL_INVARIANT_VIOLATION" }, 500);
         }
 
-        return json({ ok: true, created: true, status: header.status });
+        const persisted = await env.DB.prepare(
+          'SELECT COUNT(*) AS "lineCount", COALESCE(SUM(CASE WHEN "side"=\'DEBIT\' THEN "amount" ELSE 0 END),0) AS "debitTotal", COALESCE(SUM(CASE WHEN "side"=\'CREDIT\' THEN "amount" ELSE 0 END),0) AS "creditTotal" FROM "JournalTestLine" WHERE "journalId"=?'
+        ).bind(header.id).first<{
+          lineCount: number; debitTotal: number; creditTotal: number;
+        }>();
+        if (
+          !persisted ||
+          persisted.lineCount !== lines.length ||
+          persisted.debitTotal !== validation.debitTotalIrr ||
+          persisted.creditTotal !== validation.creditTotalIrr ||
+          header.debitTotal !== validation.debitTotalIrr ||
+          header.creditTotal !== validation.creditTotalIrr
+        ) {
+          return json({ error: "PERSISTED_JOURNAL_INVARIANT_VIOLATION" }, 500);
+        }
+
+        return json({ ok: true, created, status: header.status });
       } catch {
         return json({ error: "BATCH_ROLLED_BACK" }, 500);
       }
