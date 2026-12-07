@@ -59,6 +59,7 @@ export WALLET_RELEASE_EXPECTED_COMMIT_SHA
 DEPLOY_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/mekanix-wallet-release-deploy.XXXXXX")"
 DEPLOY_DIR="$DEPLOY_ROOT/source"
 cleanup_deploy_snapshot() {
+  cd "$REPO_DIR" || true
   if [[ -n "${DEPLOY_DIR:-}" && -d "$DEPLOY_DIR" ]]; then
     git -C "$REPO_DIR" worktree remove --force "$DEPLOY_DIR" >/dev/null 2>&1 || true
   fi
