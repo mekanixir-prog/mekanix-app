@@ -167,3 +167,48 @@ export function validateBalancedJournal(
     lineCount: draft.lines.length,
   };
 }
+
+
+export type JournalCanonicalizationResult =
+  | { ok: true; canonical: string }
+  | { ok: false; code: JournalValidationCode };
+
+/**
+ * Builds deterministic, versioned bytes for an already-valid journal draft.
+ *
+ * The journal record ID and idempotency key are deliberately excluded:
+ * they identify the persistence attempt, not the underlying accounting fact.
+ * Display-only memo text is also excluded. Line order is preserved and every
+ * amount is encoded as a base-10 string so JSON never rounds a financial value.
+ *
+ * This returns canonical JSON, not a cryptographic digest. The orchestration
+ * layer may hash these exact bytes with its selected cryptographic primitive.
+ */
+export function canonicalizeJournalDraft(
+  input: unknown,
+): JournalCanonicalizationResult {
+  const validation = validateBalancedJournal(input);
+  if (!validation.ok) {
+    return validation;
+  }
+
+  const draft = input as JournalDraftInput;
+  const canonical = {
+    schemaVersion: 1,
+    eventType: draft.eventType,
+    sourceType: draft.sourceType,
+    sourceId: draft.sourceId,
+    currency: draft.currency,
+    financialUnitStatus: draft.financialUnitStatus,
+    reversalOfJournalId: draft.reversalOfJournalId ?? null,
+    lines: draft.lines.map((line) => ({
+      accountId: line.accountId,
+      side: line.side,
+      amountIrr: line.amountIrr.toString(10),
+      sourceRecordType: line.sourceRecordType,
+      sourceRecordId: line.sourceRecordId,
+    })),
+  };
+
+  return { ok: true, canonical: JSON.stringify(canonical) };
+}
