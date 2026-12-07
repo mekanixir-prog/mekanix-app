@@ -5,6 +5,7 @@ REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 DEPLOY_SCRIPT="$REPO_DIR/scripts/deploy-wallet-release-production.sh"
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
+mkdir -p "$TMP_DIR/fake-evidence"
 
 mkdir -p "$TMP_DIR/bin"
 cat > "$TMP_DIR/bin/bun" <<'STUB'
@@ -18,7 +19,7 @@ export PATH="$TMP_DIR/bin:$PATH"
 export WALLET_RELEASE_TEST_MARKER="$TMP_DIR/bun-invoked"
 
 base_env=(
-  WALLET_RELEASE_EVIDENCE_DIR=/tmp/fake-evidence
+  WALLET_RELEASE_EVIDENCE_DIR="$TMP_DIR/fake-evidence"
   WALLET_RELEASE_EVIDENCE_PUBLIC_KEY_PEM=fake-public-key
   WALLET_RELEASE_EVIDENCE_PUBLIC_KEY_SHA256=$(printf 'a%.0s' {1..64})
   WALLET_RELEASE_ALLOWED_APPROVER_IDS=independent-reviewer
