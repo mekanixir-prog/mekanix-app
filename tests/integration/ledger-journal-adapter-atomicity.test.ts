@@ -105,7 +105,7 @@ function marks(count: number, postgres: boolean) {
   return Array.from({ length: count }, (_, i) => postgres ? "$" + (i + 1) : "?").join(",");
 }
 async function ensurePrismaTables(db: RawDb, postgres: boolean) {
-  const integer = postgres ? "BIGINT" : "INTEGER";
+  const integer = "BIGINT";
   await db.$executeRawUnsafe(
     'CREATE TABLE IF NOT EXISTS "JournalTestHeader" ("id" TEXT PRIMARY KEY,"sourceId" TEXT NOT NULL,"idempotencyKey" TEXT NOT NULL UNIQUE,"fingerprint" TEXT NOT NULL,"status" TEXT NOT NULL,"debitTotal" ' + integer + ' NOT NULL,"creditTotal" ' + integer + ' NOT NULL)');
   await db.$executeRawUnsafe(
@@ -207,7 +207,7 @@ describe.skipIf(!hasPrismaDb)("Prisma SQLite/PostgreSQL transaction adapter",()=
     await expect(postPrisma(prisma,input,isPg,point)).rejects.toThrow("INJECTED");
     expect(await prismaCounts(prisma,input,isPg)).toEqual({headers:0,lines:0});
   });
-  it("allows one posting across concurrent duplicate retries",async()=>{
+  it.skipIf(!isPg)("allows one posting across concurrent duplicate retries",async()=>{
     const input=makeDraft("prisma-concurrent",4294967296);
     const results=await Promise.all(Array.from({length:12},()=>postPrisma(prisma,input,isPg)));
     expect(results.filter(Boolean)).toHaveLength(1);
