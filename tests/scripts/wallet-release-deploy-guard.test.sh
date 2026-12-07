@@ -118,5 +118,39 @@ if [[ -e "$WALLET_RELEASE_TEST_MARKER" ]]; then
   exit 1
 fi
 
-echo "Production wallet Worker deploy guard rejects missing evidence, missing database ID, missing opt-in, untracked source and modified tracked source before invoking the verifier."
+# Git's index flags can hide worktree changes from ordinary git status.
+git -C "$DIRTY_REPO" update-index --assume-unchanged scripts/deploy-wallet-release-production.sh
+output="$TMP_DIR/assume-unchanged-source.log"
+if env -i PATH="$PATH" WALLET_RELEASE_TEST_MARKER="$WALLET_RELEASE_TEST_MARKER" \
+  "${base_env[@]}" ALLOW_WALLET_RELEASE_PRODUCTION_DEPLOY=YES \
+  WALLET_RELEASE_PRODUCTION_DATABASE_ID=production-database-id \
+  bash "$DIRTY_REPO/scripts/deploy-wallet-release-production.sh" >"$output" 2>&1; then
+  echo "Expected deployment guard to reject assume-unchanged source" >&2
+  exit 1
+fi
+grep -Fq "assume-unchanged or skip-worktree" "$output"
+if [[ -e "$WALLET_RELEASE_TEST_MARKER" ]]; then
+  echo "Evidence verifier was invoked with assume-unchanged source" >&2
+  exit 1
+fi
+
+git -C "$DIRTY_REPO" update-index --no-assume-unchanged scripts/deploy-wallet-release-production.sh
+git -C "$DIRTY_REPO" checkout -- scripts/deploy-wallet-release-production.sh
+printf '\n// modified after approval\n' >> "$DIRTY_REPO/scripts/deploy-wallet-release-production.sh"
+git -C "$DIRTY_REPO" update-index --skip-worktree scripts/deploy-wallet-release-production.sh
+output="$TMP_DIR/skip-worktree-source.log"
+if env -i PATH="$PATH" WALLET_RELEASE_TEST_MARKER="$WALLET_RELEASE_TEST_MARKER" \
+  "${base_env[@]}" ALLOW_WALLET_RELEASE_PRODUCTION_DEPLOY=YES \
+  WALLET_RELEASE_PRODUCTION_DATABASE_ID=production-database-id \
+  bash "$DIRTY_REPO/scripts/deploy-wallet-release-production.sh" >"$output" 2>&1; then
+  echo "Expected deployment guard to reject skip-worktree source" >&2
+  exit 1
+fi
+grep -Fq "assume-unchanged or skip-worktree" "$output"
+if [[ -e "$WALLET_RELEASE_TEST_MARKER" ]]; then
+  echo "Evidence verifier was invoked with skip-worktree source" >&2
+  exit 1
+fi
+
+echo "Production wallet Worker deploy guard rejects missing evidence, missing database ID, missing opt-in, untracked source, modified tracked source and hidden Git index states before invoking the verifier."
 
