@@ -204,6 +204,28 @@ describe("Posting Envelope V2 application boundary", () => {
     },
   );
 
+  it("rejects malformed or mismatched guard proofs before persistence", async () => {
+    const guards = makeGuards({
+      validatePolicy: vi.fn(async () => ({
+        ok: true,
+        proof: {
+          kind: "SOURCE_SNAPSHOT",
+          subjectKey: "",
+          revision: "",
+        },
+      })),
+    });
+    const adapter = makeAdapter();
+
+    const result = await postPostingEnvelopeV2(validEnvelope(), {
+      guards,
+      adapter,
+    });
+
+    expect(result).toEqual({ ok: false, code: "INVALID_GUARD_PROOF" });
+    expect(adapter.post).not.toHaveBeenCalled();
+  });
+
   it("checks a reversal target only when the envelope requests a reversal", async () => {
     const envelope = validEnvelope();
     envelope.posting.reversalOfJournalId = "journal-original";
