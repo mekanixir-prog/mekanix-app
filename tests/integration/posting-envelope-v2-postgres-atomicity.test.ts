@@ -196,15 +196,15 @@ async function postEnvelope(
 
     // Verify the exact persisted lines before the conditional POSTED transition.
     const persistedLines = await tx.$queryRawUnsafe<Array<{
-      lineCount: bigint; debitTotal: bigint; creditTotal: bigint;
+      lineCount: bigint | number; debitTotal: { toString(): string }; creditTotal: { toString(): string };
     }>>(
       'SELECT COUNT(*) AS "lineCount", COALESCE(SUM(CASE WHEN "side"=\'DEBIT\' THEN "amountIrr" ELSE 0 END),0) AS "debitTotal", COALESCE(SUM(CASE WHEN "side"=\'CREDIT\' THEN "amountIrr" ELSE 0 END),0) AS "creditTotal" FROM "PostingV2TestLine" WHERE "journalId"=$1',
       journalId,
     );
     if (
       Number(persistedLines[0].lineCount) !== envelope.journal.lines.length ||
-      persistedLines[0].debitTotal !== totals.debit ||
-      persistedLines[0].creditTotal !== totals.credit
+      BigInt(persistedLines[0].debitTotal.toString()) !== totals.debit ||
+      BigInt(persistedLines[0].creditTotal.toString()) !== totals.credit
     ) {
       throw new Error("LINE_ASSERTION_FAILED");
     }
