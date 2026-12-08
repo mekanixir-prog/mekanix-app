@@ -1,0 +1,137 @@
+#!/usr/bin/env bash
+# Exercises Posting Envelope V2 journal + outbox atomicity using Wrangler's
+# actual local D1 binding. All tables are test-owned; no remote DB or migration.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+CONFIG="$ROOT/wrangler.posting-envelope-v2-test.toml"
+DB_NAME="mekanix-posting-envelope-v2-test"
+PORT="${POSTING_ENVELOPE_V2_D1_TEST_PORT:-8794}"
+LOG_FILE="$(mktemp)"
+WORKER_PID=""
+TEMP_FILES=()
+
+cd "$ROOT"
+cleanup() {
+  if [ -n "$WORKER_PID" ]; then
+    kill "$WORKER_PID" 2>/dev/null || true
+    wait "$WORKER_PID" 2>/dev/null || true
+  fi
+  bunx wrangler@4.156.2 d1 execute "$DB_NAME" --local --config "$CONFIG" \
+    --file tests/fixtures/posting-envelope-v2-d1-cleanup.sql --yes >/dev/null 2>&1 || true
+  rm -f "$LOG_FILE" "${TEMP_FILES[@]}"
+}
+trap cleanup EXIT
+
+bunx wrangler@4.156.2 d1 execute "$DB_NAME" --local --config "$CONFIG" \
+  --file tests/fixtures/posting-envelope-v2-d1-schema.sql --yes
+
+CI=1 bunx wrangler@4.156.2 dev --local --config "$CONFIG" \
+  --port "$PORT" --ip 127.0.0.1 --log-level warn >"$LOG_FILE" 2>&1 &
+WORKER_PID=$!
+
+READY=0
+for _ in $(seq 1 60); do
+  if curl --silent --fail "http://127.0.0.1:$PORT/health" | grep -q '"ok":true'; then
+    READY=1
+    break
+  fi
+  if ! kill -0 "$WORKER_PID" 2>/dev/null; then cat "$LOG_FILE"; exit 1; fi
+  sleep 1
+done
+if [ "$READY" != "1" ]; then cat "$LOG_FILE"; echo "❌ D1 Worker did not start"; exit 1; fi
+
+payload() {
+  local key="$1" amount="$2" event_amount="$3"
+  local encoded
+  encoded="$(printf '%s' "$key" | sed 's/:/%3A/g')"
+  printf '{"envelope":{"envelopeVersion":2,"canonicalSchemaVersion":2,"posting":{"postingKey":"%s","sourceEventKey":"source-event:%s","eventType":"INVOICE_SETTLEMENT","source":{"type":"InvoiceSnapshot","id":"invoice-%s","versionOrSnapshotId":"snapshot-%s-v1"},"currency":"IRR","financialUnitStatus":"VERIFIED_IRR","policy":{"policyId":"settlement-policy","policyVersionId":"settlement-policy-v3","policyContentDigest":"sha256:approved"},"reversalOfJournalId":null},"journal":{"lines":[{"lineNumber":1,"accountCode":"GATEWAY_CLEARING","side":"DEBIT","amountIrr":"%s","sourceRecordType":"PaymentReceipt","sourceRecordId":"receipt-%s"},{"lineNumber":2,"accountCode":"INVOICE_SETTLEMENT_CLEARING","side":"CREDIT","amountIrr":"%s","sourceRecordType":"PaymentReceipt","sourceRecordId":"receipt-%s"}]},"outbox":[{"eventKey":"outbox-v2:%s:0:SETTLEMENT_POSTED:v1","eventType":"SETTLEMENT_POSTED","eventSchemaVersion":1,"aggregateType":"Invoice","aggregateId":"invoice-%s","payload":{"amountIrr":"%s","journalRef":"journal-%s"}},{"eventKey":"outbox-v2:%s:1:TECHNICIAN_ALLOCATION_READY:v1","eventType":"TECHNICIAN_ALLOCATION_READY","eventSchemaVersion":1,"aggregateType":"Settlement","aggregateId":"settlement-%s","payload":{"allocationRef":"allocation-%s"}}]}}' \
+    "$key" "$key" "$key" "$key" "$amount" "$key" "$amount" "$key" \
+    "$encoded" "$key" "$event_amount" "$key" "$encoded" "$key" "$key"
+}
+
+post() {
+  local key="$1" amount="$2" fail_after="${3:-}"
+  local body
+  body="$(payload "$key" "$amount" "$amount")"
+  if [ -n "$fail_after" ]; then
+    body="${body%\}} ,\"failAfter\":$fail_after}"
+  fi
+  curl --silent --show-error --fail-with-body -H 'content-type: application/json' \
+    -d "$body" "http://127.0.0.1:$PORT/post"
+}
+
+echo "1) Commit journal lines and all outbox events atomically"
+FIRST="$(post 'local-d1:success' 9007199254740991)"
+grep -q '"created":true' <<<"$FIRST"
+grep -q '"status":"POSTED"' <<<"$FIRST"
+grep -q '"lineCount":2' <<<"$FIRST"
+grep -q '"outboxCount":2' <<<"$FIRST"
+
+echo "2) Exact replay is a no-op; no duplicate journal or outbox rows"
+SECOND="$(post 'local-d1:success' 9007199254740991)"
+grep -q '"created":false' <<<"$SECOND"
+STATE="$(curl --silent --show-error "http://127.0.0.1:$PORT/inspect?postingKey=local-d1:success")"
+grep -q '"eventKey":"outbox-v2:local-d1%3Asuccess:0:SETTLEMENT_POSTED:v1"' <<<"$STATE"
+test "$(grep -o '"eventKey"' <<<"$STATE" | wc -l | tr -d ' ')" = "2"
+test "$(grep -o '"ordinal"' <<<"$STATE" | wc -l | tr -d ' ')" = "2"
+
+echo "3) Same posting key with changed journal or outbox payload is a conflict"
+CONFLICT_FILE="$(mktemp)"; TEMP_FILES+=("$CONFLICT_FILE")
+CONFLICT_BODY="$(payload 'local-d1:success' 700 700)"
+CONFLICT_STATUS="$(curl --silent --output "$CONFLICT_FILE" --write-out '%{http_code}' \
+  -H 'content-type: application/json' -d "$CONFLICT_BODY" "http://127.0.0.1:$PORT/post")"
+test "$CONFLICT_STATUS" = "409"
+grep -q 'IDEMPOTENCY_CONFLICT' "$CONFLICT_FILE"
+
+echo "4) Invalid balanced journal is rejected before any write"
+INVALID_FILE="$(mktemp)"; TEMP_FILES+=("$INVALID_FILE")
+INVALID_BODY="$(payload 'local-d1:invalid' 700 700)"
+INVALID_BODY="$(printf '%s' "$INVALID_BODY" | sed '0,/"amountIrr":"700"/s//"amountIrr":"701"/')"
+INVALID_STATUS="$(curl --silent --output "$INVALID_FILE" --write-out '%{http_code}' \
+  -H 'content-type: application/json' -d "$INVALID_BODY" "http://127.0.0.1:$PORT/post")"
+test "$INVALID_STATUS" = "400"
+grep -q 'UNBALANCED' "$INVALID_FILE"
+INVALID_STATE="$(curl --silent --show-error "http://127.0.0.1:$PORT/inspect?postingKey=local-d1:invalid")"
+grep -q '"header":null' <<<"$INVALID_STATE"
+
+echo "5) Existing incomplete DRAFT must not receive lines or outbox events on retry"
+INCOMPLETE_BODY="$(payload 'local-d1:incomplete' 850 850)"
+curl --silent --show-error --fail-with-body -H 'content-type: application/json' \
+  -d "$INCOMPLETE_BODY" "http://127.0.0.1:$PORT/seed-incomplete" >/dev/null
+INCOMPLETE_FILE="$(mktemp)"; TEMP_FILES+=("$INCOMPLETE_FILE")
+INCOMPLETE_STATUS="$(curl --silent --output "$INCOMPLETE_FILE" --write-out '%{http_code}' \
+  -H 'content-type: application/json' -d "$INCOMPLETE_BODY" "http://127.0.0.1:$PORT/post")"
+test "$INCOMPLETE_STATUS" = "409"
+grep -q 'INCOMPLETE_EXISTING' "$INCOMPLETE_FILE"
+INCOMPLETE_STATE="$(curl --silent --show-error "http://127.0.0.1:$PORT/inspect?postingKey=local-d1:incomplete")"
+grep -q '"status":"DRAFT"' <<<"$INCOMPLETE_STATE"
+grep -Fq '"lines":[]' <<<"$INCOMPLETE_STATE"
+grep -Fq '"outbox":[]' <<<"$INCOMPLETE_STATE"
+
+echo "6) Inject failure after each of the six write boundaries; all rows roll back"
+for point in $(seq 1 6); do
+  key="local-d1:rollback:$point"
+  response="$(post "$key" 800 "$point" 2>/dev/null || true)"
+  grep -q 'BATCH_ROLLED_BACK' <<<"$response"
+  state="$(curl --silent --show-error "http://127.0.0.1:$PORT/inspect?postingKey=$key")"
+  grep -q '"header":null' <<<"$state"
+  grep -Fq '"lines":[]' <<<"$state"
+  grep -Fq '"outbox":[]' <<<"$state"
+done
+
+echo "7) Twelve concurrent retries create one journal and exactly two outbox events"
+FILES=(); PIDS=()
+for n in $(seq 1 12); do
+  output="/tmp/posting-envelope-v2-d1-$n.json"; FILES+=("$output"); TEMP_FILES+=("$output")
+  (post 'local-d1:concurrent' 4294967296 >"$output") &
+  PIDS+=("$!")
+done
+for pid in "${PIDS[@]}"; do wait "$pid"; done
+CREATED="$(grep -l '"created":true' "${FILES[@]}" | wc -l | tr -d ' ')"
+test "$CREATED" = "1"
+CONCURRENT="$(curl --silent --show-error "http://127.0.0.1:$PORT/inspect?postingKey=local-d1:concurrent")"
+grep -q '"status":"POSTED"' <<<"$CONCURRENT"
+test "$(grep -o '"eventKey"' <<<"$CONCURRENT" | wc -l | tr -d ' ')" = "2"
+
+echo "✅ Posting Envelope V2 local D1 journal + outbox atomicity checks passed."
