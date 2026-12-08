@@ -135,11 +135,9 @@ describe("Posting Envelope V2 application boundary", () => {
         order.push("account:" + lineOrdinal);
         return allowed("ACCOUNT", lineOrdinal === 0 ? "GATEWAY_CLEARING" : "INVOICE_SETTLEMENT_CLEARING");
       }),
-      validateOutboxEvent: vi.fn(async ({ eventOrdinal }) => {
+      validateOutboxEvent: vi.fn(async ({ event, eventOrdinal }) => {
         order.push("outbox:" + eventOrdinal);
-        return allowed("OUTBOX_EVENT", eventOrdinal === 0
-          ? "outbox-v2:invoice%3Ainvoice-001%3Asettlement:0:SETTLEMENT_POSTED:v1"
-          : "outbox-v2:invoice%3Ainvoice-001%3Asettlement:1:TECHNICIAN_ALLOCATION_READY:v1");
+        return allowed("OUTBOX_EVENT", event.eventKey);
       }),
     });
     const adapter = makeAdapter();
