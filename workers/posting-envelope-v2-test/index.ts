@@ -69,10 +69,10 @@ export default {
         else acc.credit += amount;
         return acc;
       }, { debit: 0n, credit: 0n });
-      statements[0] = stmt(env,
-        'INSERT INTO "PostingTestHeader" ("id","postingKey","sourceEventKey","fingerprint","postingToken","status","debitTotal","creditTotal") VALUES (?,?,?,?,?,\'DRAFT\',?,?) ON CONFLICT("postingKey") DO NOTHING',
+      statements.push(stmt(env,
+        'INSERT INTO "PostingTestHeader" ("id","postingKey","sourceEventKey","fingerprint","postingToken","status","debitTotal","creditTotal") VALUES (?,?,?,?,?,\'DRAFT\',?,?) ON CONFLICT DO NOTHING',
         journalId, envelope.posting.postingKey, envelope.posting.sourceEventKey,
-        fingerprint, postingToken, totals.debit.toString(), totals.credit.toString());
+        fingerprint, postingToken, totals.debit.toString(), totals.credit.toString()));
 
       for (const [ordinal, line] of lines.entries()) {
         statements.push(stmt(env,
@@ -168,6 +168,34 @@ export default {
         debitTotalIrr: totals.debit.toString(),
         creditTotalIrr: totals.credit.toString(),
       });
+    }
+
+    if (url.pathname === "/seed-incomplete" && request.method === "POST") {
+      let body: RequestBody;
+      try {
+        body = await request.json() as RequestBody;
+      } catch {
+        return json({ error: "INVALID_JSON" }, 400);
+      }
+      const canonicalized = canonicalizePostingEnvelopeV2(body.envelope);
+      if (!canonicalized.ok) return json({ error: canonicalized.code }, 400);
+      const envelope = body.envelope as PostingEnvelopeV2;
+      const totals = envelope.journal.lines.reduce((acc, line) => {
+        const amount = BigInt(line.amountIrr);
+        if (line.side === "DEBIT") acc.debit += amount;
+        else acc.credit += amount;
+        return acc;
+      }, { debit: 0n, credit: 0n });
+      const journalId = "journal:" + encodeURIComponent(envelope.posting.postingKey);
+      try {
+        await env.DB.prepare(
+          'INSERT INTO "PostingTestHeader" ("id","postingKey","sourceEventKey","fingerprint","postingToken","status","debitTotal","creditTotal") VALUES (?,?,?,?,?,\'DRAFT\',?,?)'
+        ).bind(journalId, envelope.posting.postingKey, envelope.posting.sourceEventKey,
+          canonicalized.canonical, "seeded-incomplete", totals.debit.toString(), totals.credit.toString()).run();
+        return json({ ok: true, seeded: true });
+      } catch {
+        return json({ error: "SEED_FAILED" }, 409);
+      }
     }
 
     if (url.pathname === "/inspect" && request.method === "GET") {
