@@ -87,7 +87,7 @@ grep -q 'IDEMPOTENCY_CONFLICT' "$CONFLICT_FILE"
 echo "4) Invalid balanced journal is rejected before any write"
 INVALID_FILE="$(mktemp)"; TEMP_FILES+=("$INVALID_FILE")
 INVALID_BODY="$(payload 'local-d1:invalid' 700 700)"
-INVALID_BODY="${INVALID_BODY/\\"amountIrr\\":\\"700\\"/\\"amountIrr\\":\\"701\\"}"
+INVALID_BODY="$(printf '%s' "$INVALID_BODY" | sed '0,/"amountIrr":"700"/s//"amountIrr":"701"/')"
 INVALID_STATUS="$(curl --silent --output "$INVALID_FILE" --write-out '%{http_code}' \
   -H 'content-type: application/json' -d "$INVALID_BODY" "http://127.0.0.1:$PORT/post")"
 test "$INVALID_STATUS" = "400"
