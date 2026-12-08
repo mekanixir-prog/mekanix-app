@@ -95,7 +95,21 @@ grep -q 'UNBALANCED' "$INVALID_FILE"
 INVALID_STATE="$(curl --silent --show-error "http://127.0.0.1:$PORT/inspect?postingKey=local-d1:invalid")"
 grep -q '"header":null' <<<"$INVALID_STATE"
 
-echo "5) Inject failure after each of the six write boundaries; all rows roll back"
+echo "5) Existing incomplete DRAFT must not receive lines or outbox events on retry"
+INCOMPLETE_BODY="$(payload 'local-d1:incomplete' 850 850)"
+curl --silent --show-error --fail-with-body -H 'content-type: application/json' \
+  -d "$INCOMPLETE_BODY" "http://127.0.0.1:$PORT/seed-incomplete" >/dev/null
+INCOMPLETE_FILE="$(mktemp)"; TEMP_FILES+=("$INCOMPLETE_FILE")
+INCOMPLETE_STATUS="$(curl --silent --output "$INCOMPLETE_FILE" --write-out '%{http_code}' \
+  -H 'content-type: application/json' -d "$INCOMPLETE_BODY" "http://127.0.0.1:$PORT/post")"
+test "$INCOMPLETE_STATUS" = "409"
+grep -q 'INCOMPLETE_EXISTING' "$INCOMPLETE_FILE"
+INCOMPLETE_STATE="$(curl --silent --show-error "http://127.0.0.1:$PORT/inspect?postingKey=local-d1:incomplete")"
+grep -q '"status":"DRAFT"' <<<"$INCOMPLETE_STATE"
+grep -Fq '"lines":[]' <<<"$INCOMPLETE_STATE"
+grep -Fq '"outbox":[]' <<<"$INCOMPLETE_STATE"
+
+echo "6) Inject failure after each of the six write boundaries; all rows roll back"
 for point in $(seq 1 6); do
   key="local-d1:rollback:$point"
   response="$(post "$key" 800 "$point" 2>/dev/null || true)"
@@ -106,7 +120,7 @@ for point in $(seq 1 6); do
   grep -Fq '"outbox":[]' <<<"$state"
 done
 
-echo "6) Twelve concurrent retries create one journal and exactly two outbox events"
+echo "7) Twelve concurrent retries create one journal and exactly two outbox events"
 FILES=(); PIDS=()
 for n in $(seq 1 12); do
   output="/tmp/posting-envelope-v2-d1-$n.json"; FILES+=("$output"); TEMP_FILES+=("$output")
