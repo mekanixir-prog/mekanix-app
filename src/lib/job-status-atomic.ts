@@ -35,6 +35,8 @@ export type AtomicInvoiceInput = {
   total: number;
   currency: string;
   pricingVersion: string;
+  commercialPolicyVersion?: number | null;
+  commercialPolicySnapshot?: string | null;
   financialUnitStatus: "VERIFIED_IRR";
   status: "SENT";
   notes: string;
@@ -135,6 +137,24 @@ export function assertAtomicInvoiceInput(invoice: AtomicInvoiceInput, jobId: str
 
   const [laborRate, laborTotal, partsTotal, travelFee, inspectionFee, emergencyFee,
     subtotal, taxTotal, discount, total] = moneyFields;
+  const policyVersion = invoice.commercialPolicyVersion ?? null;
+  const policySnapshot = invoice.commercialPolicySnapshot ?? null;
+  if ((policyVersion === null) !== (policySnapshot === null)) throw new JobStatusConflictError();
+  if (policySnapshot !== null) {
+    let parsedPolicy: unknown;
+    try { parsedPolicy = JSON.parse(policySnapshot); } catch { throw new JobStatusConflictError(); }
+    if (!Number.isSafeInteger(policyVersion) || (policyVersion as number) < 1 ||
+        !parsedPolicy || typeof parsedPolicy !== "object" || Array.isArray(parsedPolicy) ||
+        (parsedPolicy as Record<string, unknown>).schemaVersion !== 1 ||
+        (parsedPolicy as Record<string, unknown>).version !== policyVersion ||
+        (parsedPolicy as Record<string, unknown>).currency !== "IRR" ||
+        typeof (parsedPolicy as Record<string, unknown>).capturedAt !== "string" ||
+        !((parsedPolicy as Record<string, unknown>).policy &&
+          typeof (parsedPolicy as Record<string, unknown>).policy === "object" &&
+          !Array.isArray((parsedPolicy as Record<string, unknown>).policy))) {
+      throw new JobStatusConflictError();
+    }
+  }
   const max = BigInt(Number.MAX_SAFE_INTEGER);
   const expectedLabor = BigInt(laborRate) * BigInt(invoice.laborHours);
   const expectedSubtotal = BigInt(laborTotal) + BigInt(partsTotal) +
@@ -381,8 +401,8 @@ async function transitionWithD1(
         'INSERT INTO "Invoice"' +
         ' ("id", "code", "jobId", "laborHours", "laborRate", "laborTotal", "partsTotal",' +
         ' "travelFee", "inspectionFee", "emergencyFee", "subtotal", "taxRate", "taxTotal", "discount", "total", "currency",' +
-        ' "pricingVersion", "financialUnitStatus", "status", "notes", "createdAt", "updatedAt")' +
-        ' SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?' +
+        ' "pricingVersion", "commercialPolicyVersion", "commercialPolicySnapshot", "financialUnitStatus", "status", "notes", "createdAt", "updatedAt")' +
+        ' SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?' +
         ' WHERE EXISTS (SELECT 1 FROM "Job" j WHERE j."id" = ? AND j."status" = ?)' +
         ' AND NOT EXISTS (SELECT 1 FROM "Invoice" i WHERE i."jobId" = ?)'
       ).bind(
@@ -403,6 +423,8 @@ async function transitionWithD1(
         invoice.total,
         invoice.currency,
         invoice.pricingVersion,
+        invoice.commercialPolicyVersion ?? null,
+        invoice.commercialPolicySnapshot ?? null,
         invoice.financialUnitStatus,
         invoice.status,
         invoice.notes,
