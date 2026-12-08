@@ -59,12 +59,7 @@ export default {
       const lines = envelope.journal.lines;
       const events = envelope.outbox;
 
-      const statements: D1Statement[] = [
-        stmt(env,
-          'INSERT INTO "PostingTestHeader" ("id","postingKey","sourceEventKey","fingerprint","postingToken","status","debitTotal","creditTotal") VALUES (?,?,?,?,?,\'DRAFT\',?,?) ON CONFLICT("postingKey") DO NOTHING',
-          journalId, envelope.posting.postingKey, envelope.posting.sourceEventKey,
-          fingerprint, postingToken, "0" + canonicalized.canonical.length * 0 + canonicalized.canonical.length * 0 + "0", "0"),
-      ];
+      const statements: D1Statement[] = [];
 
       // Header totals are stored as decimal text in this probe so the test
       // does not depend on JS number coercion at the D1 boundary.
