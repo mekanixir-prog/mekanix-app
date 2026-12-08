@@ -276,7 +276,7 @@ describe.skipIf(!isPostgres)("Posting Envelope V2 PostgreSQL atomic journal + ou
     await prisma.$executeRawUnsafe(
       'INSERT INTO "PostingV2TestHeader" ("id","postingKey","sourceEventKey","fingerprint","postingToken","status","debitTotal","creditTotal") VALUES ($1,$2,$3,$4,$5,\'DRAFT\',$6,$7)',
       journalId, envelope.posting.postingKey, envelope.posting.sourceEventKey,
-      canonicalized.canonical, "seeded-incomplete", maxSafe === 850n ? maxSafe : 850n, 850n,
+      canonicalized.canonical, "seeded-incomplete", 850n, 850n,
     );
     await expect(postEnvelope(prisma, envelope)).rejects.toThrow("INCOMPLETE_EXISTING");
     expect(await counts(prisma, envelope.posting.postingKey)).toEqual({ headers: 1, lines: 0, outbox: 0 });
