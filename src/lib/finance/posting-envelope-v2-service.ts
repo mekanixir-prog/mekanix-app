@@ -33,7 +33,8 @@ export type PostingGuardErrorCode =
   | "REVERSAL_TARGET_NOT_FOUND"
   | "REVERSAL_TARGET_INVALID"
   | "REVERSAL_TARGET_ALREADY_REVERSED"
-  | "REVERSAL_SELF_REFERENCE";
+  | "REVERSAL_SELF_REFERENCE"
+  | "INVALID_GUARD_PROOF";
 
 export type PostingGuardKind =
   | "EVENT_TYPE"
@@ -148,6 +149,23 @@ export type PostingEnvelopeV2ServiceResult =
       retryable?: true;
     };
 
+function acceptGuardProof(
+  result: PostingGuardResult,
+  expectedKind: PostingGuardKind,
+): { ok: true; proof: PostingGuardProof } | { ok: false; code: PostingGuardErrorCode } {
+  if (!result.ok) return result;
+  if (
+    result.proof.kind !== expectedKind ||
+    typeof result.proof.subjectKey !== "string" ||
+    result.proof.subjectKey.trim().length === 0 ||
+    typeof result.proof.revision !== "string" ||
+    result.proof.revision.trim().length === 0
+  ) {
+    return { ok: false, code: "INVALID_GUARD_PROOF" };
+  }
+  return { ok: true, proof: result.proof };
+}
+
 function mapAdapterResult(
   result: PostingAdapterResult,
 ): PostingEnvelopeV2ServiceResult {
@@ -197,15 +215,17 @@ export async function postPostingEnvelopeV2(
     eventType: posting.eventType,
     sourceType: posting.source.type,
   });
-  if (!eventResult.ok) return { ok: false, code: eventResult.code };
-  proofs.push(eventResult.proof);
+  const eventProof = acceptGuardProof(eventResult, "EVENT_TYPE");
+  if (!eventProof.ok) return { ok: false, code: eventProof.code };
+  proofs.push(eventProof.proof);
 
   const policyResult = await guards.validatePolicy({
     eventType: posting.eventType,
     policy: posting.policy,
   });
-  if (!policyResult.ok) return { ok: false, code: policyResult.code };
-  proofs.push(policyResult.proof);
+  const policyProof = acceptGuardProof(policyResult, "POLICY");
+  if (!policyProof.ok) return { ok: false, code: policyProof.code };
+  proofs.push(policyProof.proof);
 
   const sourceResult = await guards.verifySourceSnapshot({
     sourceType: posting.source.type,
@@ -213,16 +233,18 @@ export async function postPostingEnvelopeV2(
     versionOrSnapshotId: posting.source.versionOrSnapshotId,
     sourceEventKey: posting.sourceEventKey,
   });
-  if (!sourceResult.ok) return { ok: false, code: sourceResult.code };
-  proofs.push(sourceResult.proof);
+  const sourceProof = acceptGuardProof(sourceResult, "SOURCE_SNAPSHOT");
+  if (!sourceProof.ok) return { ok: false, code: sourceProof.code };
+  proofs.push(sourceProof.proof);
 
   if (posting.reversalOfJournalId !== null) {
     const reversalResult = await guards.validateReversalTarget({
       reversalOfJournalId: posting.reversalOfJournalId,
       postingKey: posting.postingKey,
     });
-    if (!reversalResult.ok) return { ok: false, code: reversalResult.code };
-    proofs.push(reversalResult.proof);
+    const reversalProof = acceptGuardProof(reversalResult, "REVERSAL_TARGET");
+    if (!reversalProof.ok) return { ok: false, code: reversalProof.code };
+    proofs.push(reversalProof.proof);
   }
 
   for (const [lineOrdinal, line] of envelope.journal.lines.entries()) {
@@ -231,8 +253,9 @@ export async function postPostingEnvelopeV2(
       line,
       lineOrdinal,
     });
-    if (!accountResult.ok) return { ok: false, code: accountResult.code };
-    proofs.push(accountResult.proof);
+    const accountProof = acceptGuardProof(accountResult, "ACCOUNT");
+    if (!accountProof.ok) return { ok: false, code: accountProof.code };
+    proofs.push(accountProof.proof);
   }
 
   for (const [eventOrdinal, event] of envelope.outbox.entries()) {
@@ -240,8 +263,9 @@ export async function postPostingEnvelopeV2(
       event,
       eventOrdinal,
     });
-    if (!outboxResult.ok) return { ok: false, code: outboxResult.code };
-    proofs.push(outboxResult.proof);
+    const outboxProof = acceptGuardProof(outboxResult, "OUTBOX_EVENT");
+    if (!outboxProof.ok) return { ok: false, code: outboxProof.code };
+    proofs.push(outboxProof.proof);
   }
 
   const adapterResult = await adapter.post({
