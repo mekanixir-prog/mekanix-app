@@ -268,6 +268,20 @@ describe.skipIf(!isPostgres)("Posting Envelope V2 PostgreSQL atomic journal + ou
     expect(await counts(prisma, envelope.posting.postingKey)).toEqual({ headers: 1, lines: 2, outbox: 2 });
   });
 
+  it("fails closed when the same posting key already has an incomplete DRAFT", async () => {
+    const envelope = makeEnvelope("incomplete", "850");
+    const canonicalized = canonicalizePostingEnvelopeV2(envelope);
+    if (!canonicalized.ok) throw new Error(canonicalized.code);
+    const journalId = "journal:" + encodeURIComponent(envelope.posting.postingKey);
+    await prisma.$executeRawUnsafe(
+      'INSERT INTO "PostingV2TestHeader" ("id","postingKey","sourceEventKey","fingerprint","postingToken","status","debitTotal","creditTotal") VALUES ($1,$2,$3,$4,$5,\'DRAFT\',$6,$7)',
+      journalId, envelope.posting.postingKey, envelope.posting.sourceEventKey,
+      canonicalized.canonical, "seeded-incomplete", maxSafe === 850n ? maxSafe : 850n, 850n,
+    );
+    await expect(postEnvelope(prisma, envelope)).rejects.toThrow("INCOMPLETE_EXISTING");
+    expect(await counts(prisma, envelope.posting.postingKey)).toEqual({ headers: 1, lines: 0, outbox: 0 });
+  });
+
   it.each([1, 2, 3, 4, 5, 6])("rolls back header, journal, and outbox writes after boundary %i", async (boundary) => {
     const envelope = makeEnvelope("rollback-" + boundary, "800");
     await expect(postEnvelope(prisma, envelope, boundary)).rejects.toThrow("INJECTED_AFTER_WRITE_" + boundary);
