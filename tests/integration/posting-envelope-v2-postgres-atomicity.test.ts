@@ -1,0 +1,297 @@
+// @vitest-environment node
+/**
+ * PostgreSQL parity probe for Posting Envelope V2 journal + outbox atomicity.
+ * All tables are test-owned and created directly by this test; no app schema,
+ * migration, production writer, or money-movement route is exercised.
+ */
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { PrismaClient } from "@prisma/client";
+import {
+  canonicalizePostingEnvelopeV2,
+  deriveOutboxEventKeyV2,
+  type PostingEnvelopeV2,
+} from "@/lib/finance/posting-envelope-v2";
+
+const databaseUrl = process.env.DATABASE_URL || "";
+const isPostgres = databaseUrl.startsWith("postgresql://") || databaseUrl.startsWith("postgres://");
+const runId = randomUUID().replace(/-/g, "");
+const maxSafe = BigInt(Number.MAX_SAFE_INTEGER);
+
+type RawTx = {
+  $executeRawUnsafe(query: string, ...values: unknown[]): Promise<number>;
+  $queryRawUnsafe<T = unknown>(query: string, ...values: unknown[]): Promise<T>;
+};
+type RawDb = RawTx & {
+  $transaction<T>(fn: (tx: RawTx) => Promise<T>): Promise<T>;
+  $disconnect(): Promise<void>;
+};
+
+const prisma = new PrismaClient() as unknown as RawDb;
+
+function makeEnvelope(label: string, amountIrr = "9007199254740991"): PostingEnvelopeV2 {
+  const postingKey = "posting-v2:" + runId + ":" + label;
+  const firstType = "SETTLEMENT_POSTED";
+  const secondType = "TECHNICIAN_ALLOCATION_READY";
+  return {
+    envelopeVersion: 2,
+    canonicalSchemaVersion: 2,
+    posting: {
+      postingKey,
+      sourceEventKey: "source-event:" + runId + ":" + label,
+      eventType: "INVOICE_SETTLEMENT",
+      source: {
+        type: "InvoiceSnapshot",
+        id: "invoice-" + runId + "-" + label,
+        versionOrSnapshotId: "snapshot-" + runId + "-" + label + "-v1",
+      },
+      currency: "IRR",
+      financialUnitStatus: "VERIFIED_IRR",
+      policy: {
+        policyId: "settlement-policy",
+        policyVersionId: "settlement-policy-v3",
+        policyContentDigest: "sha256:approved-policy-digest",
+      },
+      reversalOfJournalId: null,
+    },
+    journal: {
+      lines: [
+        {
+          lineNumber: 1,
+          accountCode: "GATEWAY_CLEARING",
+          side: "DEBIT",
+          amountIrr,
+          sourceRecordType: "PaymentReceipt",
+          sourceRecordId: "receipt-" + runId + "-" + label,
+        },
+        {
+          lineNumber: 2,
+          accountCode: "INVOICE_SETTLEMENT_CLEARING",
+          side: "CREDIT",
+          amountIrr,
+          sourceRecordType: "PaymentReceipt",
+          sourceRecordId: "receipt-" + runId + "-" + label,
+        },
+      ],
+    },
+    outbox: [
+      {
+        eventKey: deriveOutboxEventKeyV2(postingKey, 0, firstType, 1),
+        eventType: firstType,
+        eventSchemaVersion: 1,
+        aggregateType: "Invoice",
+        aggregateId: "invoice-" + runId + "-" + label,
+        payload: { amountIrr, journalRef: "journal-" + label },
+      },
+      {
+        eventKey: deriveOutboxEventKeyV2(postingKey, 1, secondType, 1),
+        eventType: secondType,
+        eventSchemaVersion: 1,
+        aggregateType: "Settlement",
+        aggregateId: "settlement-" + runId + "-" + label,
+        payload: { allocationRef: "allocation-" + label },
+      },
+    ],
+  };
+}
+
+async function ensureTables(db: RawDb) {
+  await db.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS "PostingV2TestHeader" (
+      "id" TEXT PRIMARY KEY,
+      "postingKey" TEXT NOT NULL UNIQUE,
+      "sourceEventKey" TEXT NOT NULL UNIQUE,
+      "fingerprint" TEXT NOT NULL,
+      "postingToken" TEXT NOT NULL,
+      "status" TEXT NOT NULL CHECK ("status" IN ('DRAFT','POSTED')),
+      "debitTotal" BIGINT NOT NULL,
+      "creditTotal" BIGINT NOT NULL
+    )`);
+  await db.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS "PostingV2TestLine" (
+      "id" TEXT PRIMARY KEY,
+      "journalId" TEXT NOT NULL REFERENCES "PostingV2TestHeader"("id") ON DELETE CASCADE,
+      "ordinal" INTEGER NOT NULL,
+      "accountCode" TEXT NOT NULL,
+      "side" TEXT NOT NULL CHECK ("side" IN ('DEBIT','CREDIT')),
+      "amountIrr" BIGINT NOT NULL CHECK ("amountIrr" > 0),
+      "sourceRecordType" TEXT NOT NULL,
+      "sourceRecordId" TEXT NOT NULL,
+      UNIQUE ("journalId","ordinal")
+    )`);
+  await db.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS "PostingV2TestOutbox" (
+      "id" TEXT PRIMARY KEY,
+      "journalId" TEXT NOT NULL REFERENCES "PostingV2TestHeader"("id") ON DELETE CASCADE,
+      "eventOrdinal" INTEGER NOT NULL,
+      "eventKey" TEXT NOT NULL UNIQUE,
+      "eventType" TEXT NOT NULL,
+      "eventSchemaVersion" INTEGER NOT NULL CHECK ("eventSchemaVersion" >= 1),
+      "aggregateType" TEXT NOT NULL,
+      "aggregateId" TEXT NOT NULL,
+      "payloadJson" TEXT NOT NULL,
+      "deliveryStatus" TEXT NOT NULL CHECK ("deliveryStatus" IN ('PENDING','DELIVERED','FAILED')),
+      UNIQUE ("journalId","eventOrdinal")
+    )`);
+}
+
+async function postEnvelope(
+  db: RawDb,
+  envelope: PostingEnvelopeV2,
+  failAfter?: number,
+): Promise<boolean> {
+  const canonicalized = canonicalizePostingEnvelopeV2(envelope);
+  if (!canonicalized.ok) throw new Error("INVALID_ENVELOPE:" + canonicalized.code);
+  const fingerprint = canonicalized.canonical;
+  envelope = JSON.parse(fingerprint) as PostingEnvelopeV2;
+  const journalId = "journal:" + encodeURIComponent(envelope.posting.postingKey);
+  const postingToken = randomUUID();
+  const totals = envelope.journal.lines.reduce((acc, line) => {
+    const amount = BigInt(line.amountIrr);
+    if (line.side === "DEBIT") acc.debit += amount;
+    else acc.credit += amount;
+    return acc;
+  }, { debit: 0n, credit: 0n });
+  const expectedWrites = 1 + envelope.journal.lines.length + envelope.outbox.length + 1;
+  if (failAfter !== undefined && (!Number.isInteger(failAfter) || failAfter < 1 || failAfter > expectedWrites)) {
+    throw new Error("INVALID_FAILURE_POINT");
+  }
+
+  return db.$transaction(async (tx) => {
+    let boundary = 0;
+    const maybeFail = () => {
+      boundary += 1;
+      if (failAfter === boundary) throw new Error("INJECTED_AFTER_WRITE_" + boundary);
+    };
+
+    const inserted = await tx.$executeRawUnsafe(
+      'INSERT INTO "PostingV2TestHeader" ("id","postingKey","sourceEventKey","fingerprint","postingToken","status","debitTotal","creditTotal") VALUES ($1,$2,$3,$4,$5,\'DRAFT\',$6,$7) ON CONFLICT DO NOTHING',
+      journalId, envelope.posting.postingKey, envelope.posting.sourceEventKey,
+      fingerprint, postingToken, totals.debit, totals.credit,
+    );
+    maybeFail();
+
+    const existing = await tx.$queryRawUnsafe<Array<{
+      id: string; fingerprint: string; status: string;
+    }>>(
+      'SELECT "id","fingerprint","status" FROM "PostingV2TestHeader" WHERE "postingKey"=$1 FOR UPDATE',
+      envelope.posting.postingKey,
+    );
+    if (!existing[0] || existing[0].fingerprint !== fingerprint) {
+      throw new Error("IDEMPOTENCY_CONFLICT");
+    }
+    if (inserted === 0) {
+      if (existing[0].status !== "POSTED") throw new Error("INCOMPLETE_EXISTING");
+      return false;
+    }
+
+    for (const [ordinal, line] of envelope.journal.lines.entries()) {
+      await tx.$executeRawUnsafe(
+        'INSERT INTO "PostingV2TestLine" ("id","journalId","ordinal","accountCode","side","amountIrr","sourceRecordType","sourceRecordId") VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
+        journalId + ":line:" + ordinal, journalId, ordinal, line.accountCode,
+        line.side, BigInt(line.amountIrr), line.sourceRecordType, line.sourceRecordId,
+      );
+      maybeFail();
+    }
+
+    for (const [ordinal, event] of envelope.outbox.entries()) {
+      await tx.$executeRawUnsafe(
+        'INSERT INTO "PostingV2TestOutbox" ("id","journalId","eventOrdinal","eventKey","eventType","eventSchemaVersion","aggregateType","aggregateId","payloadJson","deliveryStatus") VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,\'PENDING\')',
+        journalId + ":outbox:" + ordinal, journalId, ordinal, event.eventKey,
+        event.eventType, event.eventSchemaVersion, event.aggregateType,
+        event.aggregateId, JSON.stringify(event.payload),
+      );
+      maybeFail();
+    }
+
+    const updated = await tx.$executeRawUnsafe(
+      'UPDATE "PostingV2TestHeader" SET "status"=\'POSTED\' WHERE "id"=$1 AND "fingerprint"=$2 AND "postingToken"=$3 AND "status"=\'DRAFT\' AND (SELECT COUNT(*) FROM "PostingV2TestLine" WHERE "journalId"=$1)=$4 AND (SELECT COUNT(*) FROM "PostingV2TestOutbox" WHERE "journalId"=$1)=$5',
+      journalId, fingerprint, postingToken, envelope.journal.lines.length, envelope.outbox.length,
+    );
+    if (updated !== 1) throw new Error("POST_ASSERTION_FAILED");
+    maybeFail();
+    return true;
+  });
+}
+
+async function counts(db: RawDb, postingKey: string) {
+  const header = await db.$queryRawUnsafe<Array<{ count: bigint }>>(
+    'SELECT COUNT(*) AS "count" FROM "PostingV2TestHeader" WHERE "postingKey"=$1', postingKey,
+  );
+  const lines = await db.$queryRawUnsafe<Array<{ count: bigint }>>(
+    'SELECT COUNT(*) AS "count" FROM "PostingV2TestLine" WHERE "journalId" IN (SELECT "id" FROM "PostingV2TestHeader" WHERE "postingKey"=$1)', postingKey,
+  );
+  const outbox = await db.$queryRawUnsafe<Array<{ count: bigint }>>(
+    'SELECT COUNT(*) AS "count" FROM "PostingV2TestOutbox" WHERE "journalId" IN (SELECT "id" FROM "PostingV2TestHeader" WHERE "postingKey"=$1)', postingKey,
+  );
+  return { headers: Number(header[0].count), lines: Number(lines[0].count), outbox: Number(outbox[0].count) };
+}
+
+describe.skipIf(!isPostgres)("Posting Envelope V2 PostgreSQL atomic journal + outbox", () => {
+  beforeAll(async () => ensureTables(prisma));
+  afterAll(async () => {
+    try {
+      await prisma.$executeRawUnsafe(
+        'DELETE FROM "PostingV2TestHeader" WHERE "postingKey" LIKE $1',
+        "posting-v2:" + runId + ":%",
+      );
+    } finally {
+      await prisma.$disconnect();
+    }
+  });
+
+  it("commits balanced journal lines and pending outbox events in one transaction", async () => {
+    const envelope = makeEnvelope("commit");
+    expect(await postEnvelope(prisma, envelope)).toBe(true);
+    expect(await counts(prisma, envelope.posting.postingKey)).toEqual({ headers: 1, lines: 2, outbox: 2 });
+    const status = await prisma.$queryRawUnsafe<Array<{ status: string; debitTotal: bigint; creditTotal: bigint }>>(
+      'SELECT "status","debitTotal","creditTotal" FROM "PostingV2TestHeader" WHERE "postingKey"=$1',
+      envelope.posting.postingKey,
+    );
+    expect(status[0].status).toBe("POSTED");
+    expect(status[0].debitTotal).toBe(maxSafe);
+    expect(status[0].creditTotal).toBe(maxSafe);
+    const delivery = await prisma.$queryRawUnsafe<Array<{ deliveryStatus: string }>>(
+      'SELECT "deliveryStatus" FROM "PostingV2TestOutbox" WHERE "journalId"=(SELECT "id" FROM "PostingV2TestHeader" WHERE "postingKey"=$1)',
+      envelope.posting.postingKey,
+    );
+    expect(delivery.map(row => row.deliveryStatus)).toEqual(["PENDING", "PENDING"]);
+  });
+
+  it("makes exact replay a no-op and rejects changed payload under the same posting key", async () => {
+    const envelope = makeEnvelope("idempotency", "1200");
+    expect(await postEnvelope(prisma, envelope)).toBe(true);
+    expect(await postEnvelope(prisma, structuredClone(envelope))).toBe(false);
+    const changed = structuredClone(envelope);
+    changed.outbox[0].payload = { amountIrr: "1201", journalRef: "changed" };
+    await expect(postEnvelope(prisma, changed)).rejects.toThrow("IDEMPOTENCY_CONFLICT");
+    expect(await counts(prisma, envelope.posting.postingKey)).toEqual({ headers: 1, lines: 2, outbox: 2 });
+  });
+
+  it("fails closed when the same posting key already has an incomplete DRAFT", async () => {
+    const envelope = makeEnvelope("incomplete", "850");
+    const canonicalized = canonicalizePostingEnvelopeV2(envelope);
+    if (!canonicalized.ok) throw new Error(canonicalized.code);
+    const journalId = "journal:" + encodeURIComponent(envelope.posting.postingKey);
+    await prisma.$executeRawUnsafe(
+      'INSERT INTO "PostingV2TestHeader" ("id","postingKey","sourceEventKey","fingerprint","postingToken","status","debitTotal","creditTotal") VALUES ($1,$2,$3,$4,$5,\'DRAFT\',$6,$7)',
+      journalId, envelope.posting.postingKey, envelope.posting.sourceEventKey,
+      canonicalized.canonical, "seeded-incomplete", 850n, 850n,
+    );
+    await expect(postEnvelope(prisma, envelope)).rejects.toThrow("INCOMPLETE_EXISTING");
+    expect(await counts(prisma, envelope.posting.postingKey)).toEqual({ headers: 1, lines: 0, outbox: 0 });
+  });
+
+  it.each([1, 2, 3, 4, 5, 6])("rolls back header, journal, and outbox writes after boundary %i", async (boundary) => {
+    const envelope = makeEnvelope("rollback-" + boundary, "800");
+    await expect(postEnvelope(prisma, envelope, boundary)).rejects.toThrow("INJECTED_AFTER_WRITE_" + boundary);
+    expect(await counts(prisma, envelope.posting.postingKey)).toEqual({ headers: 0, lines: 0, outbox: 0 });
+  });
+
+  it("returns one committed winner for twelve concurrent duplicate requests", async () => {
+    const envelope = makeEnvelope("concurrent", "4294967296");
+    const results = await Promise.all(Array.from({ length: 12 }, () => postEnvelope(prisma, envelope)));
+    expect(results.filter(Boolean)).toHaveLength(1);
+    expect(await counts(prisma, envelope.posting.postingKey)).toEqual({ headers: 1, lines: 2, outbox: 2 });
+  });
+});
