@@ -143,6 +143,7 @@ async function postEnvelope(
   const canonicalized = canonicalizePostingEnvelopeV2(envelope);
   if (!canonicalized.ok) throw new Error("INVALID_ENVELOPE:" + canonicalized.code);
   const fingerprint = canonicalized.canonical;
+  envelope = JSON.parse(fingerprint) as PostingEnvelopeV2;
   const journalId = "journal:" + encodeURIComponent(envelope.posting.postingKey);
   const postingToken = randomUUID();
   const totals = envelope.journal.lines.reduce((acc, line) => {
