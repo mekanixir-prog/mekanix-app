@@ -151,7 +151,7 @@ async function postEnvelope(
     if (line.side === "DEBIT") acc.debit += amount;
     else acc.credit += amount;
     return acc;
-  }, { debit: 0n, credit: 0n });
+  }, { debit: BigInt(0), credit: BigInt(0) });
   const expectedWrites = 1 + envelope.journal.lines.length + envelope.outbox.length + 1;
   if (failAfter !== undefined && (!Number.isInteger(failAfter) || failAfter < 1 || failAfter > expectedWrites)) {
     throw new Error("INVALID_FAILURE_POINT");
@@ -276,7 +276,7 @@ describe.skipIf(!isPostgres)("Posting Envelope V2 PostgreSQL atomic journal + ou
     await prisma.$executeRawUnsafe(
       'INSERT INTO "PostingV2TestHeader" ("id","postingKey","sourceEventKey","fingerprint","postingToken","status","debitTotal","creditTotal") VALUES ($1,$2,$3,$4,$5,\'DRAFT\',$6,$7)',
       journalId, envelope.posting.postingKey, envelope.posting.sourceEventKey,
-      canonicalized.canonical, "seeded-incomplete", 850n, 850n,
+      canonicalized.canonical, "seeded-incomplete", 85BigInt(0), 85BigInt(0),
     );
     await expect(postEnvelope(prisma, envelope)).rejects.toThrow("INCOMPLETE_EXISTING");
     expect(await counts(prisma, envelope.posting.postingKey)).toEqual({ headers: 1, lines: 0, outbox: 0 });
