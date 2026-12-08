@@ -76,20 +76,32 @@ function validEnvelope(): PostingEnvelopeV2 {
   };
 }
 
-function allowed(): PostingGuardResult {
-  return { ok: true };
+function allowed(
+  kind: "EVENT_TYPE" | "POLICY" | "SOURCE_SNAPSHOT" | "REVERSAL_TARGET" | "ACCOUNT" | "OUTBOX_EVENT",
+  subjectKey: string,
+): PostingGuardResult {
+  return { ok: true, proof: { kind, subjectKey, revision: "registry-revision-1" } };
 }
 
 function makeGuards(
   overrides: Partial<PostingEnvelopeV2Guards> = {},
 ): PostingEnvelopeV2Guards {
   return {
-    validateEventType: vi.fn(async () => allowed()),
-    validatePolicy: vi.fn(async () => allowed()),
-    verifySourceSnapshot: vi.fn(async () => allowed()),
-    validateAccountCode: vi.fn(async () => allowed()),
-    validateOutboxEvent: vi.fn(async () => allowed()),
-    validateReversalTarget: vi.fn(async () => allowed()),
+    validateEventType: vi.fn(async ({ eventType }) => allowed("EVENT_TYPE", eventType)),
+    validatePolicy: vi.fn(async ({ eventType, policy }) => allowed(
+      "POLICY",
+      policy ? policy.policyId + ":" + policy.policyVersionId : eventType + ":policy-neutral",
+    )),
+    verifySourceSnapshot: vi.fn(async ({ sourceType, sourceId, versionOrSnapshotId }) => allowed(
+      "SOURCE_SNAPSHOT",
+      sourceType + ":" + sourceId + ":" + versionOrSnapshotId,
+    )),
+    validateAccountCode: vi.fn(async ({ accountCode }) => allowed("ACCOUNT", accountCode)),
+    validateOutboxEvent: vi.fn(async ({ event }) => allowed("OUTBOX_EVENT", event.eventKey)),
+    validateReversalTarget: vi.fn(async ({ reversalOfJournalId }) => allowed(
+      "REVERSAL_TARGET",
+      reversalOfJournalId,
+    )),
     ...overrides,
   };
 }
@@ -109,23 +121,25 @@ describe("Posting Envelope V2 application boundary", () => {
     const guards = makeGuards({
       validateEventType: vi.fn(async () => {
         order.push("event");
-        return allowed();
+        return allowed("EVENT_TYPE", "INVOICE_SETTLEMENT");
       }),
       validatePolicy: vi.fn(async () => {
         order.push("policy");
-        return allowed();
+        return allowed("POLICY", "settlement-policy:settlement-policy-v3");
       }),
       verifySourceSnapshot: vi.fn(async () => {
         order.push("source");
-        return allowed();
+        return allowed("SOURCE_SNAPSHOT", "InvoiceSnapshot:invoice-001:snapshot-001-v1");
       }),
       validateAccountCode: vi.fn(async ({ lineOrdinal }) => {
         order.push("account:" + lineOrdinal);
-        return allowed();
+        return allowed("ACCOUNT", lineOrdinal === 0 ? "GATEWAY_CLEARING" : "INVOICE_SETTLEMENT_CLEARING");
       }),
       validateOutboxEvent: vi.fn(async ({ eventOrdinal }) => {
         order.push("outbox:" + eventOrdinal);
-        return allowed();
+        return allowed("OUTBOX_EVENT", eventOrdinal === 0
+          ? "outbox-v2:invoice%3Ainvoice-001%3Asettlement:0:SETTLEMENT_POSTED:v1"
+          : "outbox-v2:invoice%3Ainvoice-001%3Asettlement:1:TECHNICIAN_ALLOCATION_READY:v1");
       }),
     });
     const adapter = makeAdapter();
@@ -242,12 +256,38 @@ describe("Posting Envelope V2 application boundary", () => {
       ok: false,
       code: "PERSISTED_INVARIANT_VIOLATION",
     }],
+    [{ status: "REJECTED", code: "GUARD_PROOF_STALE" }, {
+      ok: false,
+      code: "GUARD_PROOF_STALE",
+    }],
   ] as const)("maps adapter outcome %j to a stable service result", async (adapterResult, expected) => {
     const result = await postPostingEnvelopeV2(validEnvelope(), {
       guards: makeGuards(),
       adapter: makeAdapter(adapterResult),
     });
     expect(result).toEqual(expected);
+  });
+
+  it("passes every versioned guard proof to the adapter for in-transaction revalidation", async () => {
+    const adapter = makeAdapter();
+    await postPostingEnvelopeV2(validEnvelope(), {
+      guards: makeGuards(),
+      adapter,
+    });
+
+    const postedInput = vi.mocked(adapter.post).mock.calls[0][0];
+    expect(postedInput.guardProofs.map((proof) => proof.kind)).toEqual([
+      "EVENT_TYPE",
+      "POLICY",
+      "SOURCE_SNAPSHOT",
+      "ACCOUNT",
+      "ACCOUNT",
+      "OUTBOX_EVENT",
+      "OUTBOX_EVENT",
+    ]);
+    expect(postedInput.guardProofs.every((proof) =>
+      proof.subjectKey.length > 0 && proof.revision.length > 0
+    )).toBe(true);
   });
 
   it("passes the exact canonical identity, not a lossy numeric projection", async () => {
