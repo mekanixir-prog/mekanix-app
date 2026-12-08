@@ -36,6 +36,12 @@ on:
       - 'tests/types/node-sqlite.d.ts'
       - 'scripts/wallet-release-staging-fixture.sh'
       - 'scripts/test-wallet-release-local-d1.sh'
+      - 'workers/posting-envelope-v2-test/**'
+      - 'wrangler.posting-envelope-v2-test.toml'
+      - 'tests/fixtures/posting-envelope-v2-d1-*.sql'
+      - 'scripts/test-posting-envelope-v2-local-d1.sh'
+      - 'src/lib/finance/posting-envelope-v2.ts'
+      - 'tests/unit/posting-envelope-v2.test.ts'
       - 'scripts/wallet-release-staging-*.sql'
       - 'src/**'
       - 'tests/integration/idempotent-create-flows-d1-sqlite.test.ts'
@@ -78,6 +84,11 @@ jobs:
         run: |
           bash -n scripts/test-wallet-release-local-d1.sh
           bash scripts/test-wallet-release-local-d1.sh
+
+      - name: Exercise Posting Envelope V2 journal + outbox atomicity against isolated local D1
+        run: |
+          bash -n scripts/test-posting-envelope-v2-local-d1.sh
+          bash scripts/test-posting-envelope-v2-local-d1.sh
 
       - name: Build Cloudflare Worker
         env:
