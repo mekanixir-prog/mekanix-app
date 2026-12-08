@@ -69,7 +69,7 @@ export default {
         if (line.side === "DEBIT") acc.debit += amount;
         else acc.credit += amount;
         return acc;
-      }, { debit: 0n, credit: 0n });
+      }, { debit: BigInt(0), credit: BigInt(0) });
       statements.push(stmt(env,
         'INSERT INTO "PostingTestHeader" ("id","postingKey","sourceEventKey","fingerprint","postingToken","status","debitTotal","creditTotal") VALUES (?,?,?,?,?,\'DRAFT\',?,?) ON CONFLICT DO NOTHING',
         journalId, envelope.posting.postingKey, envelope.posting.sourceEventKey,
@@ -186,7 +186,7 @@ export default {
         if (line.side === "DEBIT") acc.debit += amount;
         else acc.credit += amount;
         return acc;
-      }, { debit: 0n, credit: 0n });
+      }, { debit: BigInt(0), credit: BigInt(0) });
       const journalId = "journal:" + encodeURIComponent(envelope.posting.postingKey);
       try {
         await env.DB.prepare(
