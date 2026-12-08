@@ -24,13 +24,14 @@ Contract implementation only. This document and `src/lib/finance/posting-envelop
 5. If this is a reversal, verify the referenced journal is a valid reversal target, is not the current journal, and has not already been reversed. The trusted guard owns these checks because the pure envelope does not know the adapter-generated journal ID.
 6. Validate every journal account code against the active chart/account registry.
 7. Validate every outbox event type and schema version against the publication registry.
-8. Only after every guard passes, invoke the adapter once with the canonical envelope, exact canonical identity string, posting key and source event key.
+8. Each successful guard returns an opaque proof containing the checked subject and registry/source revision.
+9. Only after every guard passes, invoke the adapter once with the canonical envelope, exact canonical identity string, posting key, source event key and all guard proofs.
 
 The guard calls are deliberately ordered and sequential. This keeps failures deterministic and makes it easy to prove that no persistence call occurs after an earlier guard rejection. Guards should be read-only. The service does not swallow thrown guard/adapter exceptions; infrastructure failures must remain visible to the caller rather than being misreported as accounting decisions.
 
 ## Adapter contract
 
-The adapter owns the database transaction and must persist the journal and all corresponding outbox events atomically. Its implementation must:
+The adapter owns the database transaction and must persist the journal and all corresponding outbox events atomically. Because registry state can change between a guard lookup and the database commit, the adapter must revalidate every supplied guard-proof revision inside the same transaction/batch before writing. A stale event, policy, source, account, outbox or reversal proof returns `GUARD_PROOF_STALE`; the adapter must not silently proceed with an old authorization. Its implementation must:
 
 - create a new header in `DRAFT` using a server-generated per-attempt token;
 - insert ordered lines only while that exact attempt token owns the new `DRAFT`;
@@ -50,7 +51,7 @@ The adapter must not append to an existing `DRAFT`. A retry against an incomplet
 | `IDEMPOTENCY_CONFLICT` | `IDEMPOTENCY_CONFLICT` | Same posting key, different canonical content |
 | `INCOMPLETE_EXISTING` | `INCOMPLETE_EXISTING` | Existing record is not a complete posted journal |
 | `RETRYABLE_FAILURE` | `STORAGE_RETRYABLE` | Adapter explicitly classifies the failure as retryable |
-| `REJECTED` | Preserved rejection code | Persistence invariant or capability rejected the operation |
+| `REJECTED` | Preserved rejection code | Persistence invariant, stale guard proof or capability rejected the operation |
 
 The canonical identity is the exact canonical V2 string, not a cryptographic digest. An adapter may store that exact string or use a separately reviewed cryptographic digest implementation; it must not substitute a lossy numeric representation.
 
@@ -67,7 +68,7 @@ The canonical identity is the exact canonical V2 string, not a cryptographic dig
 
 Implemented:
 - dependency-injected orchestration function;
-- explicit guard interfaces and typed failure codes;
+- explicit guard interfaces, typed failure codes and versioned guard proofs;
 - canonicalization before registry checks;
 - guard-before-adapter sequencing;
 - stable adapter outcome mapping;
