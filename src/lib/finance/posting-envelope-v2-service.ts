@@ -1,13 +1,13 @@
 /**
  * Posting Envelope V2 application orchestration boundary.
  *
- * This module deliberately has no concrete database, account registry,
- * policy store, source repository, provider, wallet, or payment integration.
- * The caller supplies trusted guards and an atomic persistence adapter.
+ * This module has no concrete database, account registry, policy store,
+ * source repository, provider, wallet, or payment integration. The caller
+ * supplies trusted guards and an atomic persistence adapter.
  *
- * All guards run before the adapter is invoked. Therefore a rejected event,
- * policy, source snapshot, account, reversal target, or outbox descriptor
- * cannot create a journal or outbox row through this boundary.
+ * Every guard runs before the adapter. Successful guards return versioned
+ * proofs so the adapter can recheck those revisions inside its transaction
+ * and avoid a time-of-check/time-of-use gap.
  */
 import {
   canonicalizePostingEnvelopeV2,
@@ -35,8 +35,27 @@ export type PostingGuardErrorCode =
   | "REVERSAL_TARGET_ALREADY_REVERSED"
   | "REVERSAL_SELF_REFERENCE";
 
+export type PostingGuardKind =
+  | "EVENT_TYPE"
+  | "POLICY"
+  | "SOURCE_SNAPSHOT"
+  | "REVERSAL_TARGET"
+  | "ACCOUNT"
+  | "OUTBOX_EVENT";
+
+/**
+ * Opaque version proof from a trusted, read-only registry lookup.
+ * subjectKey identifies the exact object checked; revision identifies the
+ * immutable/versioned state observed by the guard.
+ */
+export type PostingGuardProof = {
+  kind: PostingGuardKind;
+  subjectKey: string;
+  revision: string;
+};
+
 export type PostingGuardResult =
-  | { ok: true }
+  | { ok: true; proof: PostingGuardProof }
   | { ok: false; code: PostingGuardErrorCode };
 
 export type PostingEnvelopeV2Guards = {
@@ -81,14 +100,19 @@ export type PostingAdapterResult =
         | "JOURNAL_ID_CONFLICT"
         | "SOURCE_EVENT_CONFLICT"
         | "PERSISTED_INVARIANT_VIOLATION"
-        | "UNSUPPORTED_STORAGE_CAPABILITY";
+        | "UNSUPPORTED_STORAGE_CAPABILITY"
+        | "GUARD_PROOF_STALE";
     };
 
 export type PostingEnvelopeV2Adapter = {
   /**
    * Must atomically persist the journal and all outbox events.
-   * canonicalEnvelope is the canonical V2 projection; canonicalIdentity is
-   * the exact canonical byte string, not a cryptographic digest.
+   * canonicalIdentity is the exact canonical byte string, not a digest.
+   *
+   * Before writing, the adapter must recheck all guard proof revisions in the
+   * same transaction/batch as the journal + outbox writes. A stale proof maps
+   * to GUARD_PROOF_STALE. This closes the gap between registry validation and
+   * persistence without forcing registry I/O into the pure domain module.
    *
    * The adapter must implement compare-and-set/idempotency and fail closed
    * for an existing incomplete DRAFT. It must not append to an existing DRAFT.
@@ -98,6 +122,7 @@ export type PostingEnvelopeV2Adapter = {
     canonicalIdentity: string;
     postingKey: string;
     sourceEventKey: string;
+    guardProofs: PostingGuardProof[];
   }): Promise<PostingAdapterResult>;
 };
 
@@ -118,7 +143,8 @@ export type PostingEnvelopeV2ServiceResult =
         | "JOURNAL_ID_CONFLICT"
         | "SOURCE_EVENT_CONFLICT"
         | "PERSISTED_INVARIANT_VIOLATION"
-        | "UNSUPPORTED_STORAGE_CAPABILITY";
+        | "UNSUPPORTED_STORAGE_CAPABILITY"
+        | "GUARD_PROOF_STALE";
       retryable?: true;
     };
 
@@ -145,12 +171,9 @@ function mapAdapterResult(
 }
 
 /**
- * Validates and authorizes an envelope, then delegates one atomic post to the
- * supplied adapter. No persistence adapter is called until every guard passes.
- *
- * Guard methods are intentionally explicit rather than collapsed into a
- * generic "strict mode": callers can apply the event-specific policy actually
- * configured in their trusted registry without inventing defaults here.
+ * Validates and authorizes an envelope, then delegates one atomic post.
+ * Guard methods are explicit so event-specific policy requirements are
+ * resolved by the trusted registry rather than invented here.
  */
 export async function postPostingEnvelopeV2(
   input: unknown,
@@ -164,23 +187,25 @@ export async function postPostingEnvelopeV2(
     return { ok: false, code: canonicalized.code };
   }
 
-  // The canonical projection is detached from caller-owned objects and fixes
-  // property ordering/payload representation before any trusted checks run.
+  // Detach from caller-owned objects and fix canonical payload representation.
   const envelope = JSON.parse(canonicalized.canonical) as PostingEnvelopeV2;
   const { guards, adapter } = dependencies;
   const posting = envelope.posting;
+  const proofs: PostingGuardProof[] = [];
 
   const eventResult = await guards.validateEventType({
     eventType: posting.eventType,
     sourceType: posting.source.type,
   });
   if (!eventResult.ok) return { ok: false, code: eventResult.code };
+  proofs.push(eventResult.proof);
 
   const policyResult = await guards.validatePolicy({
     eventType: posting.eventType,
     policy: posting.policy,
   });
   if (!policyResult.ok) return { ok: false, code: policyResult.code };
+  proofs.push(policyResult.proof);
 
   const sourceResult = await guards.verifySourceSnapshot({
     sourceType: posting.source.type,
@@ -189,6 +214,7 @@ export async function postPostingEnvelopeV2(
     sourceEventKey: posting.sourceEventKey,
   });
   if (!sourceResult.ok) return { ok: false, code: sourceResult.code };
+  proofs.push(sourceResult.proof);
 
   if (posting.reversalOfJournalId !== null) {
     const reversalResult = await guards.validateReversalTarget({
@@ -196,6 +222,7 @@ export async function postPostingEnvelopeV2(
       postingKey: posting.postingKey,
     });
     if (!reversalResult.ok) return { ok: false, code: reversalResult.code };
+    proofs.push(reversalResult.proof);
   }
 
   for (const [lineOrdinal, line] of envelope.journal.lines.entries()) {
@@ -205,6 +232,7 @@ export async function postPostingEnvelopeV2(
       lineOrdinal,
     });
     if (!accountResult.ok) return { ok: false, code: accountResult.code };
+    proofs.push(accountResult.proof);
   }
 
   for (const [eventOrdinal, event] of envelope.outbox.entries()) {
@@ -213,6 +241,7 @@ export async function postPostingEnvelopeV2(
       eventOrdinal,
     });
     if (!outboxResult.ok) return { ok: false, code: outboxResult.code };
+    proofs.push(outboxResult.proof);
   }
 
   const adapterResult = await adapter.post({
@@ -220,6 +249,7 @@ export async function postPostingEnvelopeV2(
     canonicalIdentity: canonicalized.canonical,
     postingKey: posting.postingKey,
     sourceEventKey: posting.sourceEventKey,
+    guardProofs: proofs,
   });
 
   return mapAdapterResult(adapterResult);
