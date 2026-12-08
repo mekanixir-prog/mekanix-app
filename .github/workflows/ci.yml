@@ -28,6 +28,10 @@ jobs:
       
       - name: Generate Prisma Client
         run: bunx prisma generate
+      - name: Generate isolated PostgreSQL BigInt test client
+        run: bunx prisma generate --schema prisma/prisma-postgresql-bigint-test.prisma
+        env:
+          DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/ci
       
       - name: Check for forbidden artifacts
         run: bash scripts/check-hygiene.sh
