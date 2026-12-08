@@ -205,9 +205,9 @@ describe("Posting Envelope V2 application boundary", () => {
   it("rejects malformed or mismatched guard proofs before persistence", async () => {
     const guards = makeGuards({
       validatePolicy: vi.fn(async () => ({
-        ok: true,
+        ok: true as const,
         proof: {
-          kind: "SOURCE_SNAPSHOT",
+          kind: "SOURCE_SNAPSHOT" as const,
           subjectKey: "",
           revision: "",
         },
