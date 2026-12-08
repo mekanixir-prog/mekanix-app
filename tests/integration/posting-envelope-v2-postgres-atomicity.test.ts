@@ -194,22 +194,39 @@ async function postEnvelope(
       maybeFail();
     }
 
+    // Verify the exact persisted lines before the conditional POSTED transition.
+    const persistedLines = await tx.$queryRawUnsafe<Array<{
+      lineCount: bigint; debitTotal: bigint; creditTotal: bigint;
+    }>>(
+      'SELECT COUNT(*) AS "lineCount", COALESCE(SUM(CASE WHEN "side"=\\'DEBIT\\' THEN "amountIrr" ELSE 0 END),0) AS "debitTotal", COALESCE(SUM(CASE WHEN "side"=\\'CREDIT\\' THEN "amountIrr" ELSE 0 END),0) AS "creditTotal" FROM "PostingV2TestLine" WHERE "journalId"=$1',
+      journalId,
+    );
+    if (
+      Number(persistedLines[0].lineCount) !== envelope.journal.lines.length ||
+      persistedLines[0].debitTotal !== totals.debit ||
+      persistedLines[0].creditTotal !== totals.credit
+    ) {
+      throw new Error("LINE_ASSERTION_FAILED");
+    }
+
+    const updated = await tx.$executeRawUnsafe(
+      'UPDATE "PostingV2TestHeader" SET "status"=\\'POSTED\\' WHERE "id"=$1 AND "fingerprint"=$2 AND "postingToken"=$3 AND "status"=\\'DRAFT\\' AND (SELECT COUNT(*) FROM "PostingV2TestLine" WHERE "journalId"=$1)=$4 AND (SELECT COALESCE(SUM(CASE WHEN "side"=\\'DEBIT\\' THEN "amountIrr" ELSE 0 END),0) FROM "PostingV2TestLine" WHERE "journalId"=$1)=$5 AND (SELECT COALESCE(SUM(CASE WHEN "side"=\\'CREDIT\\' THEN "amountIrr" ELSE 0 END),0) FROM "PostingV2TestLine" WHERE "journalId"=$1)=$6',
+      journalId, fingerprint, postingToken, envelope.journal.lines.length, totals.debit, totals.credit,
+    );
+    if (updated !== 1) throw new Error("POST_ASSERTION_FAILED");
+    maybeFail();
+
+    // Outbox rows are written after POSTED but before this same transaction
+    // commits. Any outbox failure therefore rolls back the journal as well.
     for (const [ordinal, event] of envelope.outbox.entries()) {
       await tx.$executeRawUnsafe(
-        'INSERT INTO "PostingV2TestOutbox" ("id","journalId","eventOrdinal","eventKey","eventType","eventSchemaVersion","aggregateType","aggregateId","payloadJson","deliveryStatus") VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,\'PENDING\')',
+        'INSERT INTO "PostingV2TestOutbox" ("id","journalId","eventOrdinal","eventKey","eventType","eventSchemaVersion","aggregateType","aggregateId","payloadJson","deliveryStatus") VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,\\'PENDING\\')',
         journalId + ":outbox:" + ordinal, journalId, ordinal, event.eventKey,
         event.eventType, event.eventSchemaVersion, event.aggregateType,
         event.aggregateId, JSON.stringify(event.payload),
       );
       maybeFail();
     }
-
-    const updated = await tx.$executeRawUnsafe(
-      'UPDATE "PostingV2TestHeader" SET "status"=\'POSTED\' WHERE "id"=$1 AND "fingerprint"=$2 AND "postingToken"=$3 AND "status"=\'DRAFT\' AND (SELECT COUNT(*) FROM "PostingV2TestLine" WHERE "journalId"=$1)=$4 AND (SELECT COUNT(*) FROM "PostingV2TestOutbox" WHERE "journalId"=$1)=$5',
-      journalId, fingerprint, postingToken, envelope.journal.lines.length, envelope.outbox.length,
-    );
-    if (updated !== 1) throw new Error("POST_ASSERTION_FAILED");
-    maybeFail();
     return true;
   });
 }
