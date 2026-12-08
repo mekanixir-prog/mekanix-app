@@ -1,0 +1,84 @@
+# Posting Envelope V2 — Application Orchestration Boundary
+
+## Status
+
+Contract implementation only. This document and `src/lib/finance/posting-envelope-v2-service.ts` define an application boundary; they do not connect a production database, payment provider, wallet, prepayment route, settlement route, or money movement.
+
+## Responsibility split
+
+| Layer | Responsibility | Must not do |
+|---|---|---|
+| Envelope validator/canonicalizer | Structural V2 validation, exact IRR amount checks, balance, immutable source/policy references, canonical bytes | Resolve business policy, read a database, move money |
+| Trusted guards | Read-only checks against configured event, policy, source snapshot, account, outbox-event and reversal registries | Create journals/outbox rows, mutate balances, call providers |
+| Posting adapter | One atomic journal + outbox commit, durable idempotency and persisted-row assertions | Infer policy or account mappings, call payment providers |
+| Caller/API route | Build an envelope from trusted server-side records and handle the typed result | Treat client-supplied amounts or status as proof of payment |
+
+## Orchestration order
+
+`postPostingEnvelopeV2` performs the following sequence:
+
+1. Validate and canonicalize the untrusted input. Invalid input stops here.
+2. Check that the posting event type and source type are enabled.
+3. Ask the trusted policy registry whether this event requires a policy and, if supplied, whether its exact policy version and content digest are valid and active. A null policy is not automatically rejected: the registry decides whether the event is policy-neutral.
+4. Verify that the source snapshot exists, that its immutable version matches, and that `sourceEventKey` is bound to that source snapshot.
+5. If this is a reversal, verify the referenced journal is a valid reversal target, is not the current journal, and has not already been reversed. The trusted guard owns these checks because the pure envelope does not know the adapter-generated journal ID.
+6. Validate every journal account code against the active chart/account registry.
+7. Validate every outbox event type and schema version against the publication registry.
+8. Each successful guard returns an opaque proof containing the checked subject and registry/source revision.
+9. Only after every guard passes, invoke the adapter once with the canonical envelope, exact canonical identity string, posting key, source event key and all guard proofs.
+
+The guard calls are deliberately ordered and sequential. This keeps failures deterministic and makes it easy to prove that no persistence call occurs after an earlier guard rejection. Guards should be read-only. The service does not swallow thrown guard/adapter exceptions; infrastructure failures must remain visible to the caller rather than being misreported as accounting decisions.
+
+## Adapter contract
+
+The adapter owns the database transaction and must persist the journal and all corresponding outbox events atomically. Because registry state can change between a guard lookup and the database commit, the adapter must revalidate every supplied guard-proof revision inside the same transaction/batch before writing. A stale event, policy, source, account, outbox or reversal proof returns `GUARD_PROOF_STALE`; the adapter must not silently proceed with an old authorization. Its implementation must:
+
+- create a new header in `DRAFT` using a server-generated per-attempt token;
+- insert ordered lines only while that exact attempt token owns the new `DRAFT`;
+- verify persisted line count and exact debit/credit totals;
+- conditionally transition that same header to `POSTED`;
+- insert all outbox events in `PENDING` state in the same transaction/batch;
+- commit only if every write and invariant check succeeds.
+
+The adapter must not append to an existing `DRAFT`. A retry against an incomplete existing record returns `INCOMPLETE_EXISTING` and fails closed.
+
+### Idempotency outcomes
+
+| Adapter outcome | Service result | Meaning |
+|---|---|---|
+| `POSTED` | `POSTED` | New journal and outbox committed atomically |
+| `REPLAYED` | `REPLAYED` | Existing `POSTED` record has the exact same canonical identity |
+| `IDEMPOTENCY_CONFLICT` | `IDEMPOTENCY_CONFLICT` | Same posting key, different canonical content |
+| `INCOMPLETE_EXISTING` | `INCOMPLETE_EXISTING` | Existing record is not a complete posted journal |
+| `RETRYABLE_FAILURE` | `STORAGE_RETRYABLE` | Adapter explicitly classifies the failure as retryable |
+| `REJECTED` | Preserved rejection code | Persistence invariant, stale guard proof or capability rejected the operation |
+
+The canonical identity is the exact canonical V2 string, not a cryptographic digest. An adapter may store that exact string or use a separately reviewed cryptographic digest implementation; it must not substitute a lossy numeric representation.
+
+## Policy and accounting safeguards
+
+- No commission, tax, platform share, technician share, escrow rule, or refund rule is inferred here.
+- The policy registry decides which event types require a policy. If required, it must resolve the exact immutable policy ID, version ID and content digest.
+- The account registry decides which account codes are valid and postable for the event. The service does not guess account mappings.
+- Source identity must come from a trusted immutable server-side snapshot, not from client-submitted fields.
+- Verified IRR provenance is required by the V2 envelope validator. It is not proof that cash was received; a payment receipt/provider verification is a separate upstream responsibility.
+- Prepayment remains an advance against the same invoice and must not be converted into a second revenue event by this orchestration layer.
+
+## Current implementation boundary
+
+Implemented:
+- dependency-injected orchestration function;
+- explicit guard interfaces, typed failure codes and versioned guard proofs;
+- canonicalization before registry checks;
+- guard-before-adapter sequencing;
+- stable adapter outcome mapping;
+- unit tests for ordering, early rejection, policy-neutral events, reversal validation, idempotency outcomes and exact IRR string preservation.
+
+Not implemented:
+- concrete policy/event/account/source registries;
+- production Prisma/D1 adapter;
+- production journal/outbox schema or migrations;
+- payment receipt verification or invoice/prepayment envelope builders;
+- API route integration, provider integration, reconciliation, refunds or wallet allocation.
+
+Therefore this contract is not permission to enable financial posting in production. A later adapter and route integration must be reviewed and tested separately.
