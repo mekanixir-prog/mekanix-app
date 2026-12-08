@@ -77,23 +77,27 @@ export default {
 
       for (const [ordinal, line] of lines.entries()) {
         statements.push(stmt(env,
-          'INSERT INTO "PostingTestLine" ("id","journalId","ordinal","accountCode","side","amountIrr","sourceRecordType","sourceRecordId") SELECT ?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM "PostingTestHeader" WHERE "id"=? AND "fingerprint"=? AND "postingToken"=? AND "status"=\'DRAFT\')',
+          'INSERT INTO "PostingTestLine" ("id","journalId","ordinal","accountCode","side","amountIrr","sourceRecordType","sourceRecordId") SELECT ?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM "PostingTestHeader" WHERE "id"=? AND "fingerprint"=? AND "postingToken"=? AND "status"=\\'DRAFT\\')',
           journalId + ":line:" + ordinal, journalId, ordinal, line.accountCode,
           line.side, line.amountIrr, line.sourceRecordType, line.sourceRecordId,
           journalId, fingerprint, postingToken));
       }
 
+      // Verify exact line count and totals, then mark the header POSTED.
+      // Outbox rows are inserted after this transition but before the same
+      // D1 batch commits, so a failed event insert rolls back the POSTED state.
+      statements.push(stmt(env,
+        'UPDATE "PostingTestHeader" SET "status"=\\'POSTED\\' WHERE "id"=? AND "fingerprint"=? AND "postingToken"=? AND "status"=\\'DRAFT\\' AND (SELECT COUNT(*) FROM "PostingTestLine" WHERE "journalId"=?)=? AND (SELECT COALESCE(SUM(CASE WHEN "side"=\\'DEBIT\\' THEN CAST("amountIrr" AS INTEGER) ELSE 0 END),0) FROM "PostingTestLine" WHERE "journalId"=?)=? AND (SELECT COALESCE(SUM(CASE WHEN "side"=\\'CREDIT\\' THEN CAST("amountIrr" AS INTEGER) ELSE 0 END),0) FROM "PostingTestLine" WHERE "journalId"=?)=?',
+        journalId, fingerprint, postingToken, journalId, lines.length,
+        journalId, Number(totals.debit), journalId, Number(totals.credit)));
+
       for (const [ordinal, event] of events.entries()) {
         statements.push(stmt(env,
-          'INSERT INTO "PostingTestOutbox" ("id","journalId","eventOrdinal","eventKey","eventType","eventSchemaVersion","aggregateType","aggregateId","payloadJson","deliveryStatus") SELECT ?,?,?,?,?,?,?,?, ?,\'PENDING\' WHERE EXISTS (SELECT 1 FROM "PostingTestHeader" WHERE "id"=? AND "fingerprint"=? AND "postingToken"=? AND "status"=\'DRAFT\')',
+          'INSERT INTO "PostingTestOutbox" ("id","journalId","eventOrdinal","eventKey","eventType","eventSchemaVersion","aggregateType","aggregateId","payloadJson","deliveryStatus") SELECT ?,?,?,?,?,?,?,?, ?,\\'PENDING\\' WHERE EXISTS (SELECT 1 FROM "PostingTestHeader" WHERE "id"=? AND "fingerprint"=? AND "postingToken"=? AND "status"=\\'POSTED\\')',
           journalId + ":outbox:" + ordinal, journalId, ordinal, event.eventKey,
           event.eventType, event.eventSchemaVersion, event.aggregateType,
           event.aggregateId, JSON.stringify(event.payload), journalId, fingerprint, postingToken));
       }
-
-      statements.push(stmt(env,
-        'UPDATE "PostingTestHeader" SET "status"=\'POSTED\' WHERE "id"=? AND "fingerprint"=? AND "postingToken"=? AND "status"=\'DRAFT\' AND (SELECT COUNT(*) FROM "PostingTestLine" WHERE "journalId"=?)=? AND (SELECT COUNT(*) FROM "PostingTestOutbox" WHERE "journalId"=?)=?',
-        journalId, fingerprint, postingToken, journalId, lines.length, journalId, events.length));
 
       const expectedWriteCount = statements.length;
       if (body.failAfter !== undefined) {
@@ -127,14 +131,14 @@ export default {
         if (header.status !== "POSTED") return json({ error: "INCOMPLETE_EXISTING" }, 409);
       } else {
         const lineStart = 1;
-        const outboxStart = lineStart + lines.length;
-        const postedIndex = outboxStart + events.length;
+        const postedIndex = lineStart + lines.length;
+        const outboxStart = postedIndex + 1;
         if (
           header.status !== "POSTED" ||
           results.length !== expectedWriteCount ||
-          results.slice(lineStart, outboxStart).some(result => result.meta.changes !== 1) ||
-          results.slice(outboxStart, postedIndex).some(result => result.meta.changes !== 1) ||
-          results[postedIndex]?.meta.changes !== 1
+          results.slice(lineStart, postedIndex).some(result => result.meta.changes !== 1) ||
+          results[postedIndex]?.meta.changes !== 1 ||
+          results.slice(outboxStart).some(result => result.meta.changes !== 1)
         ) {
           return json({ error: "PERSISTED_ENVELOPE_INVARIANT_VIOLATION" }, 500);
         }
