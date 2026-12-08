@@ -30,23 +30,30 @@ const UNAUTH_MSG = "ایمیل/یوزرنیم یا پسورد اشتباه اس�
 // are too sensitive to bypass a missing distributed rate-limit counter.
 const LOGIN_RATE_LIMIT = { max: 5, windowMs: 15 * 60_000 };
 
+function noStoreJson(body: unknown, init?: ResponseInit) {
+  const headers = new Headers(init?.headers);
+  headers.set("Cache-Control", "no-store");
+  return NextResponse.json(body, { ...init, headers });
+}
+
+
 export async function POST(req: Request) {
   // Prevent login CSRF before consuming rate-limit capacity or touching credentials.
   if (!isSameOriginRequest(req)) {
-    return NextResponse.json({ error: "درخواست از مبدأ نامعتبر است" }, { status: 403 });
+    return noStoreJson({ error: "درخواست از مبدأ نامعتبر است" }, { status: 403 });
   }
 
   // Rate-limit before any DB-backed bootstrap or credential lookup.
   const clientId = getClientId(req);
   const ipLimit = await rateLimitAsync(`admin-login:ip:${clientId}`, LOGIN_RATE_LIMIT.max, LOGIN_RATE_LIMIT.windowMs);
   if (ipLimit.unavailable) {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "سرویس احراز هویت موقتاً در دسترس نیست؛ لطفاً بعداً تلاش کنید" },
       { status: 503, headers: { "Retry-After": String(Math.max(1, Math.ceil(ipLimit.resetMs / 1000))) } }
     );
   }
   if (!ipLimit.success) {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "درخواست‌های بیش از حد — لطفاً ۱۵ دقیقه دیگر تلاش کنید" },
       { status: 429, headers: { "Retry-After": String(Math.max(1, Math.ceil(ipLimit.resetMs / 1000))) } }
     );
@@ -56,10 +63,10 @@ export async function POST(req: Request) {
   try {
     parsed = await req.json();
   } catch {
-    return NextResponse.json({ error: "درخواست نامعتبر است" }, { status: 400 });
+    return noStoreJson({ error: "درخواست نامعتبر است" }, { status: 400 });
   }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    return NextResponse.json({ error: "درخواست نامعتبر است" }, { status: 400 });
+    return noStoreJson({ error: "درخواست نامعتبر است" }, { status: 400 });
   }
   const { emailOrUsername, password } = parsed as Record<string, unknown>;
   if (
@@ -67,19 +74,19 @@ export async function POST(req: Request) {
     emailOrUsername.length > 254 ||
     typeof password !== "string" || !password || password.length > 128
   ) {
-    return NextResponse.json({ error: "ایمیل/یوزرنیم و پسورد الزامی است" }, { status: 400 });
+    return noStoreJson({ error: "ایمیل/یوزرنیم و پسورد الزامی است" }, { status: 400 });
   }
   const identifier = emailOrUsername.trim();
   const accountKey = createHash("sha256").update(identifier.toLowerCase()).digest("hex");
   const accountLimit = await rateLimitAsync(`admin-login:account:${accountKey}`, LOGIN_RATE_LIMIT.max, LOGIN_RATE_LIMIT.windowMs);
   if (accountLimit.unavailable) {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "سرویس احراز هویت موقتاً در دسترس نیست؛ لطفاً بعداً تلاش کنید" },
       { status: 503, headers: { "Retry-After": String(Math.max(1, Math.ceil(accountLimit.resetMs / 1000))) } }
     );
   }
   if (!accountLimit.success) {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "درخواست‌های بیش از حد — لطفاً ۱۵ دقیقه دیگر تلاش کنید" },
       { status: 429, headers: { "Retry-After": String(Math.max(1, Math.ceil(accountLimit.resetMs / 1000))) } }
     );
@@ -119,7 +126,7 @@ export async function POST(req: Request) {
     }
     // Unified response for both "user not found" and "wrong password" —
     // same status code, same message body. No enumeration signal.
-    return NextResponse.json({ error: UNAUTH_MSG }, { status: 401 });
+    return noStoreJson({ error: UNAUTH_MSG }, { status: 401 });
   }
 
   await db.adminUser.update({ where: { id: admin.id }, data: { lastLoginAt: new Date() } });
@@ -144,7 +151,7 @@ export async function POST(req: Request) {
     console.error("[audit log error] ADMIN_LOGIN_SUCCESS", e);
   }
 
-  const response = NextResponse.json({
+  const response = noStoreJson({
     admin: { id: admin.id, username: admin.username, name: admin.name, email: admin.email, role: admin.role },
   });
   setAdminSessionCookie(response, token, req);
