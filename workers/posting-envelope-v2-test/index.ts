@@ -9,6 +9,7 @@ import {
 type D1Statement = {
   bind(...values: unknown[]): D1Statement;
   first<T = Record<string, unknown>>(): Promise<T | null>;
+  run(): Promise<{ meta: { changes: number } }>;
   all<T = Record<string, unknown>>(): Promise<{ results: T[] }>;
 };
 type D1Binding = {
@@ -52,7 +53,7 @@ export default {
 
       const canonicalized = canonicalizePostingEnvelopeV2(body.envelope);
       if (!canonicalized.ok) return json({ error: canonicalized.code, path: canonicalized.path }, 400);
-      const envelope = body.envelope as PostingEnvelopeV2;
+      const envelope = JSON.parse(canonicalized.canonical) as PostingEnvelopeV2;
       const fingerprint = canonicalized.canonical;
       const postingToken = crypto.randomUUID();
       const journalId = "journal:" + encodeURIComponent(envelope.posting.postingKey);
@@ -179,7 +180,7 @@ export default {
       }
       const canonicalized = canonicalizePostingEnvelopeV2(body.envelope);
       if (!canonicalized.ok) return json({ error: canonicalized.code }, 400);
-      const envelope = body.envelope as PostingEnvelopeV2;
+      const envelope = JSON.parse(canonicalized.canonical) as PostingEnvelopeV2;
       const totals = envelope.journal.lines.reduce((acc, line) => {
         const amount = BigInt(line.amountIrr);
         if (line.side === "DEBIT") acc.debit += amount;
