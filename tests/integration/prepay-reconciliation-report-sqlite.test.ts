@@ -105,9 +105,9 @@ describe("legacy prepayment reconciliation report on SQLite/D1-compatible schema
       .split(";")
       .map((statement) => statement.trim())
       .filter(Boolean);
-    expect(statements).toHaveLength(3);
+    expect(statements).toHaveLength(4);
 
-    const [summary, worklist, unlinkedGatewayLogs] = statements.map((statement) =>
+    const [summary, worklist, evidenceRows, unlinkedGatewayLogs] = statements.map((statement) =>
       db.prepare(statement).all() as Record<string, unknown>[]
     );
 
@@ -134,6 +134,42 @@ describe("legacy prepayment reconciliation report on SQLite/D1-compatible schema
       "job-legacy",
       "job-orphan",
     ]);
+    expect(evidenceRows).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        job_id: "job-legacy",
+        record_family: "JOB",
+        record_id: "job-legacy",
+        record_role: "PREPAY_MARKER_TRUE",
+      }),
+      expect.objectContaining({
+        job_id: "job-legacy",
+        record_family: "WALLET_TRANSACTION",
+        record_id: "wt-prepay",
+        record_role: "PREPAY",
+      }),
+      expect.objectContaining({
+        job_id: "job-legacy",
+        record_family: "WALLET_LEDGER",
+        record_id: "wl-hold",
+        record_role: "LEDGER_HOLD",
+      }),
+      expect.objectContaining({
+        job_id: "job-legacy",
+        record_family: "INVOICE",
+        record_id: "invoice-legacy",
+      }),
+      expect.objectContaining({
+        job_id: "job-legacy",
+        record_family: "PAYMENT",
+        record_id: "payment-legacy",
+      }),
+      expect.objectContaining({
+        job_id: "job-gateway",
+        record_family: "GATEWAY_LOG",
+        record_id: "gateway-linked",
+      }),
+    ]));
+
     expect(unlinkedGatewayLogs).toEqual([
       expect.objectContaining({
         gateway_log_id: "gateway-unlinked",
@@ -142,7 +178,7 @@ describe("legacy prepayment reconciliation report on SQLite/D1-compatible schema
       }),
     ]);
 
-    const serialized = JSON.stringify([summary, worklist, unlinkedGatewayLogs]);
+    const serialized = JSON.stringify([summary, worklist, evidenceRows, unlinkedGatewayLogs]);
     expect(serialized).not.toMatch(/customer|technician|mobile|card|amount|balance/i);
   });
 });
