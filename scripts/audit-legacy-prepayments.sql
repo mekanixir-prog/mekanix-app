@@ -196,6 +196,146 @@ FROM evidence
 ORDER BY job_id
 LIMIT 1000;
 
+-- Row-level evidence inventory for every job selected above. This exposes
+-- record IDs and statuses so an authorized reviewer can correlate records,
+-- while still withholding all monetary values and personal identifiers.
+WITH target_jobs AS (
+  SELECT j.id AS job_id
+  FROM "Job" j
+  WHERE
+    j.prepayPaid = TRUE
+    OR EXISTS (SELECT 1 FROM "WalletTransaction" wt
+      WHERE wt.idempotencyKey IN (
+        'prepay:' || j.id || ':PREPAY',
+        'prepay:' || j.id || ':COMMISSION'
+      ))
+    OR EXISTS (SELECT 1 FROM "WalletLedger" wl
+      WHERE wl.idempotencyKey IN (
+        'prepay:' || j.id || ':LEDGER_HOLD',
+        'prepay:' || j.id || ':LEDGER_COMMISSION'
+      ))
+    OR EXISTS (
+      SELECT 1 FROM "Invoice" i
+      INNER JOIN "Payment" p ON p.invoiceId = i.id
+      INNER JOIN "PaymentGatewayLog" g ON p.gatewayLogId = g.id OR g.paymentId = p.id
+      WHERE i.jobId = j.id AND g.purpose = 'prepay'
+    )
+)
+SELECT
+  tj.job_id,
+  'JOB' AS record_family,
+  j.id AS record_id,
+  CASE WHEN j.prepayPaid = TRUE THEN 'PREPAY_MARKER_TRUE' ELSE 'PREPAY_MARKER_FALSE' END AS record_role,
+  CASE WHEN j.prepayPaid = TRUE THEN 'MARKED' ELSE 'NOT_MARKED' END AS evidence_status,
+  COALESCE(j.financialUnitStatus, '<NULL>') AS financial_unit_status,
+  '<NOT_APPLICABLE>' AS currency,
+  0 AS external_link_present,
+  CASE WHEN j.prepayPaidAt IS NOT NULL THEN 1 ELSE 0 END AS local_timestamp_present
+FROM target_jobs tj
+INNER JOIN "Job" j ON j.id = tj.job_id
+
+UNION ALL
+
+SELECT
+  tj.job_id,
+  'WALLET_TRANSACTION' AS record_family,
+  wt.id AS record_id,
+  CASE
+    WHEN wt.idempotencyKey = 'prepay:' || tj.job_id || ':PREPAY' THEN 'PREPAY'
+    WHEN wt.idempotencyKey = 'prepay:' || tj.job_id || ':COMMISSION' THEN 'COMMISSION'
+    ELSE 'OTHER_JOB_TRANSACTION'
+  END AS record_role,
+  CAST(wt.status AS TEXT) AS evidence_status,
+  COALESCE(wt.financialUnitStatus, '<NULL>') AS financial_unit_status,
+  '<NOT_APPLICABLE>' AS currency,
+  CASE WHEN wt.jobId = tj.job_id THEN 1 ELSE 0 END AS external_link_present,
+  0 AS local_timestamp_present
+FROM target_jobs tj
+INNER JOIN "WalletTransaction" wt
+  ON wt.jobId = tj.job_id
+  OR wt.idempotencyKey IN (
+    'prepay:' || tj.job_id || ':PREPAY',
+    'prepay:' || tj.job_id || ':COMMISSION'
+  )
+
+UNION ALL
+
+SELECT
+  tj.job_id,
+  'WALLET_LEDGER' AS record_family,
+  wl.id AS record_id,
+  CASE
+    WHEN wl.idempotencyKey = 'prepay:' || tj.job_id || ':LEDGER_HOLD' THEN 'LEDGER_HOLD'
+    WHEN wl.idempotencyKey = 'prepay:' || tj.job_id || ':LEDGER_COMMISSION' THEN 'LEDGER_COMMISSION'
+    ELSE 'OTHER_JOB_LEDGER'
+  END AS record_role,
+  CAST(wl.type AS TEXT) AS evidence_status,
+  COALESCE(wl.financialUnitStatus, '<NULL>') AS financial_unit_status,
+  '<NOT_APPLICABLE>' AS currency,
+  CASE WHEN wl.referenceType = 'Job' AND wl.referenceId = tj.job_id THEN 1 ELSE 0 END AS external_link_present,
+  0 AS local_timestamp_present
+FROM target_jobs tj
+INNER JOIN "WalletLedger" wl
+  ON (wl.referenceType = 'Job' AND wl.referenceId = tj.job_id)
+  OR wl.idempotencyKey IN (
+    'prepay:' || tj.job_id || ':LEDGER_HOLD',
+    'prepay:' || tj.job_id || ':LEDGER_COMMISSION'
+  )
+
+UNION ALL
+
+SELECT
+  tj.job_id,
+  'INVOICE' AS record_family,
+  i.id AS record_id,
+  'JOB_INVOICE' AS record_role,
+  CAST(i.status AS TEXT) AS evidence_status,
+  COALESCE(i.financialUnitStatus, '<NULL>') AS financial_unit_status,
+  COALESCE(i.currency, '<NULL>') AS currency,
+  1 AS external_link_present,
+  0 AS local_timestamp_present
+FROM target_jobs tj
+INNER JOIN "Invoice" i ON i.jobId = tj.job_id
+
+UNION ALL
+
+SELECT
+  tj.job_id,
+  'PAYMENT' AS record_family,
+  p.id AS record_id,
+  CASE WHEN p.gatewayLogId IS NOT NULL THEN 'INVOICE_PAYMENT_WITH_GATEWAY_LINK'
+       ELSE 'INVOICE_PAYMENT_WITHOUT_GATEWAY_LINK' END AS record_role,
+  CAST(p.status AS TEXT) AS evidence_status,
+  COALESCE(p.financialUnitStatus, '<NULL>') AS financial_unit_status,
+  COALESCE(p.currency, '<NULL>') AS currency,
+  CASE WHEN p.gatewayLogId IS NOT NULL THEN 1 ELSE 0 END AS external_link_present,
+  0 AS local_timestamp_present
+FROM target_jobs tj
+INNER JOIN "Invoice" i ON i.jobId = tj.job_id
+INNER JOIN "Payment" p ON p.invoiceId = i.id
+
+UNION ALL
+
+SELECT
+  tj.job_id,
+  'GATEWAY_LOG' AS record_family,
+  g.id AS record_id,
+  'PREPAY_PURPOSE_GATEWAY_ATTEMPT' AS record_role,
+  CAST(g.status AS TEXT) AS evidence_status,
+  COALESCE(g.financialUnitStatus, '<NULL>') AS financial_unit_status,
+  COALESCE(g.currency, '<NULL>') AS currency,
+  1 AS external_link_present,
+  CASE WHEN g.verifiedAt IS NOT NULL THEN 1 ELSE 0 END AS local_timestamp_present
+FROM target_jobs tj
+INNER JOIN "Invoice" i ON i.jobId = tj.job_id
+INNER JOIN "Payment" p ON p.invoiceId = i.id
+INNER JOIN "PaymentGatewayLog" g
+  ON p.gatewayLogId = g.id OR g.paymentId = p.id
+WHERE g.purpose = 'prepay'
+
+ORDER BY job_id, record_family, record_id
+LIMIT 5000;
+
 -- Prepay-purpose gateway attempts that cannot be connected to an invoice
 -- Payment through either supported Payment/GatewayLog link. The schema does
 -- not provide a Job foreign key on PaymentGatewayLog; do not guess from the
