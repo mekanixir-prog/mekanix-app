@@ -11,7 +11,19 @@ const mocks = vi.hoisted(() => ({
   validateTransition: vi.fn(),
 }));
 
-vi.mock("@/lib/api-helpers", () => ({ requireAuth: mocks.auth }));
+vi.mock("@/lib/api-helpers", () => ({
+  requireAuth: mocks.auth,
+  noStoreJson: (body: unknown, init?: ResponseInit) => {
+    const headers = new Headers(init?.headers);
+    headers.set("Cache-Control", "no-store");
+    headers.set("Content-Type", "application/json");
+    return new Response(JSON.stringify(body), { ...init, headers });
+  },
+  noStoreResponse: (response: Response) => {
+    response.headers.set("Cache-Control", "no-store");
+    return response;
+  },
+}));
 vi.mock("@/lib/auth", () => ({ getTechnicianFromSession: mocks.technician }));
 vi.mock("@/lib/db-access", () => ({ getDbForLib: mocks.db }));
 vi.mock("@/lib/care-auth", () => ({
@@ -57,6 +69,7 @@ describe("PATCH /api/care/technician/missions/[id] assignment-bound CAS", () => 
     const response = await PATCH(request(), { params: Promise.resolve({ id: "booking-1" }) });
 
     expect(response.status).toBe(409);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
     expect(mocks.updateMany).toHaveBeenCalledWith({
       where: {
         id: "booking-1",
@@ -78,6 +91,7 @@ describe("PATCH /api/care/technician/missions/[id] assignment-bound CAS", () => 
     const response = await PATCH(request(), { params: Promise.resolve({ id: "booking-1" }) });
 
     expect(response.status).toBe(403);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
     expect(mocks.updateMany).not.toHaveBeenCalled();
     expect(mocks.timelineCreate).not.toHaveBeenCalled();
   });
@@ -91,6 +105,7 @@ describe("PATCH /api/care/technician/missions/[id] assignment-bound CAS", () => 
     const response = await PATCH(oversized, { params: Promise.resolve({ id: "booking-1" }) });
 
     expect(response.status).toBe(400);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
     expect(mocks.validateTransition).not.toHaveBeenCalled();
     expect(mocks.updateMany).not.toHaveBeenCalled();
     expect(mocks.timelineCreate).not.toHaveBeenCalled();
@@ -103,6 +118,7 @@ describe("PATCH /api/care/technician/missions/[id] assignment-bound CAS", () => 
       const response = await PATCH(request(), { params: Promise.resolve({ id: "booking-1" }) });
 
       expect(response.status).toBe(403);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
       expect(mocks.db).not.toHaveBeenCalled();
       expect(mocks.findUnique).not.toHaveBeenCalled();
     },
