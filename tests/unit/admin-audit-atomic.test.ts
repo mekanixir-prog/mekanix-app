@@ -111,9 +111,29 @@ describe("durable admin audit events", () => {
 
     expect(batch).toHaveBeenCalledTimes(1);
     const statements = batch.mock.calls[0][0] as Array<{ sql: string }>;
-    expect(statements).toHaveLength(2);
+    expect(statements).toHaveLength(3);
     expect(statements[0].sql).toContain('INSERT INTO "MaintenanceRule"');
-    expect(statements[1].sql).toContain('INSERT OR IGNORE INTO "AuditLog"');
+    expect(statements[1].sql).toContain('INSERT INTO "AuditLog"');
+    expect(statements[2].sql).toContain("changes() = 1");
+  });
+
+  it("rejects a CARE package write when the D1 audit insert fails", async () => {
+    const batch = vi.fn(async (statements: Array<{ sql: string }>) => {
+      expect(statements[1].sql).toContain('INSERT INTO "AuditLog"');
+      throw new Error("audit insert constraint failure");
+    });
+    const prepare = vi.fn((sql: string) => ({ sql, bind: (...values: unknown[]) => ({ sql, values }) }));
+    mocks.getD1Binding.mockResolvedValue({ prepare, batch });
+    vi.stubGlobal("navigator", { userAgent: "Cloudflare-Workers" });
+    const { db } = prismaMock();
+
+    await expect(createCarePackageWithAudit(db as never, {
+      name: "Fleet Care", nameFa: "نگهداری ناوگان", description: null,
+      category: "HEAVY", basePrice: 1000, order: 1,
+    }, actor, req)).rejects.toThrow("audit insert constraint failure");
+
+    expect(batch).toHaveBeenCalledTimes(1);
+    expect(db.servicePackage.findUnique).not.toHaveBeenCalled();
   });
 
   it("writes the mechanic review claim and audit row in the same D1 batch", async () => {
@@ -131,9 +151,11 @@ describe("durable admin audit events", () => {
     expect(count).toBe(1);
     expect(batch).toHaveBeenCalledTimes(1);
     const statements = batch.mock.calls[0][0] as Array<{ sql: string }>;
-    expect(statements).toHaveLength(2);
+    expect(statements).toHaveLength(3);
     expect(statements[0].sql).toContain('UPDATE "MechanicApplication"');
+    expect(statements[1].sql).toContain('INSERT INTO "AuditLog"');
     expect(statements[1].sql).toContain('WHERE changes() = 1');
+    expect(statements[2].sql).toContain("changes() = 1");
   });
 
   it("atomically finalizes technician promotion and the success audit in D1", async () => {
@@ -153,10 +175,11 @@ describe("durable admin audit events", () => {
     expect(result).toEqual({ ok: true, finalized: true });
     expect(batch).toHaveBeenCalledTimes(1);
     const statements = batch.mock.calls[0][0] as Array<{ sql: string }>;
-    expect(statements).toHaveLength(5);
+    expect(statements).toHaveLength(6);
     expect(statements[0].sql).toContain('UPDATE "User"');
     expect(statements[2].sql).toContain('UPDATE "MechanicApplication"');
     expect(statements[4].sql).toContain('INSERT OR IGNORE INTO "AuditLog"');
+    expect(statements[5].sql).toContain('EXISTS (SELECT 1 FROM "AuditLog"');
   });
 
   it("finalizes technician promotion and audit in the same Prisma transaction", async () => {
