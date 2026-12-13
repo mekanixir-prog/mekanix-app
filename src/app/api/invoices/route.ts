@@ -38,6 +38,16 @@ export async function GET(req: Request) {
 
   const db = await getDbForLib();
   const inv = await db.invoice.findUnique({ where: { jobId }, include: FULL_INCLUDE });
+  if (inv?.job) {
+    const prepayEvidence = await inspectLegacyPrepayEvidence(db, inv.jobId, inv.job.prepayPaid === true);
+    if (prepayEvidence.required) {
+      return NextResponse.json({
+        error: "سابقه پیش‌پرداخت قدیمی باید پیش از نمایش مبلغ قابل پرداخت با رسید و اعتبار مشتری تطبیق داده شود",
+        code: "PREPAY_RECONCILIATION_REQUIRED",
+        reason: prepayEvidence.reason,
+      }, { status: 409 });
+    }
+  }
   return NextResponse.json(inv ? maskInvoiceMoney(inv) : null);
 }
 
