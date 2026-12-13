@@ -44,7 +44,12 @@ describe("legacy prepayment reconciliation SQL safety contract", () => {
 
   it("caps both detailed worklists and states that local evidence is not a verified receipt", () => {
     expect(report.match(/LIMIT 1000/g)).toHaveLength(2);
+    expect(report).toContain("LIMIT 5000");
+    expect(report).toContain("Row-level evidence inventory");
     expect(report).toContain("not independent proof of a provider receipt");
     expect(report).toContain("customer-advance liability");
+    expect(report).toContain("record_family");
+    expect(report).toContain("record_id");
+    expect(report).toContain("PREPAY_PURPOSE_GATEWAY_ATTEMPT");
   });
 });
