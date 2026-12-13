@@ -26,22 +26,33 @@ function makeDatabase() {
     CREATE TABLE "WalletTransaction" (
       "id" TEXT PRIMARY KEY,
       "idempotencyKey" TEXT UNIQUE,
-      "jobId" TEXT
+      "jobId" TEXT,
+      "kind" TEXT,
+      "status" TEXT,
+      "financialUnitStatus" TEXT
     );
     CREATE TABLE "WalletLedger" (
       "id" TEXT PRIMARY KEY,
       "idempotencyKey" TEXT UNIQUE,
       "referenceType" TEXT,
-      "referenceId" TEXT
+      "referenceId" TEXT,
+      "type" TEXT,
+      "financialUnitStatus" TEXT
     );
     CREATE TABLE "Invoice" (
       "id" TEXT PRIMARY KEY,
-      "jobId" TEXT UNIQUE
+      "jobId" TEXT UNIQUE,
+      "status" TEXT,
+      "financialUnitStatus" TEXT,
+      "currency" TEXT
     );
     CREATE TABLE "Payment" (
       "id" TEXT PRIMARY KEY,
       "invoiceId" TEXT UNIQUE,
-      "gatewayLogId" TEXT UNIQUE
+      "gatewayLogId" TEXT UNIQUE,
+      "status" TEXT,
+      "financialUnitStatus" TEXT,
+      "currency" TEXT
     );
     CREATE TABLE "PaymentGatewayLog" (
       "id" TEXT PRIMARY KEY,
@@ -64,21 +75,24 @@ function makeDatabase() {
       ('job-orphan', 'tech-2', 0, NULL, 'UNVERIFIED'),
       ('job-gateway', 'tech-3', 0, NULL, 'UNVERIFIED');
 
-    INSERT INTO "WalletTransaction" ("id", "idempotencyKey", "jobId") VALUES
-      ('wt-prepay', 'prepay:job-legacy:PREPAY', 'job-legacy'),
-      ('wt-commission', 'prepay:job-legacy:COMMISSION', 'job-legacy'),
-      ('wt-orphan', 'prepay:job-orphan:PREPAY', 'job-orphan');
+    INSERT INTO "WalletTransaction"
+      ("id", "idempotencyKey", "jobId", "kind", "status", "financialUnitStatus") VALUES
+      ('wt-prepay', 'prepay:job-legacy:PREPAY', 'job-legacy', 'PREPAY', 'PENDING', 'UNVERIFIED'),
+      ('wt-commission', 'prepay:job-legacy:COMMISSION', 'job-legacy', 'COMMISSION', 'COMPLETED', 'UNVERIFIED'),
+      ('wt-orphan', 'prepay:job-orphan:PREPAY', 'job-orphan', 'PREPAY', 'PENDING', 'UNVERIFIED');
 
-    INSERT INTO "WalletLedger" ("id", "idempotencyKey", "referenceType", "referenceId") VALUES
-      ('wl-hold', 'prepay:job-legacy:LEDGER_HOLD', 'Job', 'job-legacy'),
-      ('wl-commission', 'prepay:job-legacy:LEDGER_COMMISSION', 'Job', 'job-legacy');
+    INSERT INTO "WalletLedger"
+      ("id", "idempotencyKey", "referenceType", "referenceId", "type", "financialUnitStatus") VALUES
+      ('wl-hold', 'prepay:job-legacy:LEDGER_HOLD', 'Job', 'job-legacy', 'HOLD', 'UNVERIFIED'),
+      ('wl-commission', 'prepay:job-legacy:LEDGER_COMMISSION', 'Job', 'job-legacy', 'COMMISSION', 'UNVERIFIED');
 
-    INSERT INTO "Invoice" ("id", "jobId") VALUES
-      ('invoice-legacy', 'job-legacy'),
-      ('invoice-gateway', 'job-gateway');
-    INSERT INTO "Payment" ("id", "invoiceId", "gatewayLogId") VALUES
-      ('payment-legacy', 'invoice-legacy', NULL),
-      ('payment-gateway', 'invoice-gateway', 'gateway-linked');
+    INSERT INTO "Invoice" ("id", "jobId", "status", "financialUnitStatus", "currency") VALUES
+      ('invoice-legacy', 'job-legacy', 'SENT', 'UNVERIFIED', 'IRR'),
+      ('invoice-gateway', 'job-gateway', 'SENT', 'UNVERIFIED', 'IRR');
+    INSERT INTO "Payment"
+      ("id", "invoiceId", "gatewayLogId", "status", "financialUnitStatus", "currency") VALUES
+      ('payment-legacy', 'invoice-legacy', NULL, 'PENDING', 'UNVERIFIED', 'IRR'),
+      ('payment-gateway', 'invoice-gateway', 'gateway-linked', 'SUCCEEDED', 'VERIFIED_IRR', 'IRR');
 
     INSERT INTO "PaymentGatewayLog"
       ("id", "purpose", "paymentId", "status", "currency", "financialUnitStatus", "verifiedAt")
