@@ -607,3 +607,42 @@ Until these decisions are approved, the implementation can safely build pure val
 ### 16.8 Verification boundary
 
 This refinement is based on repository source and schema at the PR head recorded in the PR metadata. It is not a production database inspection. No production data, provider receipts, bank settlement evidence, or historical row counts were accessed. No migration, runtime code change, provider activation, payout, refund, merge, or deployment was performed.
+
+### 16.9 Follow-up source-to-domain mapping (2026-12-13)
+
+This mapping is a repository-source audit against the financial implementation branch at PR #259 head `5430260d777fbb48792752e036cc7e35c1055987` and the containment child PR #288. It is not a production-data inventory.
+
+| Existing source | What it currently represents | Target domain boundary | Migration/compatibility rule |
+|---|---|---|---|
+| `Job.prepayPaid`, `prepayPaidAt` | Legacy boolean/time marker; not proof of provider receipt | Reconciliation signal only | Never convert this marker alone into a `PaymentReceipt` or `CustomerAdvance` |
+| `Job.inspectionFee`, `travelFee` | Job-level fee values; source provenance and actual collection are not proven by the fields | Immutable pricing snapshot / expected amount | Treat as expected charge evidence, not cash received |
+| `Job.platformCommission`, `netEarnings`, `holdUntil` | Legacy prepayment-time commission/net aggregates | Legacy wallet reconciliation inputs | Do not use as new commission policy or derive new allocations from them |
+| `PaymentGatewayLog` | Gateway attempt metadata: amount, currency, purpose, status, reference, callback payload, verified timestamp and optional Payment link | Payment attempt + provider verification evidence | A row or callback payload alone is not a receipt; require server-side provider verification and exact payer/purpose/amount/order matching |
+| `Payment` | Existing payment read model with a unique optional `invoiceId` | Compatibility projection over one or more immutable receipts | Preserve during transition; its one-to-one invoice constraint cannot represent multiple advance/final receipts or partial payments |
+| `Wallet` | Mutable technician aggregates: balance, pending balance, lifetime earnings/commission/withdrawals | Derived wallet projection from approved technician allocation and payout journals | Do not credit it from a customer advance; reconcile existing aggregates separately |
+| `WalletTransaction` | Legacy technician wallet transaction with gross/commission/net and status | Historical evidence only; future wallet projection | Preserve rows; do not reinterpret PREPAY as a customer receipt or new earning |
+| `WalletLedger` | Technician-wallet balance delta snapshot, with before/after and optional job/payment reference | Historical wallet evidence; not a general double-entry journal | Do not reuse as the customer-advance liability ledger or as a balanced general ledger without a separate reviewed design |
+| `PaymentOutboxEvent` | Generic delivery queue with event payload and idempotency key | Compatibility event transport | Do not assume it is atomically bound to a balanced posted journal; V2 posting outbox contract remains separate |
+| `Invoice` | Mutable single invoice row with one gross `total`, no immutable version/application relation | Invoice snapshot/version + derived amount due | Preserve historical invoice values; new invoice versions and advance applications need explicit immutable identities |
+
+#### Observed compatibility constraints
+
+1. `Invoice.jobId` is unique, and `Payment.invoiceId` is unique. The present shape cannot safely model multiple receipts, partial final payments, invoice versioning or multiple advance applications without new persistence boundaries.
+2. `PaymentGatewayLog.purpose` is an open string and `GatewayStatus.VERIFIED` is a local status. Neither by itself proves an externally verified receipt. The provider adapter currently exposes simulator behavior and sandbox adapters; production integration is not established by selecting an environment provider name.
+3. `WalletTransaction` stores commission and technician net amounts, while `Wallet` stores mutable aggregates. This is structurally incompatible with treating an inspection/travel advance as technician income.
+4. `WalletLedger` is scoped to a technician `Wallet`, with balance-before/after fields. It is not a customer subledger and does not provide the balanced debit/credit journal contract.
+5. The existing `PaymentOutboxEvent` has a unique idempotency key and retry metadata, but the schema shown here does not bind it to a posted balanced journal, canonical envelope fingerprint or exact event-key set.
+6. The current invoice and job status fields are operational lifecycle fields, not a substitute for invoice settlement, receipt verification, advance application or refund state.
+
+#### Safe disposition of legacy evidence
+
+- Keep all legacy `Job`, `PaymentGatewayLog`, `Payment`, `WalletTransaction`, `WalletLedger` and aggregate rows unchanged during containment.
+- Mark any job with `prepayPaid = true` or any of the four legacy prepayment idempotency rows as reconciliation-required. PR #288 implements a fail-closed guard for invoice display/creation, estimate issuance and payment collection; it does not assert that a receipt or credit exists.
+- Do not automatically reverse historical technician balances, commission aggregates or ledger deltas. First produce a read-only reconciliation report that correlates job, gateway attempt, payment, wallet transaction, ledger rows and any available external provider evidence.
+- A historical record may be promoted to a verified receipt/advance only after the external provider evidence and all amount, currency, payer, purpose, order and duplicate checks are independently established. Otherwise it remains unresolved evidence and must not reduce a customer's amount due.
+- No historical backfill, schema migration, provider call, wallet adjustment, payout, refund or money movement is authorized by this mapping.
+
+#### Next implementation boundary
+
+The next safe code unit is schema-neutral and non-posting: a read-only legacy reconciliation report plus pure integer/IRR domain helpers and tests for advance balance/application arithmetic. Do not add application Prisma models or D1/PostgreSQL migrations until the exact existing-record mapping, adapter parity and owner-policy blockers have separate review.
+
