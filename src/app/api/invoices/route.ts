@@ -9,6 +9,7 @@ import { getCommercialPolicyInvoiceSnapshot } from "@/lib/commercial-policy-invo
 import { estimateTravelDistanceKm, serviceCodeFromCategory } from "@/lib/job-invoice-pricing";
 import { maskInvoiceMoney } from "@/lib/money/read-provenance";
 import { assertAtomicInvoiceInput, type AtomicInvoiceInput } from "@/lib/job-status-atomic";
+import { inspectLegacyPrepayEvidence } from "@/lib/prepay-reconciliation";
 
 const FULL_INCLUDE = {
   job: {
@@ -103,6 +104,14 @@ export async function POST(req: Request) {
     },
   });
   if (!job) return NextResponse.json({ error: "کار یافت نشد" }, { status: 404 });
+  const prepayEvidence = await inspectLegacyPrepayEvidence(db, job.id, job.prepayPaid === true);
+  if (prepayEvidence.required) {
+    return NextResponse.json({
+      error: "سابقه پیش‌پرداخت قدیمی باید پیش از صدور فاکتور با رسید و اعتبار مشتری تطبیق داده شود",
+      code: "PREPAY_RECONCILIATION_REQUIRED",
+      reason: prepayEvidence.reason,
+    }, { status: 409 });
+  }
   if (!areJobPartPriceSourcesVerified(job.parts)) {
     return NextResponse.json(
       { error: "واحد قیمت قطعات قدیمی هنوز به ریال تطبیق داده نشده است؛ صدور فاکتور پس از تأیید سوابق قطعات فعال می‌شود", code: "JOB_PART_CURRENCY_UNVERIFIED" },
