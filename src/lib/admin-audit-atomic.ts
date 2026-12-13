@@ -68,7 +68,7 @@ function d1AssertAuditExists(
   values: { id: string; adminId: string; action: string; entity: string; entityId: string },
 ) {
   return d1.prepare(
-    'SELECT CASE WHEN EXISTS (SELECT 1 FROM "AuditLog" WHERE "id" = ? AND "adminId" = ? AND "action" = ? AND "entity" = ? AND "entityId" = ?) THEN 1 ELSE json_extract(\\'not-json\\', \\'$\\') END'
+    `SELECT CASE WHEN EXISTS (SELECT 1 FROM "AuditLog" WHERE "id" = ? AND "adminId" = ? AND "action" = ? AND "entity" = ? AND "entityId" = ?) THEN 1 ELSE json_extract('not-json', '$') END`
   ).bind(values.id, values.adminId, values.action, values.entity, values.entityId);
 }
 
@@ -77,7 +77,7 @@ function d1AssertClaimAudit(
   values: { applicationId: string; nextStatus: string; reviewerId: string; auditId: string; action: string },
 ) {
   return d1.prepare(
-    'SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM "MechanicApplication" WHERE "id" = ? AND "status" = ? AND "reviewerId" = ?) OR EXISTS (SELECT 1 FROM "AuditLog" WHERE "id" = ? AND "adminId" = ? AND "action" = ? AND "entity" = \\'MechanicApplication\\' AND "entityId" = ?) THEN 1 ELSE json_extract(\\'not-json\\', \\'$\\') END'
+    `SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM "MechanicApplication" WHERE "id" = ? AND "status" = ? AND "reviewerId" = ?) OR EXISTS (SELECT 1 FROM "AuditLog" WHERE "id" = ? AND "adminId" = ? AND "action" = ? AND "entity" = 'MechanicApplication' AND "entityId" = ?) THEN 1 ELSE json_extract('not-json', '$') END`
   ).bind(values.applicationId, values.nextStatus, values.reviewerId, values.auditId, values.reviewerId, values.action, values.applicationId);
 }
 
