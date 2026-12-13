@@ -710,6 +710,7 @@ describe("VIP-01 — /api/vip/subscribe race condition (TOCTOU on paymentId)", (
 });
 
 
+describe("legacy prepayment payment guard", () => {
   it("blocks invoice payment when legacy prepayment evidence exists", async () => {
     vi.stubEnv("NODE_ENV", "test");
     mockInvoiceFindUnique.mockResolvedValue({
@@ -737,7 +738,7 @@ describe("VIP-01 — /api/vip/subscribe race condition (TOCTOU on paymentId)", (
     expect(mockPaymentUpdate).not.toHaveBeenCalled();
     expect(mockInvoiceUpdateMany).not.toHaveBeenCalled();
   });
-
+});
 describe("payment financial provenance quarantine", () => {
   it("blocks payment when the invoice row has no verified IRR attestation", async () => {
     vi.stubEnv("NODE_ENV", "test");
