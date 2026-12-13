@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main, "fix/**", "feat/**"]
+    branches: [main, "fix/**", "feat/**", "security/admin-sensitive-mutations-audit-irr"]
 
 permissions:
   contents: read

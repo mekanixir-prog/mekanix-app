@@ -35,6 +35,24 @@ export default function CommercialPolicyPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [previewInput, setPreviewInput] = useState({
+    assetClass: "passenger" as "passenger" | "heavy",
+    serviceCode: "diagnostic",
+    laborIrr: 10_000_000,
+    emergencySurchargeIrr: 0,
+    laborDiscountIrr: 0,
+    taxableServiceBaseIrr: 10_000_000,
+  });
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewError, setPreviewError] = useState("");
+  const [previewResult, setPreviewResult] = useState<{
+    mode: "PREVIEW_ONLY";
+    executable: false;
+    policyVersion: number;
+    currency: "IRR";
+    commission: { policyEnabled: boolean; rateBps: number; baseIrr: number; previewAmountIrr: number };
+    tax: { policyEnabled: boolean; classification: "TAXABLE" | "EXEMPT" | "UNCLASSIFIED"; rateBps: number; taxableBaseIrr: number; previewAmountIrr: number };
+  } | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -78,6 +96,38 @@ export default function CommercialPolicyPage() {
       setError(e instanceof Error ? e.message : "ذخیره ناموفق بود");
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function runPreview() {
+    setPreviewLoading(true);
+    setPreviewError("");
+    setPreviewResult(null);
+    const amounts = [previewInput.laborIrr, previewInput.emergencySurchargeIrr, previewInput.laborDiscountIrr, previewInput.taxableServiceBaseIrr];
+    if (amounts.some((amount) => !Number.isSafeInteger(amount) || amount < 0)) {
+      setPreviewError("همه مبالغ باید عدد صحیح نامنفی به ریال باشند.");
+      setPreviewLoading(false);
+      return;
+    }
+    if (previewInput.laborDiscountIrr > previewInput.laborIrr) {
+      setPreviewError("تخفیف دستمزد نمی‌تواند از مبلغ دستمزد بیشتر باشد.");
+      setPreviewLoading(false);
+      return;
+    }
+    try {
+      const response = await fetch("/api/admin-panel/commercial-policy/preview", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ input: previewInput }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "محاسبه پیش‌نمایش ناموفق بود");
+      setPreviewResult(data);
+    } catch (e) {
+      setPreviewError(e instanceof Error ? e.message : "محاسبه پیش‌نمایش ناموفق بود");
+    } finally {
+      setPreviewLoading(false);
     }
   }
 
@@ -190,6 +240,62 @@ export default function CommercialPolicyPage() {
             {percent("سقف تخفیف دستی", policy.discounts.maxManualDiscountBps, (v) => update("discounts", { ...policy.discounts, maxManualDiscountBps: v }), 50)}
           </div>
           <div className="rounded-lg bg-muted/40 p-3 text-xs leading-6">تمدید خودکار خاموش است. بازپرداخت پیشنهادی بر اساس ماه‌های کامل استفاده‌نشده و پس از کسر ارزش بازدیدهای مصرف‌شده محاسبه می‌شود. برای اعمال این فرمول، ارزش قراردادی هر بازدید و الزامات حقوق مصرف‌کننده باید پیش از فروش نهایی شود. تخفیف نیازمند ثبت علت و سابقه حسابرسی است.</div>
+        </section>
+
+        <section className="space-y-4 rounded-2xl border border-amber-500/30 bg-card p-5">
+          <div>
+            <h2 className="text-lg font-bold">۶. ماشین‌حساب آزمایشی کمیسیون و مالیات</h2>
+            <p className="mt-1 text-xs leading-6 text-muted-foreground">این محاسبه فقط از نسخه ذخیره‌شده سیاست استفاده می‌کند؛ تغییرات ذخیره‌نشده در آن لحاظ نمی‌شود. همه مبالغ به ریال صحیح وارد می‌شوند.</p>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <label className="block space-y-1 text-sm">
+              <span className="text-muted-foreground">نوع وسیله</span>
+              <select value={previewInput.assetClass} onChange={(e) => setPreviewInput((v) => ({ ...v, assetClass: e.target.value as "passenger" | "heavy" }))} className="w-full rounded-lg border border-border bg-background px-3 py-2.5">
+                <option value="passenger">سواری</option><option value="heavy">ماشین‌آلات سنگین</option>
+              </select>
+            </label>
+            <label className="block space-y-1 text-sm">
+              <span className="text-muted-foreground">نوع خدمت</span>
+              <select value={previewInput.serviceCode} onChange={(e) => setPreviewInput((v) => ({ ...v, serviceCode: e.target.value }))} className="w-full rounded-lg border border-border bg-background px-3 py-2.5">
+                {Object.entries(serviceNames).map(([code, name]) => <option key={code} value={code}>{name}</option>)}
+              </select>
+            </label>
+            {([
+              ["laborIrr", "دستمزد (ریال)"],
+              ["emergencySurchargeIrr", "اضافه‌هزینه فوریت (ریال)"],
+              ["laborDiscountIrr", "تخفیف تخصیص‌یافته به دستمزد (ریال)"],
+              ["taxableServiceBaseIrr", "مبنای مالیاتی ورودی (ریال)"],
+            ] as const).map(([key, label]) => (
+              <label key={key} className="block space-y-1 text-sm">
+                <span className="text-muted-foreground">{label}</span>
+                <input type="number" min="0" step="1" value={previewInput[key]} onChange={(e) => setPreviewInput((v) => ({ ...v, [key]: Math.max(0, Math.trunc(Number(e.target.value) || 0)) }))} className="w-full rounded-lg border border-border bg-background px-3 py-2.5" />
+              </label>
+            ))}
+          </div>
+          <p className="text-xs text-muted-foreground">مبنای مالیاتی باید جداگانه و بر اساس طبقه‌بندی تأییدشده وارد شود؛ این ابزار خودش تشخیص حقوقی مشمولیت مالیات انجام نمی‌دهد.</p>
+          {previewError && <p role="alert" className="rounded-lg bg-red-500/10 p-3 text-sm text-red-500">{previewError}</p>}
+          <button type="button" onClick={runPreview} disabled={previewLoading} className="rounded-xl border border-amber-500/50 px-5 py-2.5 text-sm font-semibold text-amber-600 hover:bg-amber-500/10 disabled:opacity-50">{previewLoading ? "در حال محاسبه…" : "محاسبه پیش‌نمایش"}</button>
+          {previewResult && (
+            <div role="status" className="space-y-3 rounded-xl border border-border bg-muted/30 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                <b>نتیجه نسخه ذخیره‌شده v{fmt(previewResult.policyVersion)}</b>
+                <span className="rounded-md bg-amber-500/10 px-2 py-1 text-xs font-semibold text-amber-700">فقط پیش‌نمایش · غیرقابل اجرا</span>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="rounded-lg border border-border p-3">
+                  <p className="text-sm text-muted-foreground">کمیسیون پیشنهادی ({(previewResult.commission.rateBps / 100).toLocaleString("fa-IR")}٪)</p>
+                  <strong className="mt-1 block text-xl">{fmt(previewResult.commission.previewAmountIrr)} ریال</strong>
+                  <p className="mt-1 text-xs text-muted-foreground">پایه: {fmt(previewResult.commission.baseIrr)} ریال · {previewResult.commission.policyEnabled ? "سیاست روشن" : "سیاست خاموش؛ عدد صرفاً فرضی"}</p>
+                </div>
+                <div className="rounded-lg border border-border p-3">
+                  <p className="text-sm text-muted-foreground">مالیات پیشنهادی</p>
+                  <strong className="mt-1 block text-xl">{fmt(previewResult.tax.previewAmountIrr)} ریال</strong>
+                  <p className="mt-1 text-xs text-muted-foreground">طبقه‌بندی: {previewResult.tax.classification === "TAXABLE" ? "مشمول" : previewResult.tax.classification === "EXEMPT" ? "معاف" : "طبقه‌بندی‌نشده"} · {previewResult.tax.policyEnabled ? "سیاست روشن" : "سیاست خاموش"}</p>
+                </div>
+              </div>
+              <p className="text-xs leading-6 text-muted-foreground">این خروجی فاکتور، مالیات قطعی، بدهی، کیف پول یا تراکنش ایجاد نمی‌کند و در هیچ مسیر پرداخت یا تسویه‌ای استفاده نمی‌شود.</p>
+            </div>
+          )}
         </section>
 
         <div className="flex flex-wrap items-center justify-between gap-3">

@@ -1,5 +1,13 @@
 import { getDbForLib } from "./db-access";
+import { getClientId, getSafeUserAgent } from "./client-ip";
+import { redactAuditSnapshot } from "./audit-redaction";
 import type { AdminSession } from "./admin-auth";
+
+function getAuditIp(req?: Request): string | null {
+  if (!req) return null;
+  const clientId = getClientId(req);
+  return clientId === "anonymous" ? null : clientId;
+}
 
 export function getPagination(req: Request) {
   const url = new URL(req.url);
@@ -30,10 +38,10 @@ export async function writeAuditLog(opts: {
         action: opts.action,
         entity: opts.entity,
         entityId: opts.entityId,
-        before: opts.before ? JSON.stringify(opts.before) : null,
-        after: opts.after ? JSON.stringify(opts.after) : null,
-        ipAddress: opts.req?.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || null,
-        userAgent: opts.req?.headers.get("user-agent") || null,
+        before: opts.before ? JSON.stringify(redactAuditSnapshot(opts.before)) : null,
+        after: opts.after ? JSON.stringify(redactAuditSnapshot(opts.after)) : null,
+        ipAddress: getAuditIp(opts.req),
+        userAgent: getSafeUserAgent(opts.req),
       },
     });
   } catch (e) {

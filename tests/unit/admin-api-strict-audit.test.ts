@@ -48,4 +48,57 @@ describe("strict admin audit writes", () => {
       errorSpy.mockRestore();
     }
   });
+
+  it("uses trusted edge attribution and redacts private snapshot fields", async () => {
+    const userAgent = ["Browser", "Injected", "x".repeat(400)].join(String.fromCharCode(9));
+    const req = new Request("https://mekanix.test/api/admin/write", {
+      headers: {
+        "cf-connecting-ip": "198.51.100.24",
+        "x-forwarded-for": "203.0.113.99",
+        "user-agent": userAgent,
+      },
+    });
+    await writeAuditLog({
+      session,
+      action: "UPDATE_CUSTOMER",
+      entity: "customer",
+      entityId: "customer-1",
+      before: {
+        id: "customer-1",
+        phoneNumber: "+989120000000",
+        nationalCode: "0012345678",
+        address: "private address",
+        status: "ACTIVE",
+        wallet: { balance: 900000, status: "ACTIVE" },
+      },
+      after: { status: "UPDATED", payoutReference: "BANK-REF-123" },
+      req,
+    });
+
+    const data = auditCreate.mock.calls[0][0].data;
+    expect(data.ipAddress).toBe("198.51.100.24");
+    expect(data.userAgent).toHaveLength(256);
+    expect(data.userAgent).toMatch(/^Browser Injected/);
+    expect(data.userAgent).not.toContain(String.fromCharCode(9));
+    expect(JSON.parse(data.before)).toEqual({
+      id: "customer-1",
+      status: "ACTIVE",
+      wallet: { status: "ACTIVE" },
+    });
+    expect(JSON.parse(data.after)).toEqual({ status: "UPDATED", payoutReference: "BANK-REF-123" });
+  });
+
+  it("does not attribute production audit records to caller-controlled forwarding headers", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    try {
+      const req = new Request("https://mekanix.test/api/admin/write", {
+        headers: { "x-forwarded-for": "203.0.113.99" },
+      });
+      await writeAuditLog({ session, action: "TEST_AUDIT", entity: "test", req });
+      expect(auditCreate.mock.calls[0][0].data.ipAddress).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
 });

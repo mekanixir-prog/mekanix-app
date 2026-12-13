@@ -72,6 +72,8 @@ function makeD1() {
       "total" REAL NOT NULL,
       "currency" TEXT NOT NULL,
       "pricingVersion" TEXT,
+      "commercialPolicyVersion" INTEGER,
+      "commercialPolicySnapshot" TEXT,
       "financialUnitStatus" TEXT NOT NULL DEFAULT 'UNVERIFIED',
       "status" TEXT NOT NULL,
       "notes" TEXT NOT NULL,
@@ -132,6 +134,8 @@ const invoice = {
   total: 39_000_000,
   currency: "IRR",
   pricingVersion: "rate-card-2",
+  commercialPolicyVersion: 7,
+  commercialPolicySnapshot: JSON.stringify({ schemaVersion: 1, version: 7, currency: "IRR", capturedAt: "2026-11-29T10:00:00.000Z", policy: {} }),
   financialUnitStatus: "VERIFIED_IRR" as const,
   status: "SENT" as const,
   notes: "Fixed-fee rate card rate-card-2; warranty terms follow the approved service agreement.",
@@ -309,7 +313,7 @@ describe("job status D1 SQLite transaction", () => {
 
     expect(sqlite.prepare('SELECT "status", "customerApproved" FROM "Job" WHERE "id" = ?').get("job-1"))
       .toEqual({ status: "WAITING_APPROVAL", customerApproved: 0 });
-    expect(sqlite.prepare('SELECT "id", "jobId", "status", "inspectionFee", "emergencyFee", "pricingVersion", "financialUnitStatus" FROM "Invoice" WHERE "jobId" = ?').get("job-1"))
+    expect(sqlite.prepare('SELECT "id", "jobId", "status", "inspectionFee", "emergencyFee", "pricingVersion", "commercialPolicyVersion", "commercialPolicySnapshot", "financialUnitStatus" FROM "Invoice" WHERE "jobId" = ?').get("job-1"))
       .toEqual({
         id: "invoice-1",
         jobId: "job-1",
@@ -317,6 +321,8 @@ describe("job status D1 SQLite transaction", () => {
         inspectionFee: 6_000_000,
         emergencyFee: 0,
         pricingVersion: "rate-card-2",
+        commercialPolicyVersion: 7,
+        commercialPolicySnapshot: JSON.stringify({ schemaVersion: 1, version: 7, currency: "IRR", capturedAt: "2026-11-29T10:00:00.000Z", policy: {} }),
         financialUnitStatus: "VERIFIED_IRR",
       });
   });

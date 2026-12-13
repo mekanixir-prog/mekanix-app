@@ -99,6 +99,7 @@ function AdminDashboard({ onLogout }: { onLogout: () => void | Promise<void> }) 
   const [slides, setSlides] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState<any | null>(null);
+  const [error, setError] = useState("");
 
   useEffect(() => {
     let cancelled = false;
@@ -107,8 +108,11 @@ function AdminDashboard({ onLogout }: { onLogout: () => void | Promise<void> }) 
       try {
         const res = await fetch("/api/admin-panel/onboarding", { credentials: "same-origin" });
         const data = await res.json();
-        if (!cancelled) setSlides(data || []);
-      } catch {}
+        if (!res.ok) throw new Error(data.error || "دریافت اسلایدها ناموفق بود");
+        if (!cancelled) setSlides(Array.isArray(data) ? data : []);
+      } catch (cause) {
+        if (!cancelled) setError(cause instanceof Error ? cause.message : "دریافت اسلایدها ناموفق بود");
+      }
       if (!cancelled) setLoading(false);
     })();
     return () => { cancelled = true; };
@@ -116,55 +120,76 @@ function AdminDashboard({ onLogout }: { onLogout: () => void | Promise<void> }) 
 
   const loadSlides = async () => {
     setLoading(true);
+    setError("");
     try {
-      const res = await fetch("/api/admin-panel/onboarding", { credentials: "same-origin" });
+      const res = await fetch("/api/admin-panel/onboarding", { credentials: "same-origin", cache: "no-store" });
       const data = await res.json();
-      setSlides(data || []);
-    } catch {}
-    setLoading(false);
+      if (!res.ok) throw new Error(data.error || "دریافت اسلایدها ناموفق بود");
+      setSlides(Array.isArray(data) ? data : []);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "دریافت اسلایدها ناموفق بود");
+    } finally {
+      setLoading(false);
+    }
   };
 
   async function handleDelete(id: string) {
     if (!confirm("حذف شود؟")) return;
-    await fetch(`/api/admin-panel/onboarding/${id}`, { method: "DELETE", credentials: "same-origin" });
-    loadSlides();
+    setError("");
+    try {
+      const response = await fetch(`/api/admin-panel/onboarding/${id}`, { method: "DELETE", credentials: "same-origin" });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "حذف اسلاید ناموفق بود");
+      await loadSlides();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "حذف اسلاید ناموفق بود");
+    }
   }
 
   async function handleToggleActive(slide: any) {
-    await fetch(`/api/admin-panel/onboarding/${slide.id}`, {
-      method: "PATCH",
-      credentials: "same-origin",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ active: !slide.active }),
-    });
-    loadSlides();
+    setError("");
+    try {
+      const response = await fetch(`/api/admin-panel/onboarding/${slide.id}`, {
+        method: "PATCH",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ active: !slide.active }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "تغییر وضعیت اسلاید ناموفق بود");
+      await loadSlides();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "تغییر وضعیت اسلاید ناموفق بود");
+    }
   }
 
   return (
-    <div className="flex min-h-screen bg-background" dir="rtl">
+    <div className="flex min-h-screen flex-col bg-background lg:flex-row" dir="rtl">
       {/* Sidebar */}
-      <aside className="w-60 border-l border-border bg-card/30 p-3">
+      <aside className="w-full shrink-0 border-b border-border bg-card/30 p-3 lg:w-60 lg:border-b-0 lg:border-l">
         <div className="mb-4 flex items-center justify-between">
           <span className="font-bold text-amber">MEKANIX</span>
           <button onClick={onLogout} className="text-xs text-muted-foreground hover:text-foreground">خروج</button>
         </div>
-        <nav className="space-y-1">
+        <nav className="flex flex-wrap gap-1 lg:flex-col">
           {[
             { id: "onboarding", label: "آنبوردینگ" },
             { id: "dashboard", label: "داشبورد" },
           ].map(item => (
             <button key={item.id} onClick={() => setSection(item.id)}
-              className={`w-full rounded-lg px-3 py-2 text-sm font-medium transition ${section === item.id ? "bg-amber/15 text-amber" : "text-muted-foreground hover:bg-accent"}`}>
+              className={`w-auto rounded-lg px-3 py-2 text-sm font-medium transition lg:w-full ${section === item.id ? "bg-amber/15 text-amber" : "text-muted-foreground hover:bg-accent"}`}>
               {item.label}
             </button>
           ))}
           <a href="/admin-panel/pricing" className="block w-full rounded-lg px-3 py-2 text-sm font-medium text-muted-foreground transition hover:bg-accent hover:text-foreground">نرخ‌نامه و تعرفه</a>
+          <a href="/admin-panel/commercial-policy" className="block w-full rounded-lg px-3 py-2 text-sm font-medium text-muted-foreground transition hover:bg-accent hover:text-foreground">سیاست‌های مالی و تسویه</a>
           <a href="/admin-panel/payment-outbox" className="block w-full rounded-lg px-3 py-2 text-sm font-medium text-muted-foreground transition hover:bg-accent hover:text-foreground">پایش صف پرداخت</a>
         </nav>
       </aside>
 
       {/* Main */}
-      <main className="flex-1 p-6">
+      <main className="min-w-0 flex-1 p-4 sm:p-6">
+        {error && <div role="alert" className="mb-4 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-500">{error}</div>}
         {section === "onboarding" && (
           <div className="space-y-6">
             <div className="flex items-center justify-between">
@@ -201,6 +226,27 @@ function AdminDashboard({ onLogout }: { onLogout: () => void | Promise<void> }) 
           </div>
         )}
 
+        {section === "dashboard" && (
+          <div className="space-y-5">
+            <div>
+              <h1 className="text-2xl font-bold">داشبورد مدیریت</h1>
+              <p className="mt-1 text-sm text-muted-foreground">دسترسی سریع به بخش‌های فعال پنل؛ آمار عملیاتی تا زمان اتصال داده‌های معتبر نمایش داده نمی‌شود.</p>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+              {[
+                { href: "/admin-panel/pricing", title: "نرخ‌نامه و تعرفه", description: "مدیریت نسخه‌های پیشنهادی نرخ خدمات" },
+                { href: "/admin-panel/commercial-policy", title: "سیاست‌های مالی و تسویه", description: "تنظیمات نسخه‌دار و پیش‌نمایش غیرقابل اجرا" },
+                { href: "/admin-panel/payment-outbox", title: "پایش صف پرداخت", description: "مشاهدهٔ رویدادها به‌صورت فقط‌خواندنی" },
+              ].map((item) => (
+                <a key={item.href} href={item.href} className="rounded-xl border border-border bg-card p-5 transition hover:border-amber/50 hover:bg-accent/40">
+                  <h2 className="font-semibold">{item.title}</h2>
+                  <p className="mt-2 text-sm leading-6 text-muted-foreground">{item.description}</p>
+                </a>
+              ))}
+            </div>
+          </div>
+        )}
+
         {editing && (
           <EditModal slide={editing} onClose={() => { setEditing(null); loadSlides(); }} />
         )}
@@ -223,8 +269,19 @@ function EditModal({ slide, onClose }: { slide: any; onClose: () => void }) {
 
   function handleImage(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]; if (!file) return;
+    if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
+      alert("فقط تصویر PNG، JPEG یا WebP پذیرفته می‌شود");
+      e.target.value = "";
+      return;
+    }
+    if (file.size < 1 || file.size > 1024 * 1024) {
+      alert("حجم تصویر باید حداکثر ۱ مگابایت باشد");
+      e.target.value = "";
+      return;
+    }
     const reader = new FileReader();
     reader.onload = () => setForm({ ...form, imageBase64: reader.result as string });
+    reader.onerror = () => alert("خواندن فایل تصویر ناموفق بود");
     reader.readAsDataURL(file);
   }
 
@@ -234,12 +291,14 @@ function EditModal({ slide, onClose }: { slide: any; onClose: () => void }) {
     try {
       const payload = { ...form, bulletsFa: JSON.stringify(form.bulletsFa.split("\n").filter(Boolean)), bulletsEn: JSON.stringify(form.bulletsEn.split("\n").filter(Boolean)) };
       const url = isEdit ? `/api/admin-panel/onboarding/${slide.id}` : "/api/admin-panel/onboarding";
-      await fetch(url, {
+      const response = await fetch(url, {
         method: isEdit ? "PATCH" : "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "ذخیره اسلاید ناموفق بود");
       onClose();
     } catch (e: any) { alert(e.message); }
     finally { setSaving(false); }
@@ -260,7 +319,7 @@ function EditModal({ slide, onClose }: { slide: any; onClose: () => void }) {
               <div className="size-20 overflow-hidden rounded-lg border border-border bg-muted">
                 {form.imageBase64 ? <img src={form.imageBase64} alt="" className="size-full object-cover" /> : form.image ? <img src={form.image} alt="" className="size-full object-cover" /> : <div className="grid size-full place-items-center text-muted-foreground">📤</div>}
               </div>
-              <label className="cursor-pointer rounded-lg border border-border bg-background/50 px-3 py-2 text-xs font-medium hover:border-amber/50">انتخاب تصویر<input type="file" accept="image/*" className="hidden" onChange={handleImage} /></label>
+              <label className="cursor-pointer rounded-lg border border-border bg-background/50 px-3 py-2 text-xs font-medium hover:border-amber/50">انتخاب تصویر<input type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={handleImage} /></label>
             </div>
           </div>
           {/* Persian fields */}
@@ -271,7 +330,7 @@ function EditModal({ slide, onClose }: { slide: any; onClose: () => void }) {
               <textarea value={form.subtitleFa} onChange={e => setForm({ ...form, subtitleFa: e.target.value })} placeholder="زیرعنوان" rows={3} className="w-full rounded-lg border border-border bg-background/50 px-3 py-2 text-sm focus:border-amber focus:outline-none" />
               <div className="grid grid-cols-2 gap-3">
                 <input value={form.tagFa} onChange={e => setForm({ ...form, tagFa: e.target.value })} placeholder="تگ" className="rounded-lg border border-border bg-background/50 px-3 py-2 text-sm focus:border-amber focus:outline-none" />
-                <select value={form.accent} onChange={e => setForm({ ...form, accent: e.target.value })} className="rounded-lg border border-border bg-background/50 px-3 py-2 text-sm focus:border-amber focus:outline-none"><option value="amber">کهربایی</option><option value="emerald">سبز</option></select>
+                <select value={form.accent} onChange={e => setForm({ ...form, accent: e.target.value })} className="rounded-lg border border-border bg-background/50 px-3 py-2 text-sm focus:border-amber focus:outline-none"><option value="amber">کهربایی</option><option value="green">سبز</option></select>
               </div>
               <textarea value={form.bulletsFa} onChange={e => setForm({ ...form, bulletsFa: e.target.value })} placeholder="نکات (هر خط یک نکته)" rows={3} className="w-full rounded-lg border border-border bg-background/50 px-3 py-2 text-sm focus:border-amber focus:outline-none" />
             </div>

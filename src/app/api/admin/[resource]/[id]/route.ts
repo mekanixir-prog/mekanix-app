@@ -30,10 +30,8 @@ const VALID_USER_STATUSES = ["ACTIVE", "SUSPENDED", "PENDING"] as const;
 // Valid Payment status values, matching PaymentStatus enum.
 const VALID_PAYMENT_STATUSES = ["PENDING", "SUCCEEDED", "FAILED", "REFUNDED"] as const;
 
-// SEC-4: helper to wrap writeAuditLog in try/catch so audit failure never
-// blocks the mutation. Audit logs are best-effort — they MUST NOT break the
-// admin workflow (otherwise operators couldn't fix data when the audit
-// pipeline is degraded).
+// Post-mutation outcome records are best-effort: once a write has committed,
+// an audit outage cannot safely be represented as though the mutation rolled back.
 async function safeAudit(opts: {
   session: { adminId: string; username: string; role: string };
   action: string;
@@ -47,6 +45,26 @@ async function safeAudit(opts: {
     await writeAuditLog(opts);
   } catch (e) {
     console.error(`[audit log error] ${opts.action}`, e);
+  }
+}
+
+// Sensitive admin mutations must have a durable attempt record before the
+// database write. If the audit store is unavailable, the mutation fails closed.
+async function requiredAuditAttempt(opts: {
+  session: { adminId: string; username: string; role: string };
+  action: string;
+  entity: string;
+  entityId?: string;
+  before?: unknown;
+  after?: unknown;
+  req?: Request;
+}): Promise<boolean> {
+  try {
+    await writeAuditLog({ ...opts, strict: true });
+    return true;
+  } catch (error) {
+    console.error(`[required audit attempt failed] ${opts.action}`, error);
+    return false;
   }
 }
 
@@ -90,6 +108,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ resour
 
   // S3 FIX: validate user.status BEFORE stripping FORBIDDEN_FIELDS.
   const requestedUserStatus = body.status;
+  const requestedTechnicianVerified = body.verified;
   const requestedWithdrawalStatus = body.status;
   const requestedPaymentStatus = body.status;
   const requestedWithdrawalAdminNotes = body.adminNotes;
@@ -106,9 +125,14 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ resour
     }
   }
 
-  // Mass-assignment: strip forbidden fields (defense in depth)
+  if (resource === "technicians" && requestedTechnicianVerified !== undefined && typeof requestedTechnicianVerified !== "boolean") {
+    return NextResponse.json({ error: "وضعیت تأیید تکنسین نامعتبر است" }, { status: 400 });
+  }
+
+  // Mass-assignment: strip forbidden fields. Technician verification is the
+  // only deliberate exception; it is admin-only and audited before mutation.
   for (const key of Object.keys(body)) {
-    if (FORBIDDEN_FIELDS.has(key)) {
+    if (FORBIDDEN_FIELDS.has(key) && !(resource === "technicians" && key === "verified")) {
       delete body[key];
     }
   }
@@ -119,8 +143,42 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ resour
   if (resource === "technicians") {
     const allowed = RESOURCE_ALLOWED_FIELDS.technicians ?? ALLOWED_FIELDS.technician;
     const safe = sanitizeInput(body, allowed);
-    // SEC-4: snapshot BEFORE the update for audit log.
+    // Capture the exact row before any sensitive change and fail closed if
+    // the record is missing or its required audit attempt cannot be persisted.
     const before = await db.technician.findUnique({ where: { id } });
+    if (!before) return NextResponse.json({ error: "تکنسین پیدا نشد" }, { status: 404 });
+
+    const feeFieldsChanged = TECHNICIAN_FEE_FIELDS.some((field) => safe[field] !== undefined);
+    const verificationChanged = typeof safe.verified === "boolean" && safe.verified !== before.verified;
+    if (verificationChanged && !(await requiredAuditAttempt({
+      session: adminSession,
+      action: "ATTEMPT_CHANGE_TECHNICIAN_VERIFICATION",
+      entity: "technician",
+      entityId: id,
+      before: { id: before.id, verified: before.verified },
+      after: { id, verified: safe.verified },
+      req,
+    }))) {
+      return NextResponse.json(
+        { error: "ثبت سابقه حسابرسی ممکن نیست؛ تغییر تأیید تکنسین انجام نشد", code: "ADMIN_AUDIT_UNAVAILABLE" },
+        { status: 503 },
+      );
+    }
+    if (feeFieldsChanged && !(await requiredAuditAttempt({
+      session: adminSession,
+      action: "ATTEMPT_UPDATE_TECHNICIAN_FEES",
+      entity: "technician",
+      entityId: id,
+      before,
+      after: safe,
+      req,
+    }))) {
+      return NextResponse.json(
+        { error: "ثبت سابقه حسابرسی ممکن نیست؛ تغییر نرخ تکنسین انجام نشد", code: "ADMIN_AUDIT_UNAVAILABLE" },
+        { status: 503 },
+      );
+    }
+
     result = await db.technician.update({ where: { id }, data: markFinancialRecordUnverifiedWhenFieldsChanged(safe, TECHNICIAN_FEE_FIELDS) as any, include: { user: { select: ADMIN_USER_SELECT } } });
     await safeAudit({ session: adminSession, action: "UPDATE_TECHNICIAN", entity: "technician", entityId: id, before, after: result, req });
   } else if (resource === "customers") {
@@ -140,11 +198,27 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ resour
           where: { id: customer.userId },
           select: { id: true, status: true },
         });
+        if (!userBefore) {
+          return NextResponse.json({ error: "حساب کاربر مرتبط با مشتری پیدا نشد" }, { status: 404 });
+        }
+        if (!(await requiredAuditAttempt({
+          session: adminSession,
+          action: "ATTEMPT_CHANGE_USER_STATUS",
+          entity: "user",
+          entityId: customer.userId,
+          before: userBefore,
+          after: { id: customer.userId, status: requestedUserStatus },
+          req,
+        }))) {
+          return NextResponse.json(
+            { error: "ثبت سابقه حسابرسی ممکن نیست؛ تغییر وضعیت کاربر انجام نشد", code: "ADMIN_AUDIT_UNAVAILABLE" },
+            { status: 503 },
+          );
+        }
         await db.user.update({
           where: { id: customer.userId },
           data: { status: requestedUserStatus as (typeof VALID_USER_STATUSES)[number] },
         });
-        // SEC-4: audit log the user status change (best-effort).
         await safeAudit({
           session: adminSession,
           action: "CHANGE_USER_STATUS",
@@ -165,7 +239,22 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ resour
     const safe = sanitizeInput(body, allowed);
     // SEC-4: snapshot BEFORE.
     const before = await db.serviceCategory.findUnique({ where: { id } });
+    if (!before) return NextResponse.json({ error: "دسته‌بندی خدمات پیدا نشد" }, { status: 404 });
     const priceChanged = safe.basePrice !== undefined;
+    if (priceChanged && !(await requiredAuditAttempt({
+      session: adminSession,
+      action: "ATTEMPT_UPDATE_CATEGORY_BASE_PRICE",
+      entity: "serviceCategory",
+      entityId: id,
+      before,
+      after: { basePrice: safe.basePrice },
+      req,
+    }))) {
+      return NextResponse.json(
+        { error: "ثبت سابقه حسابرسی ممکن نیست؛ تغییر قیمت پایه انجام نشد", code: "ADMIN_AUDIT_UNAVAILABLE" },
+        { status: 503 },
+      );
+    }
     result = await db.serviceCategory.update({ where: { id }, data: { ...safe, ...(priceChanged ? { financialUnitStatus: "UNVERIFIED" } : {}) } as any });
     await safeAudit({ session: adminSession, action: "UPDATE_CATEGORY", entity: "serviceCategory", entityId: id, before, after: result, req });
   } else if (resource === "reviews") {
