@@ -1,5 +1,4 @@
 import type { PrismaClient } from "@prisma/client";
-import { releaseWalletTransactionWithD1 } from "./wallet-release-d1";
 export { releaseWalletTransactionWithD1 } from "./wallet-release-d1";
 
 /**
