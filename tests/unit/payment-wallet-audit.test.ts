@@ -45,6 +45,8 @@ const mockInvoiceUpdateMany = vi.fn();
 const mockJobUpdateMany = vi.fn();
 const mockWarrantyCreate = vi.fn();
 const mockNotificationCreate = vi.fn();
+const mockWalletTransactionFindUnique = vi.fn();
+const mockWalletLedgerFindUnique = vi.fn();
 
 const mockPaymentGatewayLogFindUnique = vi.fn();
 const mockPaymentGatewayLogUpdateMany = vi.fn();
@@ -97,7 +99,11 @@ vi.mock("@/lib/db-access", () => ({
       create: (...args: any[]) => mockWithdrawalRequestCreate(...args),
       findUnique: (...args: any[]) => mockWithdrawalRequestFindUnique(...args),
     },
-    walletLedger: { create: (...args: any[]) => mockWalletLedgerCreate(...args) },
+    walletLedger: {
+      create: (...args: any[]) => mockWalletLedgerCreate(...args),
+      findUnique: (...args: any[]) => mockWalletLedgerFindUnique(...args),
+    },
+    walletTransaction: { findUnique: (...args: any[]) => mockWalletTransactionFindUnique(...args) },
     technician: {
       findUnique: (...args: any[]) => mockTechnicianFindUnique(...args),
     },
@@ -241,6 +247,8 @@ beforeEach(() => {
   // Default notification + warranty create — best-effort, never throw
   mockNotificationCreate.mockResolvedValue({});
   mockWarrantyCreate.mockResolvedValue({});
+  mockWalletTransactionFindUnique.mockResolvedValue(null);
+  mockWalletLedgerFindUnique.mockResolvedValue(null);
 });
 
 afterEach(() => {
@@ -701,6 +709,34 @@ describe("VIP-01 — /api/vip/subscribe race condition (TOCTOU on paymentId)", (
 
 });
 
+
+  it("blocks invoice payment when legacy prepayment evidence exists", async () => {
+    vi.stubEnv("NODE_ENV", "test");
+    mockInvoiceFindUnique.mockResolvedValue({
+      id: "inv-prepay",
+      status: "SENT",
+      total: 100,
+      currency: "IRR",
+      financialUnitStatus: "VERIFIED_IRR",
+      jobId: "job-prepay",
+      code: "INV-PREPAY",
+      job: {
+        prepayPaid: true,
+        request: { customer: { userId: "user-1" } },
+      },
+    });
+
+    const res = await paymentsPOST(makePostRequest("http://localhost/api/payments", {
+      invoiceId: "inv-prepay",
+      method: "card",
+    }));
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: "PREPAY_RECONCILIATION_REQUIRED" });
+    expect(mockPaymentCreate).not.toHaveBeenCalled();
+    expect(mockPaymentUpdate).not.toHaveBeenCalled();
+    expect(mockInvoiceUpdateMany).not.toHaveBeenCalled();
+  });
 
 describe("payment financial provenance quarantine", () => {
   it("blocks payment when the invoice row has no verified IRR attestation", async () => {
