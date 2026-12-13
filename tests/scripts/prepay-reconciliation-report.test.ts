@@ -7,7 +7,7 @@ const report = readFileSync(
   "utf8",
 );
 
-describe("legacy prepayment reconciliation SQL safety contract", () => {
+// This file is intentionally self-contained so CI can validate the audit report without production data.\ndescribe("legacy prepayment reconciliation SQL safety contract", () => {
   const executableSql = report.replace(/--[^\n]*/g, "");
 
   it("contains read-only SELECT statements and no data/schema mutation", () => {
