@@ -100,8 +100,9 @@ export async function GET(req: Request) {
     return NextResponse.json({
       state: "NOT_COMMITTED",
       jobId: job.id,
-      // Prepay remains a simulator-only route until issue #24 is completed.
-      retryAllowed: process.env.NODE_ENV !== "production",
+      // The legacy simulator is disabled until the receipt/advance/settlement
+      // lifecycle is implemented. A client retry cannot make it safe.
+      retryAllowed: false,
     });
   }
 
