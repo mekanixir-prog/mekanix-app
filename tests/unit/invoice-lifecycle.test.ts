@@ -389,6 +389,18 @@ describe("PATCH /api/invoices/[id] status transitions", () => {
 
 
 describe("GET /api/invoices financial provenance", () => {
+  it("does not display a gross invoice as payable when legacy prepayment evidence exists", async () => {
+    mocks.auth.mockResolvedValue({ userId: "customer-1", role: "CUSTOMER" });
+    mocks.invoiceFindUnique.mockResolvedValueOnce({
+      ...existingInvoice,
+      job: { id: "job-1", prepayPaid: true },
+    });
+
+    const response = await getInvoice(new Request("https://mekanix.test/api/invoices?jobId=job-1"));
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: "PREPAY_RECONCILIATION_REQUIRED" });
+  });
+
   it("quarantines claimed verified invoice trees with fractional or negative amounts", async () => {
     mocks.auth.mockResolvedValue({ userId: "customer-1", role: "CUSTOMER" });
     mocks.invoiceFindUnique.mockResolvedValueOnce({
