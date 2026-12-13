@@ -55,67 +55,32 @@ async function scheduledRun(DB: ReturnType<typeof makeD1>["DB"]) {
   await work;
 }
 
-describe("wallet release worker durable cursor — SQLite integration", () => {
-  const databases: DatabaseSync[] = [];
-  afterEach(() => {
-    for (const database of databases.splice(0)) database.close();
-    vi.clearAllMocks();
+describe("wallet release worker safety pause", () => {
+  it("does not query D1 or release legacy PREPAY escrow", async () => {
+    const prepare = vi.fn(() => {
+      throw new Error("paused worker must not query D1");
+    });
+    const batch = vi.fn(async () => {
+      throw new Error("paused worker must not batch D1 writes");
+    });
+    const DB = { prepare, batch };
+
+    await scheduledRun(DB as any);
+
+    expect(prepare).not.toHaveBeenCalled();
+    expect(batch).not.toHaveBeenCalled();
+    expect(release).not.toHaveBeenCalled();
   });
 
-  it("scans only PREPAY escrow and skips matured REFUND transactions", async () => {
-    const { sqlite, DB } = makeD1();
-    databases.push(sqlite);
-    const insert = sqlite.prepare(
-      'INSERT INTO "WalletTransaction" ("id", "walletId", "kind", "status", "holdUntil") VALUES (?, ?, ?, ?, ?)'
-    );
-    insert.run("txn-prepay", "wallet-prepay", "PREPAY", "PENDING", "2026-10-30T11:00:00.000Z");
-    insert.run("txn-refund", "wallet-refund", "REFUND", "PENDING", "2026-10-30T11:00:00.000Z");
-    release.mockResolvedValue(true);
+  it("returns no release work for any scheduled tick", async () => {
+    const prepare = vi.fn();
+    const batch = vi.fn();
+    const DB = { prepare, batch };
 
-    await scheduledRun(DB);
+    await scheduledRun(DB as any);
 
-    expect(release).toHaveBeenCalledTimes(1);
-    expect(release).toHaveBeenCalledWith(
-      DB, "wallet-prepay", "txn-prepay", new Date("2026-10-30T12:00:00.000Z")
-    );
-    expect(release).not.toHaveBeenCalledWith(
-      DB, "wallet-refund", "txn-refund", new Date("2026-10-30T12:00:00.000Z")
-    );
-  });
-
-  it("continues beyond the first 1,000 rows even when the oldest row keeps failing", async () => {
-    const { sqlite, DB } = makeD1();
-    databases.push(sqlite);
-    const insert = sqlite.prepare(
-      'INSERT INTO "WalletTransaction" ("id", "walletId", "status", "holdUntil") VALUES (?, ?, ?, ?)'
-    );
-    for (let index = 0; index < 1_001; index++) {
-      insert.run(
-        `txn-${String(index).padStart(4, "0")}`,
-        `wallet-${index}`,
-        "PENDING",
-        "2026-10-30T11:00:00.000Z"
-      );
-    }
-
-    release.mockRejectedValueOnce(new Error("oldest row remains inconsistent")).mockResolvedValue(false);
-    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
-
-    await scheduledRun(DB);
-
-    expect(release).toHaveBeenCalledTimes(1_000);
-    expect(sqlite.prepare('SELECT "cursorId" FROM "WalletReleaseWorkerState" WHERE "id" = ?')
-      .get("wallet-release")).toEqual({ cursorId: "txn-0999" });
-
-    release.mockClear();
-    await scheduledRun(DB);
-
-    expect(release).toHaveBeenCalledTimes(1);
-    expect(release).toHaveBeenCalledWith(
-      DB, "wallet-1000", "txn-1000", new Date("2026-10-30T12:00:00.000Z")
-    );
-    expect(sqlite.prepare('SELECT "cursorHoldUntil", "cursorId" FROM "WalletReleaseWorkerState" WHERE "id" = ?')
-      .get("wallet-release")).toEqual({ cursorHoldUntil: null, cursorId: null });
-    errorSpy.mockRestore();
+    expect(prepare).not.toHaveBeenCalled();
+    expect(batch).not.toHaveBeenCalled();
+    expect(release).not.toHaveBeenCalled();
   });
 });
