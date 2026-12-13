@@ -19,9 +19,9 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const db = await getDbForLib();
   const session = await requireAuth(req);
-  if (session instanceof NextResponse) return session;
+  if (session instanceof NextResponse) return noStoreResponse(session);
   const forbidden = requireRole(session, "ADMIN");
-  if (forbidden) return forbidden;
+  if (forbidden) return noStoreResponse(forbidden);
   let body: unknown;
   try {
     body = await readCareJsonRequest(req, 16 * 1024);
