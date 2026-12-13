@@ -47,12 +47,21 @@ function isWorker() {
 
 function d1AuditInsert(d1: D1Database, values: readonly unknown[]) {
   return d1.prepare(
-    'INSERT OR IGNORE INTO "AuditLog" ("id","adminId","action","entity","entityId","before","after","ipAddress","userAgent","createdAt") VALUES (?,?,?,?,?,?,?,?,?,?)'
+    'INSERT INTO "AuditLog" ("id","adminId","action","entity","entityId","before","after","ipAddress","userAgent","createdAt") VALUES (?,?,?,?,?,?,?,?,?,?)'
   ).bind(...values);
 }
 
 const d1AssertOneChange = (d1: D1Database) =>
   d1.prepare("SELECT CASE WHEN changes() = 1 THEN 1 ELSE json_extract('not-json', '$') END").bind();
+
+function d1AssertAuditExists(
+  d1: D1Database,
+  values: { id: string; adminId: string; action: string; entity: string; entityId: string },
+) {
+  return d1.prepare(
+    'SELECT CASE WHEN EXISTS (SELECT 1 FROM "AuditLog" WHERE "id" = ? AND "adminId" = ? AND "action" = ? AND "entity" = ? AND "entityId" = ?) THEN 1 ELSE json_extract(\'not-json\', \'$\') END'
+  ).bind(values.id, values.adminId, values.action, values.entity, values.entityId);
+}
 
 type CarePackageInput = {
   name: string; nameFa: string; description: string | null; category: string; basePrice: number; order: number;
@@ -79,6 +88,7 @@ export async function createCarePackageWithAudit(
       d1.prepare('INSERT INTO "ServicePackage" ("id","financialUnitStatus","name","nameFa","description","category","basePrice","active","version","order","createdAt","updatedAt") VALUES (?,?,?,?,?,?,?,?,?,?,?,?)')
         .bind(id, "UNVERIFIED", input.name, input.nameFa, input.description, input.category, input.basePrice, true, "1.0", input.order, createdAt, createdAt),
       d1AuditInsert(d1, auditValues(context, auditId, createdAt, "SUCCESS")),
+      d1AssertOneChange(d1),
     ]);
     const created = await db.servicePackage.findUnique({ where: { id }, include: { items: true } });
     if (!created) throw new Error("CARE service package was not readable after atomic creation");
@@ -147,6 +157,7 @@ export async function writeMechanicReviewClaimAudit(
         .bind(nextStatus, actor.id, applicationId, expectedStatus),
       d1.prepare('INSERT OR IGNORE INTO "AuditLog" ("id","adminId","action","entity","entityId","before","after","ipAddress","userAgent","createdAt") SELECT ?,?,?,?,?,?,?,?,?,? WHERE changes() = 1')
         .bind(...auditValues(context, auditId, createdAt, "IN_PROGRESS")),
+      d1AssertOneChange(d1),
     ]);
     const current = await db.mechanicApplication.findUnique({ where: { id: applicationId } });
     return current?.status === nextStatus && current?.reviewerId === actor.id ? 1 : 0;
@@ -193,6 +204,7 @@ export async function finalizeMechanicApprovalWithAudit(
       d1AssertOneChange(d1),
       d1.prepare('INSERT OR IGNORE INTO "AuditLog" ("id","adminId","action","entity","entityId","before","after","ipAddress","userAgent","createdAt") SELECT ?,?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM "MechanicApplication" WHERE "id" = ? AND "status" = ? AND "userId" = ?) AND EXISTS (SELECT 1 FROM "User" WHERE "id" = ? AND "role" = ? AND "status" <> ?)')
         .bind(...auditValues(context, auditId, createdAt, "SUCCESS"), applicationId, "APPROVED", userId, userId, "TECHNICIAN", "SUSPENDED"),
+      d1AssertAuditExists(d1, { id: auditId, adminId: actor.id, action: context.action, entity: context.entity, entityId: applicationId }),
     ]);
     const [application, user] = await Promise.all([
       db.mechanicApplication.findUnique({ where: { id: applicationId } }),
@@ -282,6 +294,7 @@ export async function finalizeMechanicRejectionWithAudit(
         .bind("REJECTED", actor.id, createdAt, notes, applicationId, "REJECTING"),
       d1.prepare('INSERT OR IGNORE INTO "AuditLog" ("id","adminId","action","entity","entityId","before","after","ipAddress","userAgent","createdAt") SELECT ?,?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM "MechanicApplication" WHERE "id" = ? AND "status" = ? AND "reviewerId" = ?)')
         .bind(...auditValues(context, auditId, createdAt, "SUCCESS"), applicationId, "REJECTED", actor.id),
+      d1AssertAuditExists(d1, { id: auditId, adminId: actor.id, action: context.action, entity: context.entity, entityId: applicationId }),
     ]);
     const current = await db.mechanicApplication.findUnique({ where: { id: applicationId } });
     return { ok: current?.status === "REJECTED" && current?.reviewerId === actor.id, finalized: before.status === "REJECTING" };
