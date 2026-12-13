@@ -123,6 +123,7 @@ export async function createMaintenanceRuleWithAudit(
         .bind(id, input.brand, input.model, input.yearFrom, input.yearTo, input.engine, input.mileageInterval, input.timeInterval,
           input.category, input.priority, input.version, true, createdAt, createdAt),
       d1AuditInsert(d1, auditValues(context, auditId, createdAt, "SUCCESS")),
+      d1AssertOneChange(d1),
     ]);
     const created = await db.maintenanceRule.findUnique({ where: { id } });
     if (!created) throw new Error("CARE maintenance rule was not readable after atomic creation");
