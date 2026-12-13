@@ -69,6 +69,7 @@ describe("OTP verification phone rate limit", () => {
     }));
 
     expect(response.status).toBe(200);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
     const payload = await response.json();
     expect(payload.user.technician).toMatchObject({
       financialUnitStatus: "UNVERIFIED",
@@ -86,7 +87,8 @@ describe("OTP verification phone rate limit", () => {
       body: JSON.stringify({ phone: "09123456789", code: "123456" }),
     }));
 
-    expect(response.status).toBe(400); // no valid OTP row in the mocked database
+    expect(response.status).toBe(400);
+    expect(response.headers.get("Cache-Control")).toBe("no-store"); // no valid OTP row in the mocked database
     expect(mocks.rateLimitAsync).toHaveBeenCalledTimes(2);
     expect(mocks.rateLimitAsync).toHaveBeenNthCalledWith(
       1,
@@ -114,6 +116,7 @@ describe("OTP verification phone rate limit", () => {
     }));
 
     expect(response.status).toBe(503);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
     expect(mocks.getDbForLib).not.toHaveBeenCalled();
   });
 
@@ -129,6 +132,7 @@ describe("OTP verification phone rate limit", () => {
     }));
 
     expect(response.status).toBe(429);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
     expect(response.headers.get("Retry-After")).toBe("120");
     expect(mocks.getDbForLib).not.toHaveBeenCalled();
   });
@@ -145,7 +149,20 @@ describe("OTP verification phone rate limit", () => {
     }));
 
     expect(response.status).toBe(503);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
     expect(response.headers.get("Retry-After")).toBe("30");
+    expect(mocks.getDbForLib).not.toHaveBeenCalled();
+  });
+
+  it("marks malformed verification payloads as non-cacheable", async () => {
+    const response = await POST(new Request("https://mekanix.ir/api/auth/otp/verify", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ phone: "09123456789", code: "bad" }),
+    }));
+
+    expect(response.status).toBe(400);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
     expect(mocks.getDbForLib).not.toHaveBeenCalled();
   });
 
