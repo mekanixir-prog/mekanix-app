@@ -39,12 +39,20 @@ export async function POST(req: Request) {
     return new NextResponse(null, { status: 404 });
   }
 
-  // Require authentication
+  // Fail closed until prepayment is backed by a verified receipt, a customer-advance
+  // liability, invoice application, and gross-first settlement. The legacy writer
+  // allocates commission and technician wallet earnings at prepayment time, which
+  // violates the approved financial contract. An environment flag must not bypass
+  // this domain-level safety gate.
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
   if (session.role !== "CUSTOMER" && session.role !== "ADMIN") {
     return NextResponse.json({ error: "فقط مشتری می‌تواند پیش‌پرداخت را ثبت کند" }, { status: 403 });
   }
+  return NextResponse.json(
+    { error: "ثبت پیش‌پرداخت تا تکمیل رسید تأییدشده و اعمال اعتبار روی فاکتور مسدود است", code: "PREPAY_SETTLEMENT_NOT_IMPLEMENTED" },
+    { status: 503 },
+  );
 
   const policyApproved = process.env.MEKANIX_PREPAY_POLICY_APPROVED === "true";
   const commissionRate = Number(process.env.MEKANIX_PREPAY_COMMISSION_RATE);
