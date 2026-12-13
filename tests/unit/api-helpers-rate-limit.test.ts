@@ -17,7 +17,7 @@ vi.mock("@/lib/auth", () => ({
   getSessionFromRequest: mocks.getSessionFromRequest,
 }));
 
-import { requireAuth, validateBody } from "@/lib/api-helpers";
+import { noStoreResponse, requireAuth, validateBody } from "@/lib/api-helpers";
 
 const req = new Request("https://mekanix.test/api/private", {
   headers: { "x-forwarded-for": "203.0.113.20" },
@@ -39,6 +39,7 @@ describe("requireAuth shared rate-limit failure behavior", () => {
     expect(response).toBeInstanceOf(Response);
     expect((response as Response).status).toBe(503);
     expect((response as Response).headers.get("Retry-After")).toBe("30");
+    expect((response as Response).headers.get("Cache-Control")).toBe("no-store");
     expect(mocks.getSessionFromRequest).not.toHaveBeenCalled();
   });
 
@@ -47,7 +48,15 @@ describe("requireAuth shared rate-limit failure behavior", () => {
     const response = await requireAuth(req);
     expect((response as Response).status).toBe(429);
     expect((response as Response).headers.get("Retry-After")).toBe("45");
+    expect((response as Response).headers.get("Cache-Control")).toBe("no-store");
     expect(mocks.getSessionFromRequest).not.toHaveBeenCalled();
+  });
+
+  it("returns an uncached 401 when the request has no session", async () => {
+    mocks.getSessionFromRequest.mockResolvedValue(null);
+    const response = await requireAuth(req);
+    expect((response as Response).status).toBe(401);
+    expect((response as Response).headers.get("Cache-Control")).toBe("no-store");
   });
 
   it("checks the session only after the shared rate-limit budget allows the request", async () => {
@@ -73,8 +82,25 @@ describe("validateBody bounded streaming parser", () => {
 
     const result = await validateBody(request, z.object({ status: z.string() }), 32);
     expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.response.status).toBe(413);
+    if (!result.ok) {
+      expect(result.response.status).toBe(413);
+      expect(result.response.headers.get("Cache-Control")).toBe("no-store");
+    }
     expect(cancelled).toBe(true);
+  });
+
+  it("returns no-store for malformed JSON", async () => {
+    const request = new Request("https://mekanix.test/api/private", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{invalid",
+    });
+    const result = await validateBody(request, z.object({ status: z.string() }));
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.response.status).toBe(400);
+      expect(result.response.headers.get("Cache-Control")).toBe("no-store");
+    }
   });
 
   it("parses bounded JSON delivered across multiple chunks", async () => {
@@ -90,5 +116,17 @@ describe("validateBody bounded streaming parser", () => {
 
     await expect(validateBody(request, z.object({ status: z.string() }), 32))
       .resolves.toEqual({ ok: true, data: { status: "ok" } });
+  });
+});
+
+
+describe("noStoreResponse", () => {
+  it("adds no-store without discarding existing response headers", () => {
+    const response = new Response("denied", { status: 403, headers: { "X-Policy": "admin-only" } });
+    const result = noStoreResponse(response);
+    expect(result).toBe(response);
+    expect(result.status).toBe(403);
+    expect(result.headers.get("X-Policy")).toBe("admin-only");
+    expect(result.headers.get("Cache-Control")).toBe("no-store");
   });
 });
