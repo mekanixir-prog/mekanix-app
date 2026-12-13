@@ -644,5 +644,8 @@ This mapping is a repository-source audit against the financial implementation b
 
 #### Next implementation boundary
 
-The next safe code unit is schema-neutral and non-posting: a read-only legacy reconciliation report plus pure integer/IRR domain helpers and tests for advance balance/application arithmetic. Do not add application Prisma models or D1/PostgreSQL migrations until the exact existing-record mapping, adapter parity and owner-policy blockers have separate review.
+A schema-neutral read-only reconciliation query now exists at `scripts/audit-legacy-prepayments.sql` on PR #288, with a static safety-contract test at `tests/scripts/prepay-reconciliation-report.test.ts`. It correlates the Job marker, all four legacy wallet/ledger idempotency keys, invoice/payment links, and gateway attempts only through the schema's Payment linkage. It emits capped identifiers and presence/status metadata, not monetary values or direct personal identifiers; it is SELECT-only and does not promote any record to a verified receipt.
 
+The SQL has not been run against any database. Before any execution, use an isolated staging clone with read-only credentials, record the database snapshot identifier and exact application SHA, and have the query reviewed against that clone's actual schema. Do not run it against production as part of this PR.
+
+The next safe step is to validate the report against a synthetic SQLite/D1 and PostgreSQL fixture, then execute it only against an explicitly authorized isolated snapshot. After reviewing its result, design the receipt/advance persistence models and migration separately. Do not add application Prisma models or D1/PostgreSQL migrations until exact legacy-record mapping, adapter parity and owner-policy blockers have separate review.
