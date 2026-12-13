@@ -134,7 +134,7 @@ export async function POST(req: Request) {
 export async function GET(req: Request) {
   const db = await getDbForLib();
   const session = await requireAuth(req);
-  if (session instanceof NextResponse) return session;
+  if (session instanceof NextResponse) return noStoreResponse(session);
 
   const bookings = await db.serviceBooking.findMany({
     where: { userId: session.userId },
