@@ -5,6 +5,7 @@ import { rateLimitAsync, getClientId, RATE_LIMITS } from "@/lib/rate-limit";
 import { getInvoicePaymentAmountError } from "@/lib/money/payment-amount";
 import { maskFinancialFields } from "@/lib/money/financial-read-mask";
 import { toSafeIntegerIrr } from "@/lib/money/provenance";
+import { inspectLegacyPrepayEvidence } from "@/lib/prepay-reconciliation";
 
 // POST /api/payments
 // Records a payment against an invoice.
@@ -95,6 +96,17 @@ export async function POST(req: Request) {
 
   const userId = session.userId;
   if (!userId) return NextResponse.json({ error: "Unable to resolve payer" }, { status: 400 });
+
+  const prepayEvidence = inv.job
+    ? await inspectLegacyPrepayEvidence(db, inv.jobId, inv.job.prepayPaid === true)
+    : { required: false as const };
+  if (prepayEvidence.required) {
+    return NextResponse.json({
+      error: "سابقه پیش‌پرداخت قدیمی باید پیش از دریافت وجه فاکتور با رسید و اعتبار مشتری تطبیق داده شود",
+      code: "PREPAY_RECONCILIATION_REQUIRED",
+      reason: prepayEvidence.reason,
+    }, { status: 409 });
+  }
 
   // The invoice is the server-authoritative source, but its amount is payable
   // only when both currency and integer-unit provenance match the IRR contract.
