@@ -57,7 +57,10 @@ function makeD1() {
             statement.get(...(values as never[]));
             return { meta: { changes: 0 } };
           }
-          const result = statement.run(...(values as never[]));
+          const normalizedValues = values.map((value) =>
+            typeof value === "boolean" ? Number(value) : value ?? null
+          );
+          const result = statement.run(...(normalizedValues as never[]));
           return { meta: { changes: Number(result.changes) } };
         });
         sqlite.exec("COMMIT");
