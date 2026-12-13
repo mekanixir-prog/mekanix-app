@@ -4,8 +4,8 @@ import { requireAuth } from "@/lib/api-helpers";
 import { requireJobParticipant } from "@/lib/auth";
 import { validatePrepayRecordSet } from "@/lib/prepay-reconciliation";
 
-// Read-only reconciliation lookup. It verifies the job marker and all
-// four financial records written by recordPrepayAtomically().
+// Read-only legacy-record inspection. These rows document the old simulator
+// writer only; they are not proof of a provider-verified receipt or settlement.
 export async function GET(req: Request) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
