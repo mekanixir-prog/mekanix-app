@@ -100,7 +100,7 @@ describe("legacy prepayment reconciliation report on SQLite/D1-compatible schema
     const db = makeDatabase();
     databases.push(db);
 
-    const executable = sql.replace(/--[^\\n]*/g, "");
+    const executable = sql.replace(/--[^\n]*/g, "");
     const statements = executable
       .split(";")
       .map((statement) => statement.trim())
