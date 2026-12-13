@@ -63,6 +63,15 @@ function d1AssertAuditExists(
   ).bind(values.id, values.adminId, values.action, values.entity, values.entityId);
 }
 
+function d1AssertClaimAudit(
+  d1: D1Database,
+  values: { applicationId: string; nextStatus: string; reviewerId: string; auditId: string; action: string },
+) {
+  return d1.prepare(
+    'SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM "MechanicApplication" WHERE "id" = ? AND "status" = ? AND "reviewerId" = ?) OR EXISTS (SELECT 1 FROM "AuditLog" WHERE "id" = ? AND "adminId" = ? AND "action" = ? AND "entity" = \'MechanicApplication\' AND "entityId" = ?) THEN 1 ELSE json_extract(\'not-json\', \'$\') END'
+  ).bind(values.applicationId, values.nextStatus, values.reviewerId, values.auditId, values.reviewerId, values.action, values.applicationId);
+}
+
 type CarePackageInput = {
   name: string; nameFa: string; description: string | null; category: string; basePrice: number; order: number;
 };
@@ -158,7 +167,7 @@ export async function writeMechanicReviewClaimAudit(
         .bind(nextStatus, actor.id, applicationId, expectedStatus),
       d1.prepare('INSERT OR IGNORE INTO "AuditLog" ("id","adminId","action","entity","entityId","before","after","ipAddress","userAgent","createdAt") SELECT ?,?,?,?,?,?,?,?,?,? WHERE changes() = 1')
         .bind(...auditValues(context, auditId, createdAt, "IN_PROGRESS")),
-      d1AssertOneChange(d1),
+      d1AssertClaimAudit(d1, { applicationId, nextStatus, reviewerId: actor.id, auditId, action }),
     ]);
     const current = await db.mechanicApplication.findUnique({ where: { id: applicationId } });
     return current?.status === nextStatus && current?.reviewerId === actor.id ? 1 : 0;
