@@ -15,6 +15,8 @@ const mocks = vi.hoisted(() => ({
   taxFindUnique: vi.fn(),
   notificationCreate: vi.fn(),
   messageCreate: vi.fn(),
+  walletTransactionFindUnique: vi.fn(),
+  walletLedgerFindUnique: vi.fn(),
 }));
 
 vi.mock("@/lib/api-helpers", () => ({ requireAuth: mocks.auth }));
@@ -45,6 +47,8 @@ vi.mock("@/lib/db-access", () => ({
     servicePackage: { findUnique: vi.fn().mockResolvedValue(null) },
     notification: { create: mocks.notificationCreate },
     message: { create: mocks.messageCreate },
+    walletTransaction: { findUnique: mocks.walletTransactionFindUnique },
+    walletLedger: { findUnique: mocks.walletLedgerFindUnique },
   })),
 }));
 
@@ -107,6 +111,8 @@ beforeEach(() => {
   mocks.taxFindUnique.mockResolvedValue(null);
   mocks.notificationCreate.mockResolvedValue({});
   mocks.messageCreate.mockResolvedValue({});
+  mocks.walletTransactionFindUnique.mockResolvedValue(null);
+  mocks.walletLedgerFindUnique.mockResolvedValue(null);
 });
 
 describe("POST /api/invoices lifecycle", () => {
@@ -160,6 +166,27 @@ describe("POST /api/invoices lifecycle", () => {
     const response = await createInvoice(postRequest({ jobId: "job-1" }));
     expect(response.status).toBe(409);
     expect(await response.json()).toMatchObject({ code: "JOB_PART_CURRENCY_UNVERIFIED" });
+    expect(mocks.invoiceCreate).not.toHaveBeenCalled();
+  });
+
+  it("blocks invoice issuance when the job has a legacy prepayment marker", async () => {
+    mocks.invoiceFindUnique.mockResolvedValueOnce(null);
+    mocks.jobFindUnique.mockResolvedValueOnce({ ...pricingJob, prepayPaid: true });
+
+    const response = await createInvoice(postRequest({ jobId: "job-1" }));
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: "PREPAY_RECONCILIATION_REQUIRED", reason: "JOB_PREPAY_MARKER_PRESENT" });
+    expect(mocks.invoiceCreate).not.toHaveBeenCalled();
+  });
+
+  it("blocks invoice issuance when orphaned legacy prepayment rows exist", async () => {
+    mocks.invoiceFindUnique.mockResolvedValueOnce(null);
+    mocks.jobFindUnique.mockResolvedValueOnce({ ...pricingJob, prepayPaid: false });
+    mocks.walletTransactionFindUnique.mockResolvedValueOnce({ id: "legacy-prepay-row" });
+
+    const response = await createInvoice(postRequest({ jobId: "job-1" }));
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: "PREPAY_RECONCILIATION_REQUIRED", reason: "ORPHAN_LEGACY_PREPAY_RECORDS" });
     expect(mocks.invoiceCreate).not.toHaveBeenCalled();
   });
 
