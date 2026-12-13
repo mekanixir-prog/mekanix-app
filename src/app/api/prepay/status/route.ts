@@ -76,19 +76,16 @@ export async function GET(req: Request) {
         reason: reconciliation.reason,
       }, { status: 409 });
     }
+    // The legacy four-row set proves only that the old simulator writer committed.
+    // It does not prove a provider-verified receipt or a customer advance liability.
+    // Never expose this legacy wallet allocation as a settled/paid prepayment.
     return NextResponse.json({
-      state: "COMMITTED",
-      prepay: {
-        jobId: job.id,
-        jobCode: job.code,
-        paidAt: job.prepayPaidAt,
-        inspectionFee: safeJob.inspectionFee == null ? null : String(safeJob.inspectionFee),
-        travelFee: safeJob.travelFee == null ? null : String(safeJob.travelFee),
-        commission: safeJob.platformCommission == null ? null : String(safeJob.platformCommission),
-        net: safeJob.netEarnings == null ? null : String(safeJob.netEarnings),
-        financialUnitStatus: safeJob.financialUnitStatus,
-      },
-    });
+      state: "RECONCILIATION_REQUIRED",
+      jobId: job.id,
+      recordedFinancialRows: recordCount,
+      expectedFinancialRows: 4,
+      reason: "PROVIDER_RECEIPT_AND_CUSTOMER_ADVANCE_NOT_VERIFIED",
+    }, { status: 409 });
   }
 
   if (!job.prepayPaid && recordCount === 0) {
