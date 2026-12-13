@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 import { getDbForLib } from "@/lib/db-access";
 import { requireAuth } from "@/lib/api-helpers";
 import { requireJobParticipant } from "@/lib/auth";
-import { maskFinancialFields } from "@/lib/money/financial-read-mask";
 import { validatePrepayRecordSet } from "@/lib/prepay-reconciliation";
 
 // Read-only reconciliation lookup. It verifies the job marker and all
@@ -39,10 +38,6 @@ export async function GET(req: Request) {
     },
   });
   if (!job) return NextResponse.json({ error: "کار یافت نشد" }, { status: 404 });
-
-  const safeJob = maskFinancialFields(job as unknown as Record<string, unknown>, [
-    "inspectionFee", "travelFee", "platformCommission", "netEarnings",
-  ]);
 
   const [prepayTxn, commissionTxn, holdLedger, commissionLedger] = await Promise.all([
     db.walletTransaction.findUnique({
