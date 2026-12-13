@@ -155,7 +155,8 @@ describe("durable admin audit events", () => {
     expect(statements[0].sql).toContain('UPDATE "MechanicApplication"');
     expect(statements[1].sql).toContain('INSERT INTO "AuditLog"');
     expect(statements[1].sql).toContain('WHERE changes() = 1');
-    expect(statements[2].sql).toContain("changes() = 1");
+    expect(statements[2].sql).toContain('NOT EXISTS (SELECT 1 FROM "MechanicApplication"');
+    expect(statements[2].sql).toContain('EXISTS (SELECT 1 FROM "AuditLog"');
   });
 
   it("atomically finalizes technician promotion and the success audit in D1", async () => {
