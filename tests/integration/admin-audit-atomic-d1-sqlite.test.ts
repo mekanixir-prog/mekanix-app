@@ -53,7 +53,7 @@ function makeD1() {
       try {
         const results = statements.map(({ sql, values }) => {
           const statement = sqlite.prepare(sql);
-          if (/^\\s*SELECT/i.test(sql)) {
+          if (/^\s*SELECT/i.test(sql)) {
             statement.get(...(values as never[]));
             return { meta: { changes: 0 } };
           }
