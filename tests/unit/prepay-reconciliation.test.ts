@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { validatePrepayRecordSet, type PrepayRecordSet } from "@/lib/prepay-reconciliation";
+import { describe, expect, it, vi } from "vitest";
+import { inspectLegacyPrepayEvidence, validatePrepayRecordSet, type PrepayRecordSet } from "@/lib/prepay-reconciliation";
 
 const valid: PrepayRecordSet = {
   job: {
@@ -127,5 +127,45 @@ describe("prepay record-set reconciliation", () => {
       ok: false,
       reason: "FINANCIAL_RECORD_MISSING",
     });
+  });
+});
+
+
+describe("legacy prepayment evidence gate", () => {
+  it("requires reconciliation when the Job prepay marker is set without querying legacy rows", async () => {
+    const db = {
+      walletTransaction: { findUnique: vi.fn() },
+      walletLedger: { findUnique: vi.fn() },
+    } as any;
+
+    await expect(inspectLegacyPrepayEvidence(db, "job-1", true)).resolves.toEqual({
+      required: true,
+      reason: "JOB_PREPAY_MARKER_PRESENT",
+    });
+    expect(db.walletTransaction.findUnique).not.toHaveBeenCalled();
+    expect(db.walletLedger.findUnique).not.toHaveBeenCalled();
+  });
+
+  it("requires reconciliation when any orphaned legacy wallet or ledger row exists", async () => {
+    const db = {
+      walletTransaction: { findUnique: vi.fn().mockResolvedValueOnce({ id: "prepay-row" }).mockResolvedValue(null) },
+      walletLedger: { findUnique: vi.fn().mockResolvedValue(null) },
+    } as any;
+
+    await expect(inspectLegacyPrepayEvidence(db, "job-1", false)).resolves.toEqual({
+      required: true,
+      reason: "ORPHAN_LEGACY_PREPAY_RECORDS",
+    });
+    expect(db.walletTransaction.findUnique).toHaveBeenCalledTimes(2);
+    expect(db.walletLedger.findUnique).toHaveBeenCalledTimes(2);
+  });
+
+  it("allows invoice flow only when no legacy marker or legacy row exists", async () => {
+    const db = {
+      walletTransaction: { findUnique: vi.fn().mockResolvedValue(null) },
+      walletLedger: { findUnique: vi.fn().mockResolvedValue(null) },
+    } as any;
+
+    await expect(inspectLegacyPrepayEvidence(db, "job-1", false)).resolves.toEqual({ required: false });
   });
 });

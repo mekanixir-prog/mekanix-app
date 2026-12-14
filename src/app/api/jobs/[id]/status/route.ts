@@ -9,6 +9,7 @@ import { getCommercialPolicyInvoiceSnapshot } from "@/lib/commercial-policy-invo
 import { maskJobFinancialData } from "@/lib/money/financial-read-mask";
 import { areJobPartPriceSourcesVerified, areTechnicianPriceSourcesVerified, isInvoicePricingPolicyApproved } from "@/lib/money/provenance";
 import { estimateTravelDistanceKm, serviceCodeFromCategory } from "@/lib/job-invoice-pricing";
+import { inspectLegacyPrepayEvidence } from "@/lib/prepay-reconciliation";
 import {
   isAllowedJobStatusTransition,
   type AtomicInvoiceInput,
@@ -200,6 +201,14 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
 
   let invoiceInput: AtomicInvoiceInput | null = null;
   if (status === "WAITING_APPROVAL" && !existing.invoice) {
+    const prepayEvidence = await inspectLegacyPrepayEvidence(db, id, existing.prepayPaid === true);
+    if (prepayEvidence.required) {
+      return NextResponse.json({
+        error: "سابقه پیش‌پرداخت قدیمی باید پیش از صدور پیش‌فاکتور با رسید و اعتبار مشتری تطبیق داده شود",
+        code: "PREPAY_RECONCILIATION_REQUIRED",
+        reason: prepayEvidence.reason,
+      }, { status: 409 });
+    }
     if (!isInvoicePricingPolicyApproved()) {
       return NextResponse.json(
         { error: "سیاست نرخ‌گذاری ریالی هنوز تأیید نشده است؛ صدور پیش‌فاکتور مسدود است", code: "INVOICE_PRICING_POLICY_UNAPPROVED" },

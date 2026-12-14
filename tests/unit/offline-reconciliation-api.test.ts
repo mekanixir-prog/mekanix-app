@@ -178,7 +178,7 @@ describe("read-only offline reconciliation endpoints", () => {
     expect(forbidden.status).toBe(403);
   });
 
-  it("reports prepay committed only when the job marker and all four financial records exist", async () => {
+  it("requires reconciliation even when the legacy marker and all four simulator rows exist", async () => {
     mocks.auth.mockResolvedValue(customerSession);
     mocks.job.mockResolvedValue({
       id: "job-1", code: "JOB-1001", prepayPaid: true,
@@ -225,10 +225,13 @@ describe("read-only offline reconciliation endpoints", () => {
       return null;
     });
     const response = await getPrepayStatus(request("/api/prepay/status?jobId=job-1"));
-    expect(response.status).toBe(200);
+    expect(response.status).toBe(409);
     await expect(response.json()).resolves.toMatchObject({
-      state: "COMMITTED",
-      prepay: { jobId: "job-1", jobCode: "JOB-1001", inspectionFee: "100", travelFee: "20", commission: "12", net: "108" },
+      state: "RECONCILIATION_REQUIRED",
+      jobId: "job-1",
+      recordedFinancialRows: 4,
+      expectedFinancialRows: 4,
+      reason: "PROVIDER_RECEIPT_AND_CUSTOMER_ADVANCE_NOT_VERIFIED",
     });
     expect(mocks.walletTxn).toHaveBeenCalledTimes(2);
     expect(mocks.ledger).toHaveBeenCalledTimes(2);
@@ -238,7 +241,7 @@ describe("read-only offline reconciliation endpoints", () => {
     mocks.auth.mockResolvedValue(customerSession);
     const response = await getPrepayStatus(request("/api/prepay/status?jobId=job-1"));
     expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toEqual({ state: "NOT_COMMITTED", jobId: "job-1", retryAllowed: true });
+    await expect(response.json()).resolves.toEqual({ state: "NOT_COMMITTED", jobId: "job-1", retryAllowed: false });
   });
 
   it("returns reconciliation-required for an inconsistent partial financial state", async () => {

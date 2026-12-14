@@ -1,4 +1,5 @@
 import { isSafeStoredIrrAmount } from "@/lib/money/financial-read-mask";
+import type { PrismaClient } from "@prisma/client";
 
 type MoneyValue = unknown;
 
@@ -166,4 +167,45 @@ export function validatePrepayRecordSet(input: PrepayRecordSet): PrepayReconcili
   }
 
   return { ok: true };
+}
+
+
+export type LegacyPrepayEvidenceResult =
+  | { required: false }
+  | { required: true; reason: "JOB_PREPAY_MARKER_PRESENT" | "ORPHAN_LEGACY_PREPAY_RECORDS" };
+
+/**
+ * Detects old simulator evidence before issuing or collecting an invoice.
+ * A Job flag or any of the legacy wallet/ledger rows is enough to require
+ * reconciliation; none of those records proves a provider-verified receipt.
+ */
+export async function inspectLegacyPrepayEvidence(
+  db: Pick<PrismaClient, "walletTransaction" | "walletLedger">,
+  jobId: string,
+  prepayPaid: boolean,
+): Promise<LegacyPrepayEvidenceResult> {
+  if (prepayPaid) return { required: true, reason: "JOB_PREPAY_MARKER_PRESENT" };
+
+  const [prepayTransaction, commissionTransaction, holdLedger, commissionLedger] = await Promise.all([
+    db.walletTransaction.findUnique({
+      where: { idempotencyKey: `prepay:${jobId}:PREPAY` },
+      select: { id: true },
+    }),
+    db.walletTransaction.findUnique({
+      where: { idempotencyKey: `prepay:${jobId}:COMMISSION` },
+      select: { id: true },
+    }),
+    db.walletLedger.findUnique({
+      where: { idempotencyKey: `prepay:${jobId}:LEDGER_HOLD` },
+      select: { id: true },
+    }),
+    db.walletLedger.findUnique({
+      where: { idempotencyKey: `prepay:${jobId}:LEDGER_COMMISSION` },
+      select: { id: true },
+    }),
+  ]);
+
+  return [prepayTransaction, commissionTransaction, holdLedger, commissionLedger].some(Boolean)
+    ? { required: true, reason: "ORPHAN_LEGACY_PREPAY_RECORDS" }
+    : { required: false };
 }

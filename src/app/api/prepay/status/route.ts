@@ -2,11 +2,10 @@ import { NextResponse } from "next/server";
 import { getDbForLib } from "@/lib/db-access";
 import { requireAuth } from "@/lib/api-helpers";
 import { requireJobParticipant } from "@/lib/auth";
-import { maskFinancialFields } from "@/lib/money/financial-read-mask";
 import { validatePrepayRecordSet } from "@/lib/prepay-reconciliation";
 
-// Read-only reconciliation lookup. It verifies the job marker and all
-// four financial records written by recordPrepayAtomically().
+// Read-only legacy-record inspection. These rows document the old simulator
+// writer only; they are not proof of a provider-verified receipt or settlement.
 export async function GET(req: Request) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
@@ -39,10 +38,6 @@ export async function GET(req: Request) {
     },
   });
   if (!job) return NextResponse.json({ error: "کار یافت نشد" }, { status: 404 });
-
-  const safeJob = maskFinancialFields(job as unknown as Record<string, unknown>, [
-    "inspectionFee", "travelFee", "platformCommission", "netEarnings",
-  ]);
 
   const [prepayTxn, commissionTxn, holdLedger, commissionLedger] = await Promise.all([
     db.walletTransaction.findUnique({
@@ -81,27 +76,25 @@ export async function GET(req: Request) {
         reason: reconciliation.reason,
       }, { status: 409 });
     }
+    // The legacy four-row set proves only that the old simulator writer committed.
+    // It does not prove a provider-verified receipt or a customer advance liability.
+    // Never expose this legacy wallet allocation as a settled/paid prepayment.
     return NextResponse.json({
-      state: "COMMITTED",
-      prepay: {
-        jobId: job.id,
-        jobCode: job.code,
-        paidAt: job.prepayPaidAt,
-        inspectionFee: safeJob.inspectionFee == null ? null : String(safeJob.inspectionFee),
-        travelFee: safeJob.travelFee == null ? null : String(safeJob.travelFee),
-        commission: safeJob.platformCommission == null ? null : String(safeJob.platformCommission),
-        net: safeJob.netEarnings == null ? null : String(safeJob.netEarnings),
-        financialUnitStatus: safeJob.financialUnitStatus,
-      },
-    });
+      state: "RECONCILIATION_REQUIRED",
+      jobId: job.id,
+      recordedFinancialRows: recordCount,
+      expectedFinancialRows: 4,
+      reason: "PROVIDER_RECEIPT_AND_CUSTOMER_ADVANCE_NOT_VERIFIED",
+    }, { status: 409 });
   }
 
   if (!job.prepayPaid && recordCount === 0) {
     return NextResponse.json({
       state: "NOT_COMMITTED",
       jobId: job.id,
-      // Prepay remains a simulator-only route until issue #24 is completed.
-      retryAllowed: process.env.NODE_ENV !== "production",
+      // The legacy simulator is disabled until the receipt/advance/settlement
+      // lifecycle is implemented. A client retry cannot make it safe.
+      retryAllowed: false,
     });
   }
 
