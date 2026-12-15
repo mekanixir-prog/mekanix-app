@@ -79,7 +79,8 @@ Implemented:
 Test-only adapter conformance evidence:
 - the isolated PostgreSQL integration test invokes the orchestration service with a test-only adapter;
 - that adapter re-reads every supplied guard proof revision with row locks inside the same transaction, before the journal header, lines or outbox are written;
-- a fresh revision commits the isolated journal + outbox fixture, while a revision changed after guard approval returns `GUARD_PROOF_STALE` and leaves all three fixture tables empty.
+- a fresh revision commits the isolated journal + outbox fixture, while a revision changed after guard approval returns `GUARD_PROOF_STALE` and leaves all three fixture tables empty;
+- a coordinated concurrent-update probe holds the proof-row `FOR SHARE` locks after revalidation, attempts a revision update from a second transaction with a bounded PostgreSQL `lock_timeout`, and verifies that the updater is blocked until the journal + outbox transaction finishes. The committed fixture retains the revision that was checked.
 
 This verifies the adapter contract against an isolated test schema only. It is not a production adapter, live registry, deployed writer or production data verification.
 
