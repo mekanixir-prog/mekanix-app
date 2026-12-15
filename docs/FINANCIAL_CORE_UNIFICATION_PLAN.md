@@ -92,7 +92,8 @@ RefundAttempt → RefundConfirmation → compensating journal (when confirmed)
 Implementation phases:
 
 ### Phase A — Domain and API contracts (before schema)
-- Imported the schema-neutral Posting Envelope V2 validator/canonicalizer, orchestration boundary, unit tests, isolated Wrangler local-D1 harness, test-owned PostgreSQL atomicity test and V2 orchestration note from #280/#282. The harnesses remain test-only and are not connected to application routes or production registries.
+- Imported the schema-neutral Posting Envelope V2 validator/canonicalizer, orchestration boundary, unit tests, isolated Wrangler local-D1 harness, test-owned PostgreSQL atomicity/concurrency test and V2 orchestration note from #280/#282. The harnesses remain test-only and are not connected to application routes or production registries.
+- Imported #277's isolated Prisma BigInt compatibility probes (generated PrismaD1 client on Wrangler local D1 and a generated PostgreSQL test client). CI now generates the test-only PostgreSQL client; Cloudflare Build runs the real PrismaD1 local-D1 round-trip probe. These do not change the application Prisma schema or prove production data compatibility.
 - Freeze shared types, state transitions, error taxonomy, identity rules and idempotency namespaces.
 - Define provider adapter ports without activating a provider.
 - Define immutable invoice snapshot identity and the exact relationship between attempt, receipt, advance, application and settlement.
