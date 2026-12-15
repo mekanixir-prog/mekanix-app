@@ -919,7 +919,7 @@ model PaymentReceipt {
   verifiedAt               DateTime
   createdAt                DateTime      @default(now())
 
-  customerAdvances         CustomerAdvance[]
+  customerAdvance          CustomerAdvance?
   invoiceApplications      InvoicePaymentApplication[]
 
   @@unique([provider, providerReceiptId])
