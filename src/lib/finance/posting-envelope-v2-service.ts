@@ -152,11 +152,13 @@ export type PostingEnvelopeV2ServiceResult =
 function acceptGuardProof(
   result: PostingGuardResult,
   expectedKind: PostingGuardKind,
+  expectedSubjectKey: string,
 ): { ok: true; proof: PostingGuardProof } | { ok: false; code: PostingGuardErrorCode } {
   if (!result.ok) return result;
   if (
     result.proof.kind !== expectedKind ||
     typeof result.proof.subjectKey !== "string" ||
+    result.proof.subjectKey !== expectedSubjectKey ||
     result.proof.subjectKey.trim().length === 0 ||
     typeof result.proof.revision !== "string" ||
     result.proof.revision.trim().length === 0
@@ -215,7 +217,11 @@ export async function postPostingEnvelopeV2(
     eventType: posting.eventType,
     sourceType: posting.source.type,
   });
-  const eventProof = acceptGuardProof(eventResult, "EVENT_TYPE");
+  const eventProof = acceptGuardProof(
+    eventResult,
+    "EVENT_TYPE",
+    `${posting.eventType}:${posting.source.type}`,
+  );
   if (!eventProof.ok) return { ok: false, code: eventProof.code };
   proofs.push(eventProof.proof);
 
@@ -223,7 +229,10 @@ export async function postPostingEnvelopeV2(
     eventType: posting.eventType,
     policy: posting.policy,
   });
-  const policyProof = acceptGuardProof(policyResult, "POLICY");
+  const policySubjectKey = posting.policy
+    ? `${posting.policy.policyId}:${posting.policy.policyVersionId}:${posting.policy.policyContentDigest}`
+    : `${posting.eventType}:policy-neutral`;
+  const policyProof = acceptGuardProof(policyResult, "POLICY", policySubjectKey);
   if (!policyProof.ok) return { ok: false, code: policyProof.code };
   proofs.push(policyProof.proof);
 
@@ -233,7 +242,11 @@ export async function postPostingEnvelopeV2(
     versionOrSnapshotId: posting.source.versionOrSnapshotId,
     sourceEventKey: posting.sourceEventKey,
   });
-  const sourceProof = acceptGuardProof(sourceResult, "SOURCE_SNAPSHOT");
+  const sourceProof = acceptGuardProof(
+    sourceResult,
+    "SOURCE_SNAPSHOT",
+    `${posting.source.type}:${posting.source.id}:${posting.source.versionOrSnapshotId}:${posting.sourceEventKey}`,
+  );
   if (!sourceProof.ok) return { ok: false, code: sourceProof.code };
   proofs.push(sourceProof.proof);
 
@@ -242,7 +255,11 @@ export async function postPostingEnvelopeV2(
       reversalOfJournalId: posting.reversalOfJournalId,
       postingKey: posting.postingKey,
     });
-    const reversalProof = acceptGuardProof(reversalResult, "REVERSAL_TARGET");
+    const reversalProof = acceptGuardProof(
+      reversalResult,
+      "REVERSAL_TARGET",
+      posting.reversalOfJournalId,
+    );
     if (!reversalProof.ok) return { ok: false, code: reversalProof.code };
     proofs.push(reversalProof.proof);
   }
@@ -253,7 +270,11 @@ export async function postPostingEnvelopeV2(
       line,
       lineOrdinal,
     });
-    const accountProof = acceptGuardProof(accountResult, "ACCOUNT");
+    const accountProof = acceptGuardProof(
+      accountResult,
+      "ACCOUNT",
+      `${line.lineNumber}:${line.accountCode}:${line.sourceRecordType}:${line.sourceRecordId}`,
+    );
     if (!accountProof.ok) return { ok: false, code: accountProof.code };
     proofs.push(accountProof.proof);
   }
@@ -263,7 +284,7 @@ export async function postPostingEnvelopeV2(
       event,
       eventOrdinal,
     });
-    const outboxProof = acceptGuardProof(outboxResult, "OUTBOX_EVENT");
+    const outboxProof = acceptGuardProof(outboxResult, "OUTBOX_EVENT", event.eventKey);
     if (!outboxProof.ok) return { ok: false, code: outboxProof.code };
     proofs.push(outboxProof.proof);
   }
