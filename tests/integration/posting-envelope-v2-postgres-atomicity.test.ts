@@ -269,22 +269,23 @@ function proofResult(
 
 function makeDatabaseGuards(
   envelope: PostingEnvelopeV2,
-  staleFinalOutboxProof = false,
+  staleProofKind?: PostingGuardKind,
 ): PostingEnvelopeV2Guards {
+  let staleProofInjected = false;
   const persistProof = async (
     kind: PostingGuardKind,
     subjectKey: string,
-    makeStale = false,
   ): Promise<PostingGuardResult> => {
     await prisma.$executeRawUnsafe(
       'INSERT INTO "PostingV2TestGuardRevision" ("runId","kind","subjectKey","revision") VALUES ($1,$2,$3,$4) ON CONFLICT ("runId","kind","subjectKey") DO UPDATE SET "revision"=EXCLUDED."revision"',
       runId, kind, subjectKey, "registry-r1",
     );
-    if (makeStale) {
+    if (staleProofKind === kind && !staleProofInjected) {
       await prisma.$executeRawUnsafe(
         'UPDATE "PostingV2TestGuardRevision" SET "revision"=$4 WHERE "runId"=$1 AND "kind"=$2 AND "subjectKey"=$3',
         runId, kind, subjectKey, "registry-r2",
       );
+      staleProofInjected = true;
     }
     return proofResult(kind, subjectKey);
   };
@@ -309,8 +310,8 @@ function makeDatabaseGuards(
         "ACCOUNT",
         `${line.lineNumber}:${line.accountCode}:${line.sourceRecordType}:${line.sourceRecordId}`,
       ),
-    validateOutboxEvent: async ({ event, eventOrdinal }) =>
-      persistProof("OUTBOX_EVENT", event.eventKey, staleFinalOutboxProof && eventOrdinal === envelope.outbox.length - 1),
+    validateOutboxEvent: async ({ event }) =>
+      persistProof("OUTBOX_EVENT", event.eventKey),
     validateReversalTarget: async ({ reversalOfJournalId }) =>
       persistProof("REVERSAL_TARGET", reversalOfJournalId),
   };
@@ -380,20 +381,33 @@ describe.skipIf(!isPostgres)("Posting Envelope V2 PostgreSQL atomic journal + ou
     });
   });
 
-  it("rolls back before any journal/outbox write when a guard proof revision changes after guard approval", async () => {
-    const envelope = makeEnvelope("guard-proof-stale", "1500");
-    const result = await postPostingEnvelopeV2(envelope, {
-      guards: makeDatabaseGuards(envelope, true),
-      adapter: makeDatabaseAdapter(),
-    });
+  it.each([
+    "EVENT_TYPE",
+    "POLICY",
+    "SOURCE_SNAPSHOT",
+    "ACCOUNT",
+    "OUTBOX_EVENT",
+    "REVERSAL_TARGET",
+  ] as const)(
+    "rejects a stale %s proof before any journal/outbox write",
+    async (staleProofKind) => {
+      const envelope = makeEnvelope("guard-proof-stale-" + staleProofKind.toLowerCase(), "1500");
+      if (staleProofKind === "REVERSAL_TARGET") {
+        envelope.posting.reversalOfJournalId = "journal-original";
+      }
+      const result = await postPostingEnvelopeV2(envelope, {
+        guards: makeDatabaseGuards(envelope, staleProofKind),
+        adapter: makeDatabaseAdapter(),
+      });
 
-    expect(result).toEqual({ ok: false, code: "GUARD_PROOF_STALE" });
-    expect(await counts(prisma, envelope.posting.postingKey)).toEqual({
-      headers: 0,
-      lines: 0,
-      outbox: 0,
-    });
-  });
+      expect(result).toEqual({ ok: false, code: "GUARD_PROOF_STALE" });
+      expect(await counts(prisma, envelope.posting.postingKey)).toEqual({
+        headers: 0,
+        lines: 0,
+        outbox: 0,
+      });
+    },
+  );
 
   it("commits balanced journal lines and pending outbox events in one transaction", async () => {
     const envelope = makeEnvelope("commit");
