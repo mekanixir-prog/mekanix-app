@@ -268,7 +268,6 @@ function proofResult(
 }
 
 function makeDatabaseGuards(
-  envelope: PostingEnvelopeV2,
   staleProofKind?: PostingGuardKind,
 ): PostingEnvelopeV2Guards {
   let staleProofInjected = false;
@@ -369,7 +368,7 @@ describe.skipIf(!isPostgres)("Posting Envelope V2 PostgreSQL atomic journal + ou
   it("revalidates every guard proof revision inside the journal + outbox transaction", async () => {
     const envelope = makeEnvelope("guard-proof-fresh", "1400");
     const result = await postPostingEnvelopeV2(envelope, {
-      guards: makeDatabaseGuards(envelope),
+      guards: makeDatabaseGuards(),
       adapter: makeDatabaseAdapter(),
     });
 
@@ -396,7 +395,7 @@ describe.skipIf(!isPostgres)("Posting Envelope V2 PostgreSQL atomic journal + ou
         envelope.posting.reversalOfJournalId = "journal-original";
       }
       const result = await postPostingEnvelopeV2(envelope, {
-        guards: makeDatabaseGuards(envelope, staleProofKind),
+        guards: makeDatabaseGuards(staleProofKind),
         adapter: makeDatabaseAdapter(),
       });
 
