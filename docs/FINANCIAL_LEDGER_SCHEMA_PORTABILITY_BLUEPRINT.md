@@ -186,3 +186,65 @@ A separate historical audit document, `docs/AUDIT_D1_PRISMA.md`, describes missi
 - [ ] Production backup/restore and operational evidence separately reviewed.
 
 Until every required gate is satisfied, this remains a design document. No production migration, merge, deploy, provider activation, payout, refund or money movement is authorized.
+
+## 9. Exact-source schema reality check (2026-12-15)
+
+This section records a source-only audit of the application Prisma schema and financial write path at PR #259 head `beb9c9da21014dfd1996f986ddf117897094c67e`. It refines the candidate BigInt target in §4; it does not claim that the current application schema already uses BigInt.
+
+### 9.1 Current persisted representation
+
+The reviewed application schema currently declares these financial fields as Prisma `Decimal`, not `BigInt`:
+
+| Model | Observed fields | Current representation / constraint |
+|---|---|---|
+| `Invoice` | labor, parts, travel, inspection, emergency, subtotal, tax, discount, total | Decimal amounts; `taxRate` is Decimal with schema default `0.09`; currency defaults to IRR; `jobId` is unique |
+| `Payment` | `amount` | Decimal amount; currency defaults to IRR; `invoiceId` is unique |
+| `PaymentGatewayLog` | `amount` | Decimal amount; currency defaults to IRR; generic `purpose` string; external reference and callback metadata are not a normalized immutable receipt |
+| `Job` | inspection/travel fee, platform commission, net earnings | Decimal fields; legacy prepayment markers remain present |
+| `Wallet` | balance, pending balance, lifetime totals | Decimal aggregates scoped to a technician |
+| `WalletTransaction` | gross, commission, net | Decimal fields; schema comments describe a 10% platform cut and 12-hour hold |
+| `WalletLedger` | amount, balance before/after | Decimal fields; technician-wallet delta records, not a general ledger |
+
+The `BigInt` declarations in §4 are therefore a **candidate representation for new financial persistence**, not a description of the current application schema. The one-to-one constraints on `Invoice.jobId` and `Payment.invoiceId` also remain real compatibility constraints.
+
+### 9.2 Runtime pricing behavior is not the same as schema defaults
+
+At the inspected source head, `src/lib/pricing.ts` uses `decimal.js` for calculation, rounds monetary outputs to integer IRR, checks the integer boundary, and returns JavaScript numbers for existing callers that persist into Prisma Decimal columns. Invoice creation stores those calculated outputs and marks the source as `VERIFIED_IRR` only after the relevant provenance/policy checks.
+
+The runtime pricing path reads a rate card. Tax calculation is gated by the rate-card tax configuration and the explicit `MEKANIX_TAX_IRR_APPROVED=true` control. Separately, the Prisma `Invoice.taxRate` schema default of `0.09` remains a legacy/default value that must not be treated as owner approval or silently copied into a new policy snapshot. Any writer that relies on a database default instead of a reviewed pricing snapshot is a separate audit target.
+
+Likewise, comments such as `10% platform cut` or `12h` in legacy wallet schema/code are not sufficient evidence of current owner-approved commission or release policy. Do not carry those values into new allocation or release logic without explicit approval.
+
+### 9.3 No bulk Decimal-to-BigInt conversion
+
+A future migration must not cast every existing Decimal value directly to BigInt. A legacy row is eligible for conversion only after all of the following are independently established:
+
+1. Its source amount is traceable to an authoritative business record.
+2. Currency and unit provenance are confirmed as IRR; a currency label alone is insufficient.
+3. The Decimal value is mathematically integral (no fractional IRR component).
+4. The value is within the approved application safe-integer bound, and all relevant aggregates also pass overflow checks.
+5. The row is not ambiguous demo/seed data, a mixed-unit import, an unverified wallet aggregate, or a legacy prepayment/commission inference.
+6. Its relationship to the original receipt, invoice, customer, job and any wallet records is unambiguous and duplicate-safe.
+
+If any condition fails, preserve the original row unchanged and classify it as unresolved/reconciliation-required. Do not round, multiply/divide by 10, infer IRR from a label, infer receipt from a local status, or repair balances during schema migration.
+
+### 9.4 Safe implementation sequence implied by this finding
+
+- Keep existing Decimal columns and legacy records intact during the first additive schema rollout.
+- Add new purpose-specific financial records using the approved integer-IRR representation only after the owner has approved the schema and migration plan.
+- Build exact Decimal parsing/conversion as a pure, separately tested boundary; reject fractional, unsafe, unverified or ambiguous values rather than coercing them.
+- Keep old and new records distinguishable by source identity and financial-unit/provenance state. Do not dual-write money-affecting events until idempotency, reconciliation and rollback behavior are approved and tested.
+- Generate and review both SQLite/D1 and PostgreSQL migration SQL from the same reviewed logical model; test complete migration histories from empty databases and representative synthetic legacy fixtures.
+- Historical promotion/backfill is a separate, explicitly authorized operation with a read-only reconciliation report and row-level evidence. It is not part of the additive schema migration.
+
+### 9.5 Acceptance gates added by the source audit
+
+- [ ] Exact-source inventory of every Decimal financial field and every writer/reader at the selected application baseline.
+- [ ] Owner-approved decision for new financial storage representation and public API serialization.
+- [ ] Pure conversion tests: exact integer, fractional rejection, unsafe-bound rejection, overflow, null/unknown provenance, non-IRR and ambiguous legacy values.
+- [ ] Synthetic legacy fixtures covering clean, fractional, mixed-unit, seed/demo, orphaned and duplicate-linked records.
+- [ ] No destructive conversion or historical backfill in the initial additive migration.
+- [ ] D1/SQLite and PostgreSQL migration parity plus empty-database migration tests.
+- [ ] Separate approval for any row-level historical reconciliation or backfill.
+
+This source audit was performed against repository files only. No live database, production row, provider receipt, bank statement or operational wallet balance was inspected. It authorizes no schema change, migration, merge, deployment, provider activation, payout, refund or money movement.
