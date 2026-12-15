@@ -28,6 +28,13 @@ jobs:
       
       - name: Generate Prisma Client
         run: bunx prisma generate
+
+      - name: Apply full SQLite migration history to isolated CI database
+        run: |
+          set -euo pipefail
+          DB_FILE="$(mktemp -u /tmp/mekanix-financial-core-ci-XXXXXX.db)"
+          trap 'rm -f "$DB_FILE" "$DB_FILE-wal" "$DB_FILE-shm"' EXIT
+          DATABASE_URL="file:$DB_FILE" bunx prisma migrate deploy
       
       - name: Check for forbidden artifacts
         run: bash scripts/check-hygiene.sh
