@@ -80,6 +80,11 @@ jobs:
         env:
           DATABASE_URL: postgresql://mekanix:mekanix_test@localhost:5432/mekanix_test
 
+      - name: Assert additive financial receipt and advance schema
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f scripts/assert-financial-core-postgres-schema.sql
+        env:
+          DATABASE_URL: postgresql://mekanix:mekanix_test@localhost:5432/mekanix_test
+
       - name: Backup and restore rehearsal on isolated test database
         run: |
           # Ubuntu 24.04 ships PostgreSQL 16 client packages in its native
