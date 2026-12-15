@@ -45,6 +45,7 @@ export type AdvanceApplicationCalculationErrorCode =
   | "IRR_AMOUNT_OUT_OF_RANGE"
   | "INVOICE_ALREADY_OVERPAID"
   | "ADVANCE_CONSUMPTION_EXCEEDS_RECEIPT"
+  | "ADVANCE_APPLICATION_INVOICE_MISMATCH"
   | "APPLICATION_EXCEEDS_ALLOWED_AMOUNT";
 
 export class AdvanceApplicationCalculationError extends Error {
@@ -97,6 +98,11 @@ export function calculateAdvanceApplicationV2(
 
   if (advancePriorApplications + advanceConfirmedRefunds > receiptAmount) {
     throw new AdvanceApplicationCalculationError("ADVANCE_CONSUMPTION_EXCEEDS_RECEIPT");
+  }
+  // An advance is bound to the same invoice: its active applications must be
+  // included in that invoice snapshot’s aggregate advance applications.
+  if (advancePriorApplications > invoiceAdvances) {
+    throw new AdvanceApplicationCalculationError("ADVANCE_APPLICATION_INVOICE_MISMATCH");
   }
   if (invoicePayments + invoiceAdvances > invoiceGross) {
     throw new AdvanceApplicationCalculationError("INVOICE_ALREADY_OVERPAID");
