@@ -84,13 +84,31 @@ export default {
     await run(
       db,
       'INSERT INTO "InvoicePaymentApplication" ("id","receiptId","invoiceId","amountIrr","idempotencyKey") VALUES (?,?,?,?,?)',
-      "finance-test-invoice-payment-application", "finance-test-payment-receipt",
-      "finance-test-invoice", 3000, "finance-test-invoice-payment-idem",
+      "finance-test-invoice-payment-application-part-1", "finance-test-payment-receipt",
+      "finance-test-invoice", 2000, "finance-test-invoice-payment-idem-part-1",
+    );
+    await run(
+      db,
+      'INSERT INTO "InvoicePaymentApplication" ("id","receiptId","invoiceId","amountIrr","idempotencyKey") VALUES (?,?,?,?,?)',
+      "finance-test-invoice-payment-application-part-2", "finance-test-payment-receipt",
+      "finance-test-invoice", 1000, "finance-test-invoice-payment-idem-part-2",
+    );
+    await run(
+      db, receiptSql,
+      "finance-test-payment-receipt-2", "finance-test-customer", "finance-test-invoice",
+      null, "INVOICE_PAYMENT", "test-provider", "provider-receipt-payment-2",
+      "source-event-payment-2", 1500, "IRR", "sha256:test-invoice-payment-2",
+    );
+    await run(
+      db,
+      'INSERT INTO "InvoicePaymentApplication" ("id","receiptId","invoiceId","amountIrr","idempotencyKey") VALUES (?,?,?,?,?)',
+      "finance-test-invoice-payment-application-2", "finance-test-payment-receipt-2",
+      "finance-test-invoice", 1500, "finance-test-invoice-payment-idem-2",
     );
 
     const stored = await db.prepare(
-      'SELECT r."amountIrr", typeof(r."amountIrr") AS "storageType", (SELECT COUNT(*) FROM "AdvanceApplication" WHERE "advanceId"=a."id") AS "applicationCount", (SELECT COUNT(*) FROM "AdvanceRefund" WHERE "advanceId"=a."id") AS "refundCount", (SELECT COUNT(*) FROM "InvoicePaymentApplication" WHERE "receiptId"=p."id") AS "paymentApplicationCount" FROM "PaymentReceipt" r JOIN "CustomerAdvance" a ON a."receiptId"=r."id" JOIN "PaymentReceipt" p ON p."id"=\'finance-test-payment-receipt\' WHERE r."id"=\'finance-test-advance-receipt\'',
-    ).first<{ amountIrr: number; storageType: string; applicationCount: number; refundCount: number; paymentApplicationCount: number }>();
+      'SELECT r."amountIrr", typeof(r."amountIrr") AS "storageType", (SELECT COUNT(*) FROM "AdvanceApplication" WHERE "advanceId"=a."id") AS "applicationCount", (SELECT COUNT(*) FROM "AdvanceRefund" WHERE "advanceId"=a."id") AS "refundCount", (SELECT COUNT(*) FROM "InvoicePaymentApplication" WHERE "invoiceId"=r."invoiceId") AS "paymentApplicationCount", (SELECT COUNT(*) FROM "PaymentReceipt" WHERE "invoiceId"=r."invoiceId" AND "purpose"=\'INVOICE_PAYMENT\') AS "invoicePaymentReceiptCount" FROM "PaymentReceipt" r JOIN "CustomerAdvance" a ON a."receiptId"=r."id" WHERE r."id"=\'finance-test-advance-receipt\'',
+    ).first<{ amountIrr: number; storageType: string; applicationCount: number; refundCount: number; paymentApplicationCount: number; invoicePaymentReceiptCount: number }>();
 
     const duplicateReceiptRejected = await rejects(
       db, receiptSql,
@@ -146,12 +164,15 @@ export default {
         stored?.storageType === "integer" &&
         Number(stored?.applicationCount) === 1 &&
         Number(stored?.refundCount) === 1 &&
-        Number(stored?.paymentApplicationCount) === 1 &&
+        Number(stored?.paymentApplicationCount) === 3 &&
+        Number(stored?.invoicePaymentReceiptCount) === 2 &&
         duplicateReceiptRejected && duplicateApplicationRejected && duplicateAdvanceRejected &&
         nonPositiveRejected && unsafeIntegerRejected && wrongCurrencyRejected &&
         invalidPurposeRejected && foreignKeyRejected,
       maximumSafeIrrRoundTrip: String(stored?.amountIrr),
       sqliteStorageType: stored?.storageType,
+      invoicePaymentReceiptCount: stored?.invoicePaymentReceiptCount,
+      paymentApplicationCount: stored?.paymentApplicationCount,
       duplicateReceiptRejected,
       duplicateApplicationRejected,
       duplicateAdvanceRejected,
