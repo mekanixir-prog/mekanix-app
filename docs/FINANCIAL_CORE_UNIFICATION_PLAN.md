@@ -33,7 +33,7 @@ Why this baseline:
 | #283 | `security/main-transitive-dependency-refresh` | Main-based dependency override/lock refresh | Keep separate until exact lockfile and dependency graph comparison proves it is needed; do not blindly stack it |
 | #288 | `fix/prepay-receipt-credit-safety-gate` | Current selected application baseline and legacy prepayment containment | Parent of this implementation branch |
 
-PR #280 is based on `main`; #282 was created from an earlier #280 base SHA, not the current #280 head. Do not assume the two PRs are synchronized merely because #282 is stacked on #280. Compare exact commit ancestry and file-level diffs before porting.
+PR #280 is based on `main`; its current head is 20 commits ahead of main. #282 was created from an earlier #280 base SHA: comparing current #280 head with #282 shows a diverged graph (26 commits on #282's side and 2 commits on the current #280 side). Do not merge these branches blindly. The V2 source, service, test harness, unit tests, PostgreSQL test and docs have now been selectively copied into this integration branch; the dependency manifests and lockfile were deliberately retained from #288 because the lockfile content is already identical and #288 has the broader approved security overrides.
 
 ## 2. One financial source of truth
 
@@ -92,6 +92,7 @@ RefundAttempt → RefundConfirmation → compensating journal (when confirmed)
 Implementation phases:
 
 ### Phase A — Domain and API contracts (before schema)
+- Imported the schema-neutral Posting Envelope V2 validator/canonicalizer, orchestration boundary, unit tests, isolated Wrangler local-D1 harness, test-owned PostgreSQL atomicity test and V2 orchestration note from #280/#282. The harnesses remain test-only and are not connected to application routes or production registries.
 - Freeze shared types, state transitions, error taxonomy, identity rules and idempotency namespaces.
 - Define provider adapter ports without activating a provider.
 - Define immutable invoice snapshot identity and the exact relationship between attempt, receipt, advance, application and settlement.
