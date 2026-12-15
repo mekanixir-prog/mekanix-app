@@ -134,7 +134,7 @@ describe("Posting Envelope V2 application boundary", () => {
         order.push("source");
         return allowed("SOURCE_SNAPSHOT", "InvoiceSnapshot:invoice-001:snapshot-001-v1:invoice-snapshot:snapshot-001:settle");
       }),
-      validateAccountCode: vi.fn(async ({ lineOrdinal }) => {
+      validateAccountCode: vi.fn(async ({ line, lineOrdinal }) => {
         order.push("account:" + lineOrdinal);
         const accountCode = lineOrdinal === 0 ? "GATEWAY_CLEARING" : "INVOICE_SETTLEMENT_CLEARING";
         return allowed(
