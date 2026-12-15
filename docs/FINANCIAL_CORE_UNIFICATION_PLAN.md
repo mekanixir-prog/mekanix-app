@@ -101,12 +101,13 @@ Implementation phases:
 - Keep all money values in checked integer IRR and serialize BigInt safely at API boundaries.
 - Added `src/lib/finance/advance-application.ts`: pure BigInt/string calculation for maximum or partial application, verified payment totals, active prior applications, provider-confirmed refunds, remaining invoice due and excess customer credit. It is not connected to persistence or API routes and does not provide concurrency control.
 
-### Phase B — Additive persistence design (requires separate owner authorization)
-- Design provider-portable additive models for payment attempts, immutable receipts, customer advances, advance applications, invoice snapshots/versions, settlements, allocations, journal headers/lines, outbox, refund attempts and refund confirmations.
-- Preserve all legacy Decimal columns and rows during initial rollout.
-- Do not bulk-cast Decimal to BigInt. Conversion/backfill is a separate, row-evidenced, explicitly authorized operation.
-- Produce and review both SQLite/D1 and PostgreSQL migration SQL; test both histories from empty databases and synthetic legacy fixtures.
-- Use restrictive deletion semantics for immutable financial evidence and enforce required unique constraints.
+### Phase B — Additive persistence design (owner authorization received 2026-12-15)
+- [x] Add provider-portable Prisma models for verified receipts, customer advances, invoice-payment applications, advance applications and confirmed advance refunds.
+- [x] Preserve all legacy Decimal columns and rows; no Decimal-to-BigInt cast or historical backfill.
+- [x] Add additive SQLite/D1 and PostgreSQL migrations with restrictive foreign keys, unique identities/idempotency keys, IRR-only receipt currency, positive safe-integer checks and provider-purpose constraints.
+- [x] Add an isolated Wrangler local-D1 migration/constraint probe and wire it into Cloudflare Build CI; PostgreSQL CI applies the full PostgreSQL migration track to its ephemeral database.
+- [ ] Review exact-head CI results and add equivalent synthetic constraint coverage for PostgreSQL.
+- [ ] Implement server-side provider verification and transactional receipt classification/application services; the new tables are not yet wired to API routes.
 
 ### Phase C — Receipt and advance services
 - Verify provider receipts server-to-server through a provider adapter port.
@@ -168,6 +169,6 @@ Implementation phases:
 
 This plan branch may contain source audits, pure domain contracts, tests, documentation and non-production test harnesses within the already approved scope.
 
-Before any application schema or migration file is changed, obtain explicit authorization for the additive schema/migration work and review the exact model and both provider-specific SQL outputs. Historical data conversion/backfill requires a separate authorization. Production migrations, production data access, provider activation, payout, refund, money movement, merge and deployment are separate actions and are not authorized by this plan.
+The owner explicitly authorized additive Prisma schema and non-production SQLite/D1 + PostgreSQL migration implementation on 2026-12-15. This authorization does not permit applying migrations to production or shared databases. Historical data conversion/backfill requires separate authorization. Production migrations, production data access, provider activation, payout, refund, money movement, merge and deployment are separate actions and are not authorized by this plan.
 
-**Current release decision:** OPEN / DRAFT / NO-GO. Green CI is test evidence, not production verification or merge approval.
+**Current implementation state:** Additive receipt/advance persistence schema and test migrations are committed to this Draft branch; no service/API is connected yet. **Current release decision:** OPEN / DRAFT / NO-GO. Green CI is test evidence, not production verification or merge approval.
