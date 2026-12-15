@@ -156,6 +156,7 @@ async function postEnvelope(
   envelope: PostingEnvelopeV2,
   failAfter?: number,
   guardProofs: PostingGuardProof[] = [],
+  afterGuardLocks?: () => Promise<void>,
 ): Promise<boolean> {
   const canonicalized = canonicalizePostingEnvelopeV2(envelope);
   if (!canonicalized.ok) throw new Error("INVALID_ENVELOPE:" + canonicalized.code);
@@ -186,6 +187,8 @@ async function postEnvelope(
         throw new Error("GUARD_PROOF_STALE");
       }
     }
+    // Test synchronization hook: pause only after every revision row is locked.
+    if (afterGuardLocks) await afterGuardLocks();
 
     let boundary = 0;
     const maybeFail = () => {
@@ -373,6 +376,81 @@ describe.skipIf(!isPostgres)("Posting Envelope V2 PostgreSQL atomic journal + ou
     });
 
     expect(result).toMatchObject({ ok: true, status: "POSTED" });
+    expect(await counts(prisma, envelope.posting.postingKey)).toEqual({
+      headers: 1,
+      lines: 2,
+      outbox: 2,
+    });
+  });
+
+  it("holds guard revision row locks until the journal + outbox transaction commits", async () => {
+    const envelope = makeEnvelope("guard-proof-lock-race", "1600");
+    let signalLocksAcquired!: () => void;
+    let releasePosting!: () => void;
+    const locksAcquired = new Promise<void>((resolve) => { signalLocksAcquired = resolve; });
+    const holdPosting = new Promise<void>((resolve) => { releasePosting = resolve; });
+
+    const adapter: PostingEnvelopeV2Adapter = {
+      post: async ({ envelope: candidate, guardProofs }) => {
+        try {
+          const created = await postEnvelope(
+            prisma,
+            candidate,
+            undefined,
+            guardProofs,
+            async () => {
+              signalLocksAcquired();
+              await holdPosting;
+            },
+          );
+          return {
+            status: created ? "POSTED" : "REPLAYED",
+            journalId: "journal:" + encodeURIComponent(candidate.posting.postingKey),
+          };
+        } catch (error) {
+          if (error instanceof Error && error.message === "GUARD_PROOF_STALE") {
+            return { status: "REJECTED", code: "GUARD_PROOF_STALE" };
+          }
+          throw error;
+        }
+      },
+    };
+
+    const posting = postPostingEnvelopeV2(envelope, {
+      guards: makeDatabaseGuards(),
+      adapter,
+    });
+
+    await locksAcquired;
+    let concurrentUpdateError: unknown;
+    try {
+      await prisma.$transaction(async (tx) => {
+        await tx.$executeRawUnsafe("SET LOCAL lock_timeout = '250ms'");
+        await tx.$executeRawUnsafe(
+          'UPDATE "PostingV2TestGuardRevision" SET "revision"=$4 WHERE "runId"=$1 AND "kind"=$2 AND "subjectKey"=$3',
+          runId,
+          "EVENT_TYPE",
+          "INVOICE_SETTLEMENT:InvoiceSnapshot",
+          "registry-r2",
+        );
+      });
+    } catch (error) {
+      concurrentUpdateError = error;
+    } finally {
+      releasePosting();
+    }
+
+    const result = await posting;
+    expect(String(concurrentUpdateError)).toMatch(/lock timeout|55P03/i);
+    expect(result).toMatchObject({ ok: true, status: "POSTED" });
+
+    const revision = await prisma.$queryRawUnsafe<Array<{ revision: string }>>(
+      'SELECT "revision" FROM "PostingV2TestGuardRevision" WHERE "runId"=$1 AND "kind"=$2 AND "subjectKey"=$3',
+      runId,
+      "EVENT_TYPE",
+      "INVOICE_SETTLEMENT:InvoiceSnapshot",
+    );
+    expect(revision[0]?.revision).toBe("registry-r1");
     expect(await counts(prisma, envelope.posting.postingKey)).toEqual({
       headers: 1,
       lines: 2,
