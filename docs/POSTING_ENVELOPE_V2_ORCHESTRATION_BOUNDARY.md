@@ -76,6 +76,13 @@ Implemented:
 - stable adapter outcome mapping;
 - unit tests for ordering, early rejection, policy-neutral events, reversal validation, idempotency outcomes and exact IRR string preservation.
 
+Test-only adapter conformance evidence:
+- the isolated PostgreSQL integration test invokes the orchestration service with a test-only adapter;
+- that adapter re-reads every supplied guard proof revision with row locks inside the same transaction, before the journal header, lines or outbox are written;
+- a fresh revision commits the isolated journal + outbox fixture, while a revision changed after guard approval returns `GUARD_PROOF_STALE` and leaves all three fixture tables empty.
+
+This verifies the adapter contract against an isolated test schema only. It is not a production adapter, live registry, deployed writer or production data verification.
+
 Not implemented:
 - concrete policy/event/account/source registries;
 - production Prisma/D1 adapter;
