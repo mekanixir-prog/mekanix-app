@@ -27,6 +27,8 @@ Contract implementation only. This document and `src/lib/finance/posting-envelop
 8. Each successful guard returns an opaque proof containing the checked subject and registry/source revision.
 9. Only after every guard passes, invoke the adapter once with the canonical envelope, exact canonical identity string, posting key, source event key and all guard proofs.
 
+Each proof is bound to the exact requested subject, not merely to a guard category: event type + source type; policy ID + version + content digest (or the explicit policy-neutral event key); source type + ID + snapshot version + source event key; reversal journal ID; journal line identity + account + source reference; or the derived outbox event key. The service rejects a proof whose subject key differs from the request before the adapter is called. The adapter must still revalidate the proof revision inside the write transaction/batch.
+
 The guard calls are deliberately ordered and sequential. This keeps failures deterministic and makes it easy to prove that no persistence call occurs after an earlier guard rejection. Guards should be read-only. The service does not swallow thrown guard/adapter exceptions; infrastructure failures must remain visible to the caller rather than being misreported as accounting decisions.
 
 ## Adapter contract
