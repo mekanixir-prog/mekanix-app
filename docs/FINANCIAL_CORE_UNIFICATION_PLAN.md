@@ -99,6 +99,7 @@ Implementation phases:
 - Define immutable invoice snapshot identity and the exact relationship between attempt, receipt, advance, application and settlement.
 - Define what constitutes server-side provider verification; never trust a client callback or a local payment status.
 - Keep all money values in checked integer IRR and serialize BigInt safely at API boundaries.
+- Added `src/lib/finance/advance-application.ts`: pure BigInt/string calculation for maximum or partial application, verified payment totals, active prior applications, provider-confirmed refunds, remaining invoice due and excess customer credit. It is not connected to persistence or API routes and does not provide concurrency control.
 
 ### Phase B — Additive persistence design (requires separate owner authorization)
 - Design provider-portable additive models for payment attempts, immutable receipts, customer advances, advance applications, invoice snapshots/versions, settlements, allocations, journal headers/lines, outbox, refund attempts and refund confirmations.
