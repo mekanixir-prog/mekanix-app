@@ -289,8 +289,6 @@ function makeDatabaseGuards(
     return proofResult(kind, subjectKey);
   };
 
-  const posting = envelope.posting;
-
   return {
     validateEventType: async ({ eventType, sourceType }) =>
       persistProof("EVENT_TYPE", `${eventType}:${sourceType}`),
