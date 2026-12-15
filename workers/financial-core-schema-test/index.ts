@@ -127,6 +127,30 @@ export default {
       'INSERT INTO "CustomerAdvance" ("id","receiptId","customerId","invoiceId") VALUES (?,?,?,?)',
       "finance-test-duplicate-advance", "finance-test-advance-receipt", "finance-test-customer", "finance-test-invoice",
     );
+    const duplicateSourceEventRejected = await rejects(
+      db, receiptSql,
+      "finance-test-duplicate-source-event", "finance-test-customer", "finance-test-invoice",
+      null, "INVOICE_PAYMENT", "test-provider", "provider-receipt-new",
+      "source-event-advance-1", 100, "IRR", "sha256:duplicate-source-event",
+    );
+    const duplicateGatewayLogRejected = await rejects(
+      db, receiptSql,
+      "finance-test-duplicate-gateway-log", "finance-test-customer", "finance-test-invoice",
+      "finance-test-gateway-log", "INVOICE_PAYMENT", "test-provider", "provider-receipt-new-2",
+      "source-event-new-2", 100, "IRR", "sha256:duplicate-gateway-log",
+    );
+    const duplicateRefundRejected = await rejects(
+      db,
+      'INSERT INTO "AdvanceRefund" ("id","advanceId","amountIrr","providerRefundId","idempotencyKey","confirmationEvidenceHash","confirmedAt") VALUES (?,?,?,?,?,?,CURRENT_TIMESTAMP)',
+      "finance-test-duplicate-refund", "finance-test-advance", 100, "provider-refund-1",
+      "finance-test-refund-idem-duplicate", "sha256:duplicate-refund",
+    );
+    const duplicateInvoicePaymentApplicationRejected = await rejects(
+      db,
+      'INSERT INTO "InvoicePaymentApplication" ("id","receiptId","invoiceId","amountIrr","idempotencyKey") VALUES (?,?,?,?,?)',
+      "finance-test-duplicate-invoice-application", "finance-test-payment-receipt",
+      "finance-test-invoice", 100, "finance-test-invoice-payment-idem-part-1",
+    );
     const nonPositiveRejected = await rejects(
       db, receiptSql,
       "finance-test-zero-receipt", "finance-test-customer", "finance-test-invoice",
@@ -167,7 +191,8 @@ export default {
         Number(stored?.paymentApplicationCount) === 3 &&
         Number(stored?.invoicePaymentReceiptCount) === 2 &&
         duplicateReceiptRejected && duplicateApplicationRejected && duplicateAdvanceRejected &&
-        nonPositiveRejected && unsafeIntegerRejected && wrongCurrencyRejected &&
+        duplicateSourceEventRejected && duplicateGatewayLogRejected && duplicateRefundRejected &&
+        duplicateInvoicePaymentApplicationRejected && nonPositiveRejected && unsafeIntegerRejected && wrongCurrencyRejected &&
         invalidPurposeRejected && foreignKeyRejected,
       maximumSafeIrrRoundTrip: String(stored?.amountIrr),
       sqliteStorageType: stored?.storageType,
@@ -176,6 +201,10 @@ export default {
       duplicateReceiptRejected,
       duplicateApplicationRejected,
       duplicateAdvanceRejected,
+      duplicateSourceEventRejected,
+      duplicateGatewayLogRejected,
+      duplicateRefundRejected,
+      duplicateInvoicePaymentApplicationRejected,
       nonPositiveRejected,
       unsafeIntegerRejected,
       wrongCurrencyRejected,
