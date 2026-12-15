@@ -96,6 +96,16 @@ describe("calculateAdvanceApplicationV2", () => {
     );
   });
 
+  it("rejects prior applications that are not reflected on the same invoice", () => {
+    expect(() => calculateAdvanceApplicationV2({
+      ...base,
+      advancePriorApplicationsIrr: ["10000"],
+      invoiceAdvanceApplicationsAppliedIrr: [],
+    })).toThrowError(
+      expect.objectContaining({ code: "ADVANCE_APPLICATION_INVOICE_MISMATCH" }),
+    );
+  });
+
   it("rejects already-overpaid invoices", () => {
     expect(() => calculateAdvanceApplicationV2({
       ...base,
