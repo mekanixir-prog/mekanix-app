@@ -2,7 +2,10 @@
 // Not imported by the application and not intended for deployment.
 import { PrismaClient } from "./generated";
 import { PrismaD1 } from "@prisma/adapter-d1";
-type D1Database = ConstructorParameters<typeof PrismaD1>[0];
+type D1Database = Extract<
+  ConstructorParameters<typeof PrismaD1>[0],
+  { prepare: (...args: never[]) => unknown }
+>;
 
 type Env = { DB: D1Database };
 
