@@ -14,6 +14,7 @@ import {
 } from "@/lib/finance/posting-envelope-v2";
 import {
   postPostingEnvelopeV2,
+  type PostingEnvelopeV2Adapter,
   type PostingEnvelopeV2Guards,
   type PostingGuardKind,
   type PostingGuardProof,
@@ -289,9 +290,6 @@ function makeDatabaseGuards(
   };
 
   const posting = envelope.posting;
-  const policySubject = posting.policy
-    ? `${posting.policy.policyId}:${posting.policy.policyVersionId}:${posting.policy.policyContentDigest}`
-    : `${posting.eventType}:policy-neutral`;
 
   return {
     validateEventType: async ({ eventType, sourceType }) =>
@@ -320,16 +318,7 @@ function makeDatabaseGuards(
   };
 }
 
-function makeDatabaseAdapter(): {
-  post: PostingEnvelopeV2Guards extends never ? never : (input: {
-    envelope: PostingEnvelopeV2;
-    guardProofs: PostingGuardProof[];
-  }) => Promise<{
-    status: "POSTED" | "REPLAYED" | "REJECTED";
-    journalId?: string;
-    code?: "GUARD_PROOF_STALE";
-  }>;
-} {
+function makeDatabaseAdapter(): PostingEnvelopeV2Adapter {
   return {
     post: async ({ envelope, guardProofs }) => {
       try {
