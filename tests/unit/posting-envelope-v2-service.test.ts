@@ -87,16 +87,19 @@ function makeGuards(
   overrides: Partial<PostingEnvelopeV2Guards> = {},
 ): PostingEnvelopeV2Guards {
   return {
-    validateEventType: vi.fn(async ({ eventType }) => allowed("EVENT_TYPE", eventType)),
+    validateEventType: vi.fn(async ({ eventType, sourceType }) => allowed("EVENT_TYPE", eventType + ":" + sourceType)),
     validatePolicy: vi.fn(async ({ eventType, policy }) => allowed(
       "POLICY",
-      policy ? policy.policyId + ":" + policy.policyVersionId : eventType + ":policy-neutral",
+      policy ? policy.policyId + ":" + policy.policyVersionId + ":" + policy.policyContentDigest : eventType + ":policy-neutral",
     )),
-    verifySourceSnapshot: vi.fn(async ({ sourceType, sourceId, versionOrSnapshotId }) => allowed(
+    verifySourceSnapshot: vi.fn(async ({ sourceType, sourceId, versionOrSnapshotId, sourceEventKey }) => allowed(
       "SOURCE_SNAPSHOT",
-      sourceType + ":" + sourceId + ":" + versionOrSnapshotId,
+      sourceType + ":" + sourceId + ":" + versionOrSnapshotId + ":" + sourceEventKey,
     )),
-    validateAccountCode: vi.fn(async ({ accountCode }) => allowed("ACCOUNT", accountCode)),
+    validateAccountCode: vi.fn(async ({ line }) => allowed(
+      "ACCOUNT",
+      line.lineNumber + ":" + line.accountCode + ":" + line.sourceRecordType + ":" + line.sourceRecordId,
+    )),
     validateOutboxEvent: vi.fn(async ({ event }) => allowed("OUTBOX_EVENT", event.eventKey)),
     validateReversalTarget: vi.fn(async ({ reversalOfJournalId }) => allowed(
       "REVERSAL_TARGET",
@@ -121,19 +124,23 @@ describe("Posting Envelope V2 application boundary", () => {
     const guards = makeGuards({
       validateEventType: vi.fn(async () => {
         order.push("event");
-        return allowed("EVENT_TYPE", "INVOICE_SETTLEMENT");
+        return allowed("EVENT_TYPE", "INVOICE_SETTLEMENT:InvoiceSnapshot");
       }),
       validatePolicy: vi.fn(async () => {
         order.push("policy");
-        return allowed("POLICY", "settlement-policy:settlement-policy-v3");
+        return allowed("POLICY", "settlement-policy:settlement-policy-v3:sha256:approved-policy-digest");
       }),
       verifySourceSnapshot: vi.fn(async () => {
         order.push("source");
-        return allowed("SOURCE_SNAPSHOT", "InvoiceSnapshot:invoice-001:snapshot-001-v1");
+        return allowed("SOURCE_SNAPSHOT", "InvoiceSnapshot:invoice-001:snapshot-001-v1:invoice-snapshot:snapshot-001:settle");
       }),
       validateAccountCode: vi.fn(async ({ lineOrdinal }) => {
         order.push("account:" + lineOrdinal);
-        return allowed("ACCOUNT", lineOrdinal === 0 ? "GATEWAY_CLEARING" : "INVOICE_SETTLEMENT_CLEARING");
+        const accountCode = lineOrdinal === 0 ? "GATEWAY_CLEARING" : "INVOICE_SETTLEMENT_CLEARING";
+        return allowed(
+          "ACCOUNT",
+          line.lineNumber + ":" + accountCode + ":" + line.sourceRecordType + ":" + line.sourceRecordId,
+        );
       }),
       validateOutboxEvent: vi.fn(async ({ event, eventOrdinal }) => {
         order.push("outbox:" + eventOrdinal);
@@ -286,6 +293,18 @@ describe("Posting Envelope V2 application boundary", () => {
       adapter: makeAdapter(adapterResult),
     });
     expect(result).toEqual(expected);
+  });
+
+  it("rejects a proof for a different subject even when its kind is correct", async () => {
+    const guards = makeGuards({
+      validateEventType: vi.fn(async () => allowed("EVENT_TYPE", "UNRELATED_EVENT:InvoiceSnapshot")),
+    });
+    const adapter = makeAdapter();
+
+    const result = await postPostingEnvelopeV2(validEnvelope(), { guards, adapter });
+
+    expect(result).toEqual({ ok: false, code: "INVALID_GUARD_PROOF" });
+    expect(adapter.post).not.toHaveBeenCalled();
   });
 
   it("passes every versioned guard proof to the adapter for in-transaction revalidation", async () => {
