@@ -704,8 +704,6 @@ model SupportTicket {
 
   @@index([userId, status])
   @@index([status])
-
-  receipt PaymentReceipt?
 }
 
 // ───────────────────────── Wallets & Withdrawals ─────────────────────────
@@ -893,6 +891,8 @@ model PaymentGatewayLog {
 
   @@index([userId, status])
   @@index([status])
+
+  receipt PaymentReceipt?
 }
 
 // ───────────────────────── Verified receipts & customer advances ─────────────────────────
