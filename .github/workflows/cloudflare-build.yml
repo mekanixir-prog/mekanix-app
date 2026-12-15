@@ -35,6 +35,10 @@ on:
       - 'tests/integration/wallet-release-postgres.test.ts'
       - 'tests/integration/wallet-release-d1-sqlite.test.ts'
       - 'tests/integration/wallet-release-worker-cursor.test.ts'
+      - 'scripts/test-posting-envelope-v2-local-d1.sh'
+      - 'tests/fixtures/posting-envelope-v2-d1-*.sql'
+      - 'workers/posting-envelope-v2-test/**'
+      - 'wrangler.posting-envelope-v2-test.toml'
       - 'tests/types/node-sqlite.d.ts'
       - 'scripts/wallet-release-staging-fixture.sh'
       - 'scripts/test-wallet-release-local-d1.sh'
@@ -109,6 +113,11 @@ jobs:
         run: |
           bash -n scripts/test-wallet-release-local-d1.sh
           bash scripts/test-wallet-release-local-d1.sh
+
+      - name: Exercise Posting Envelope V2 journal + outbox against isolated local D1
+        run: |
+          bash -n scripts/test-posting-envelope-v2-local-d1.sh
+          bash scripts/test-posting-envelope-v2-local-d1.sh
 
       - name: Build Cloudflare Worker
         env:
