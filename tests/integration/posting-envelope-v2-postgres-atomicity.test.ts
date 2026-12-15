@@ -12,6 +12,13 @@ import {
   deriveOutboxEventKeyV2,
   type PostingEnvelopeV2,
 } from "@/lib/finance/posting-envelope-v2";
+import {
+  postPostingEnvelopeV2,
+  type PostingEnvelopeV2Guards,
+  type PostingGuardKind,
+  type PostingGuardProof,
+  type PostingGuardResult,
+} from "@/lib/finance/posting-envelope-v2-service";
 
 const databaseUrl = process.env.DATABASE_URL || "";
 const isPostgres = databaseUrl.startsWith("postgresql://") || databaseUrl.startsWith("postgres://");
@@ -133,12 +140,21 @@ async function ensureTables(db: RawDb) {
       "deliveryStatus" TEXT NOT NULL CHECK ("deliveryStatus" IN ('PENDING','DELIVERED','FAILED')),
       UNIQUE ("journalId","eventOrdinal")
     )`);
+  await db.$executeRawUnsafe(`
+    CREATE TABLE IF NOT EXISTS "PostingV2TestGuardRevision" (
+      "runId" TEXT NOT NULL,
+      "kind" TEXT NOT NULL,
+      "subjectKey" TEXT NOT NULL,
+      "revision" TEXT NOT NULL,
+      PRIMARY KEY ("runId","kind","subjectKey")
+    )`);
 }
 
 async function postEnvelope(
   db: RawDb,
   envelope: PostingEnvelopeV2,
   failAfter?: number,
+  guardProofs: PostingGuardProof[] = [],
 ): Promise<boolean> {
   const canonicalized = canonicalizePostingEnvelopeV2(envelope);
   if (!canonicalized.ok) throw new Error("INVALID_ENVELOPE:" + canonicalized.code);
@@ -158,6 +174,18 @@ async function postEnvelope(
   }
 
   return db.$transaction(async (tx) => {
+    // Test-only adapter conformance check: every opaque proof revision is
+    // re-read under the same transaction before any journal/outbox write.
+    for (const proof of guardProofs) {
+      const current = await tx.$queryRawUnsafe<Array<{ revision: string }>>(
+        'SELECT "revision" FROM "PostingV2TestGuardRevision" WHERE "runId"=$1 AND "kind"=$2 AND "subjectKey"=$3 FOR SHARE',
+        runId, proof.kind, proof.subjectKey,
+      );
+      if (!current[0] || current[0].revision !== proof.revision) {
+        throw new Error("GUARD_PROOF_STALE");
+      }
+    }
+
     let boundary = 0;
     const maybeFail = () => {
       boundary += 1;
@@ -231,6 +259,95 @@ async function postEnvelope(
   });
 }
 
+function proofResult(
+  kind: PostingGuardKind,
+  subjectKey: string,
+): PostingGuardResult {
+  return { ok: true, proof: { kind, subjectKey, revision: "registry-r1" } };
+}
+
+function makeDatabaseGuards(
+  envelope: PostingEnvelopeV2,
+  staleFinalOutboxProof = false,
+): PostingEnvelopeV2Guards {
+  const persistProof = async (
+    kind: PostingGuardKind,
+    subjectKey: string,
+    makeStale = false,
+  ): Promise<PostingGuardResult> => {
+    await prisma.$executeRawUnsafe(
+      'INSERT INTO "PostingV2TestGuardRevision" ("runId","kind","subjectKey","revision") VALUES ($1,$2,$3,$4) ON CONFLICT ("runId","kind","subjectKey") DO UPDATE SET "revision"=EXCLUDED."revision"',
+      runId, kind, subjectKey, "registry-r1",
+    );
+    if (makeStale) {
+      await prisma.$executeRawUnsafe(
+        'UPDATE "PostingV2TestGuardRevision" SET "revision"=$4 WHERE "runId"=$1 AND "kind"=$2 AND "subjectKey"=$3',
+        runId, kind, subjectKey, "registry-r2",
+      );
+    }
+    return proofResult(kind, subjectKey);
+  };
+
+  const posting = envelope.posting;
+  const policySubject = posting.policy
+    ? `${posting.policy.policyId}:${posting.policy.policyVersionId}:${posting.policy.policyContentDigest}`
+    : `${posting.eventType}:policy-neutral`;
+
+  return {
+    validateEventType: async ({ eventType, sourceType }) =>
+      persistProof("EVENT_TYPE", `${eventType}:${sourceType}`),
+    validatePolicy: async ({ eventType, policy }) =>
+      persistProof(
+        "POLICY",
+        policy
+          ? `${policy.policyId}:${policy.policyVersionId}:${policy.policyContentDigest}`
+          : `${eventType}:policy-neutral`,
+      ),
+    verifySourceSnapshot: async ({ sourceType, sourceId, versionOrSnapshotId, sourceEventKey }) =>
+      persistProof(
+        "SOURCE_SNAPSHOT",
+        `${sourceType}:${sourceId}:${versionOrSnapshotId}:${sourceEventKey}`,
+      ),
+    validateAccountCode: async ({ line }) =>
+      persistProof(
+        "ACCOUNT",
+        `${line.lineNumber}:${line.accountCode}:${line.sourceRecordType}:${line.sourceRecordId}`,
+      ),
+    validateOutboxEvent: async ({ event, eventOrdinal }) =>
+      persistProof("OUTBOX_EVENT", event.eventKey, staleFinalOutboxProof && eventOrdinal === envelope.outbox.length - 1),
+    validateReversalTarget: async ({ reversalOfJournalId }) =>
+      persistProof("REVERSAL_TARGET", reversalOfJournalId),
+  };
+}
+
+function makeDatabaseAdapter(): {
+  post: PostingEnvelopeV2Guards extends never ? never : (input: {
+    envelope: PostingEnvelopeV2;
+    guardProofs: PostingGuardProof[];
+  }) => Promise<{
+    status: "POSTED" | "REPLAYED" | "REJECTED";
+    journalId?: string;
+    code?: "GUARD_PROOF_STALE";
+  }>;
+} {
+  return {
+    post: async ({ envelope, guardProofs }) => {
+      try {
+        const created = await postEnvelope(prisma, envelope, undefined, guardProofs);
+        return {
+          status: created ? "POSTED" : "REPLAYED",
+          journalId: "journal:" + encodeURIComponent(envelope.posting.postingKey),
+        };
+      } catch (error) {
+        if (error instanceof Error && error.message === "GUARD_PROOF_STALE") {
+          return { status: "REJECTED", code: "GUARD_PROOF_STALE" };
+        }
+        throw error;
+      }
+    },
+  };
+}
+
 async function counts(db: RawDb, postingKey: string) {
   const header = await db.$queryRawUnsafe<Array<{ count: bigint }>>(
     'SELECT COUNT(*) AS "count" FROM "PostingV2TestHeader" WHERE "postingKey"=$1', postingKey,
@@ -252,9 +369,43 @@ describe.skipIf(!isPostgres)("Posting Envelope V2 PostgreSQL atomic journal + ou
         'DELETE FROM "PostingV2TestHeader" WHERE "postingKey" LIKE $1',
         "posting-v2:" + runId + ":%",
       );
+      await prisma.$executeRawUnsafe(
+        'DELETE FROM "PostingV2TestGuardRevision" WHERE "runId"=$1',
+        runId,
+      );
     } finally {
       await prisma.$disconnect();
     }
+  });
+
+  it("revalidates every guard proof revision inside the journal + outbox transaction", async () => {
+    const envelope = makeEnvelope("guard-proof-fresh", "1400");
+    const result = await postPostingEnvelopeV2(envelope, {
+      guards: makeDatabaseGuards(envelope),
+      adapter: makeDatabaseAdapter(),
+    });
+
+    expect(result).toMatchObject({ ok: true, status: "POSTED" });
+    expect(await counts(prisma, envelope.posting.postingKey)).toEqual({
+      headers: 1,
+      lines: 2,
+      outbox: 2,
+    });
+  });
+
+  it("rolls back before any journal/outbox write when a guard proof revision changes after guard approval", async () => {
+    const envelope = makeEnvelope("guard-proof-stale", "1500");
+    const result = await postPostingEnvelopeV2(envelope, {
+      guards: makeDatabaseGuards(envelope, true),
+      adapter: makeDatabaseAdapter(),
+    });
+
+    expect(result).toEqual({ ok: false, code: "GUARD_PROOF_STALE" });
+    expect(await counts(prisma, envelope.posting.postingKey)).toEqual({
+      headers: 0,
+      lines: 0,
+      outbox: 0,
+    });
   });
 
   it("commits balanced journal lines and pending outbox events in one transaction", async () => {
