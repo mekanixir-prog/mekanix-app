@@ -20,9 +20,9 @@ The following conservative handling is also adopted as a safety default pending 
 
 These are source-code observations, not production-state claims:
 
-- `src/app/api/prepay/route.ts` currently computes commission immediately and calls the atomic prepay writer.
-- `src/lib/prepay-atomic.ts` currently records prepayment, commission and technician net pending-wallet effects, including mechanic aggregates. This conflicts with the approved advance-credit rule.
-- `src/app/api/invoices/route.ts` calculates invoice components but does not apply prior prepayment as a credit to the amount due.
+- **At the PR #259 source baseline, before PR #288 containment:** `src/app/api/prepay/route.ts` computed commission immediately and called the atomic prepay writer.
+- **At that same baseline:** `src/lib/prepay-atomic.ts` recorded prepayment, commission and technician net pending-wallet effects, including mechanic aggregates. This conflicts with the approved advance-credit rule. PR #288 removes this writer from its branch and blocks the legacy prepayment POST path.
+- **At the PR #259 source baseline:** `src/app/api/invoices/route.ts` calculated invoice components but did not apply prior prepayment as a credit to the amount due. PR #288 adds fail-closed reconciliation guards; it does not yet implement verified advance application.
 - `src/app/api/invoices/[id]/route.ts` permits sending a draft invoice but does not support invoice cancellation/voiding. Its comments state that `InvoiceStatus` has no `CANCELLED` value.
 - `src/app/api/payments/route.ts` is a simulator path guarded from production. The reviewed flow can mark invoice/job complete but is not a complete invoice settlement allocation lifecycle.
 - `src/app/api/admin/[resource]/[id]/route.ts` deliberately rejects generic payment-status edits with `409 PAYMENT_STATUS_REQUIRES_RECONCILIATION`.
@@ -610,7 +610,7 @@ This refinement is based on repository source and schema at the PR head recorded
 
 ### 16.9 Follow-up source-to-domain mapping (2026-12-13)
 
-This mapping is a repository-source audit against the financial implementation branch at PR #259 head `5430260d777fbb48792752e036cc7e35c1055987` and the containment child PR #288. It is not a production-data inventory.
+This mapping is a repository-source audit against PR #259 head `beb9c9da21014dfd1996f986ddf117897094c67e` and synchronized containment PR #288 head `afbabcc5235b499c809a546bbf7cb4439189d914`. It is not a production-data inventory.
 
 | Existing source | What it currently represents | Target domain boundary | Migration/compatibility rule |
 |---|---|---|---|
@@ -644,8 +644,25 @@ This mapping is a repository-source audit against the financial implementation b
 
 #### Next implementation boundary
 
-A schema-neutral read-only reconciliation report now exists at `scripts/audit-legacy-prepayments.sql` on PR #288, with a static safety-contract test at `tests/scripts/prepay-reconciliation-report.test.ts` and a synthetic SQLite/D1-compatible integration fixture at `tests/integration/prepay-reconciliation-report-sqlite.test.ts`. It correlates the Job marker, all four legacy wallet/ledger idempotency keys, invoice/payment links, and gateway attempts only through the schema's Payment linkage. It emits capped job/record identifiers, record families, statuses and presence metadata, not monetary values or direct personal identifiers; it is SELECT-only and does not promote any record to a verified receipt. The SQLite fixture covers all four SELECT statements and expected row-level relationships. Both the static SQL safety-contract test and the synthetic SQLite fixture passed in PR #288 CI at exact head `1a52112a7b1a05c656a381c8aa7247d6b3c24349` (156 test files passed, 10 skipped; 1,373 tests passed, 30 skipped). This is test evidence only: the report has not been executed against any real database. At the time this documentation update was made, PostgreSQL CI and Docker E2E for that head were still running.
+A schema-neutral read-only reconciliation report now exists at `scripts/audit-legacy-prepayments.sql` on PR #288, with a static safety-contract test at `tests/scripts/prepay-reconciliation-report.test.ts` and a synthetic SQLite/D1-compatible integration fixture at `tests/integration/prepay-reconciliation-report-sqlite.test.ts`. It correlates the Job marker, all four legacy wallet/ledger idempotency keys, invoice/payment links, and gateway attempts only through the schema's Payment linkage. It emits capped job/record identifiers, record families, statuses and presence metadata, not monetary values or direct personal identifiers; it is SELECT-only and does not promote any record to a verified receipt. The SQLite fixture covers all four SELECT statements and expected row-level relationships. Both the static SQL safety-contract test and the synthetic SQLite fixture passed in PR #288 CI at synchronized exact head `afbabcc5235b499c809a546bbf7cb4439189d914` (156 test files passed, 10 skipped; 1,373 tests passed, 30 skipped). PostgreSQL CI also passed on this head (166 test files and 1,403 tests). Docker E2E, including the OWASP ZAP baseline, passed on this head. This is CI/test evidence only: the report has not been executed against any real database, and no production data was accessed.
+
+
+### 16.10 Synchronized containment verification (2026-12-14)
+
+The containment branch PR #288 was synchronized with the latest PR #259 base by a history-preserving branch-sync merge commit. The resulting exact head is `afbabcc5235b499c809a546bbf7cb4439189d914`; its base is `beb9c9da21014dfd1996f986ddf117897094c67e`, and GitHub comparison reports zero commits behind. The PR remains open and Draft; the synchronization commit is not a release/main merge.
+
+Exact-head CI evidence:
+
+- CI: success — 156 test files passed, 10 skipped; 1,373 tests passed, 30 skipped.
+- Production Readiness: success — dependency audit, hygiene, lint, typecheck, unit/integration tests, security audit and build.
+- PostgreSQL CI: success — isolated ephemeral PostgreSQL migrations, read-only schema inventory, backup/restore rehearsal, TypeScript, 166 test files / 1,403 tests and build.
+- Docker E2E: success — isolated Docker stack, PostgreSQL/Redis checks, OTP fail-closed probe, Playwright browser E2E, business HTTP flow, k6 smoke load and OWASP ZAP baseline.
+- CodeQL, JavaScript/TypeScript analysis and Secret Scan: success.
+
+The full 10/50/100 virtual-user load profile was skipped by its release-candidate-only condition and is not claimed as executed. PostgreSQL CI used an isolated ephemeral test database; it did not inspect production data. The SQL reconciliation report remains unexecuted against any real database. These checks do not constitute production verification or authorize merge, migration, deployment, provider activation, payout, refund or movement of funds.
+
+The current PR #259 source head was separately checked at `beb9c9da21014dfd1996f986ddf117897094c67e`. Its current schema still has the compatibility constraints described in §16.2: one Payment per Invoice through unique `Payment.invoiceId`, one Invoice per Job through unique `Invoice.jobId`, generic `PaymentGatewayLog` attempt metadata, and technician-scoped Wallet/WalletTransaction/WalletLedger records. The PR #288 guards are containment, not the missing receipt/advance persistence implementation.
 
 The SQL has not been run against any database. Before any execution, use an isolated staging clone with read-only credentials, record the database snapshot identifier and exact application SHA, and have the query reviewed against that clone's actual schema. Do not run it against production as part of this PR.
 
-The next safe step is to validate the report against a synthetic SQLite/D1 and PostgreSQL fixture, then execute it only against an explicitly authorized isolated snapshot. After reviewing its result, design the receipt/advance persistence models and migration separately. Do not add application Prisma models or D1/PostgreSQL migrations until exact legacy-record mapping, adapter parity and owner-policy blockers have separate review.
+The synthetic SQLite/D1-compatible report fixture and PostgreSQL CI have passed. The report itself remains unexecuted against any real database. Before any execution, use an explicitly authorized isolated snapshot with read-only credentials, record its snapshot identifier and exact application SHA, and review the query against that snapshot's schema. Do not run it against production. The next engineering step is a schema-neutral receipt/advance persistence design review. Do not add application Prisma models or D1/PostgreSQL migrations until exact legacy-record mapping, adapter parity and owner-policy blockers have separate review.
