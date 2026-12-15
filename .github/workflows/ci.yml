@@ -32,7 +32,7 @@ jobs:
       - name: Apply full SQLite migration history to isolated CI database
         run: |
           set -euo pipefail
-          DB_FILE="$(mktemp -u /tmp/mekanix-financial-core-ci-XXXXXX.db)"
+          DB_FILE="$(mktemp /tmp/mekanix-financial-core-ci-XXXXXX.db)"
           trap 'rm -f "$DB_FILE" "$DB_FILE-wal" "$DB_FILE-shm"' EXIT
           DATABASE_URL="file:$DB_FILE" bunx prisma migrate deploy
       
