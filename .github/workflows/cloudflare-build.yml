@@ -37,6 +37,10 @@ on:
       - 'tests/integration/wallet-release-worker-cursor.test.ts'
       - 'scripts/test-posting-envelope-v2-local-d1.sh'
       - 'scripts/test-prisma-d1-bigint-local.sh'
+      - 'scripts/test-financial-core-local-d1.sh'
+      - 'workers/financial-core-schema-test/**'
+      - 'wrangler.financial-core-schema-test.toml'
+      - 'tests/fixtures/financial-core-d1-*.sql'
       - 'tests/fixtures/prisma-d1-bigint-*.sql'
       - 'workers/prisma-d1-bigint-test/**'
       - 'wrangler.prisma-d1-bigint-test.toml'
@@ -88,6 +92,11 @@ jobs:
         run: |
           bash -n scripts/test-prisma-d1-bigint-local.sh
           bash scripts/test-prisma-d1-bigint-local.sh
+
+      - name: Apply and verify additive financial receipt/advance migration on isolated local D1
+        run: |
+          bash -n scripts/test-financial-core-local-d1.sh
+          bash scripts/test-financial-core-local-d1.sh
 
       - name: Validate guarded production escrow Worker config (dry run only)
         run: |
