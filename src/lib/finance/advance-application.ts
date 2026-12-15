@@ -13,6 +13,10 @@ const CANONICAL_NON_NEGATIVE_IRR = /^(0|[1-9][0-9]*)$/;
 const CANONICAL_POSITIVE_IRR = /^[1-9][0-9]*$/;
 
 export type AdvanceApplicationCalculationInput = {
+  /** Logical invoice identity to which the advance was originally assigned. */
+  advanceInvoiceId: string;
+  /** Logical invoice identity of the target invoice snapshot. */
+  invoiceId: string;
   /** Final gross amount on the immutable invoice snapshot. */
   invoiceGrossAmountIrr: string;
   /** Confirmed non-advance receipts already applied to this invoice. */
@@ -45,6 +49,7 @@ export type AdvanceApplicationCalculationErrorCode =
   | "IRR_AMOUNT_OUT_OF_RANGE"
   | "INVOICE_ALREADY_OVERPAID"
   | "ADVANCE_CONSUMPTION_EXCEEDS_RECEIPT"
+  | "ADVANCE_INVOICE_MISMATCH"
   | "ADVANCE_APPLICATION_INVOICE_MISMATCH"
   | "APPLICATION_EXCEEDS_ALLOWED_AMOUNT";
 
@@ -89,6 +94,13 @@ function sumAmounts(values: readonly string[]): bigint {
 export function calculateAdvanceApplicationV2(
   input: AdvanceApplicationCalculationInput,
 ): AdvanceApplicationCalculation {
+  if (
+    typeof input.advanceInvoiceId !== "string" || !input.advanceInvoiceId.trim() ||
+    typeof input.invoiceId !== "string" || !input.invoiceId.trim() ||
+    input.advanceInvoiceId !== input.invoiceId
+  ) {
+    throw new AdvanceApplicationCalculationError("ADVANCE_INVOICE_MISMATCH");
+  }
   const invoiceGross = parseAmount(input.invoiceGrossAmountIrr, false);
   const receiptAmount = parseAmount(input.advanceReceiptAmountIrr, false);
   const invoicePayments = sumAmounts(input.invoiceVerifiedPaymentsAppliedIrr);
