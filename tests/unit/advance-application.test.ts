@@ -5,6 +5,8 @@ import {
 } from "@/lib/finance/advance-application";
 
 const base = {
+  advanceInvoiceId: "invoice-001",
+  invoiceId: "invoice-001",
   invoiceGrossAmountIrr: "100000",
   invoiceVerifiedPaymentsAppliedIrr: [],
   invoiceAdvanceApplicationsAppliedIrr: [],
@@ -14,6 +16,15 @@ const base = {
 };
 
 describe("calculateAdvanceApplicationV2", () => {
+  it("rejects applying an advance to a different invoice", () => {
+    expect(() => calculateAdvanceApplicationV2({
+      ...base,
+      invoiceId: "invoice-002",
+    })).toThrowError(
+      expect.objectContaining({ code: "ADVANCE_INVOICE_MISMATCH" }),
+    );
+  });
+
   it("applies a verified advance against the same invoice and reduces remaining payable", () => {
     expect(calculateAdvanceApplicationV2(base)).toMatchObject({
       invoiceGrossAmountIrr: "100000",
