@@ -219,6 +219,9 @@ export default {
       const canonicalized = canonicalizePostingEnvelopeV2(body.envelope);
       if (!canonicalized.ok) return json({ error: canonicalized.code }, 400);
       const envelope = JSON.parse(canonicalized.canonical) as PostingEnvelopeV2;
+      if (envelope.posting.postingKey !== derivePostingKeyV2(envelope.posting.sourceEventKey)) {
+        return json({ error: "INVALID_POSTING_KEY" }, 400);
+      }
       const totals = envelope.journal.lines.reduce((acc, line) => {
         const amount = BigInt(line.amountIrr);
         if (line.side === "DEBIT") acc.debit += amount;
@@ -235,6 +238,35 @@ export default {
       } catch {
         return json({ error: "SEED_FAILED" }, 409);
       }
+    }
+
+    // Test-only fault injection endpoint; this worker is local-D1 test infrastructure only.
+    if (url.pathname === "/tamper" && request.method === "POST") {
+      let body: { postingKey?: unknown; target?: unknown };
+      try {
+        body = await request.json() as { postingKey?: unknown; target?: unknown };
+      } catch {
+        return json({ error: "INVALID_JSON" }, 400);
+      }
+      if (
+        typeof body.postingKey !== "string" ||
+        (body.target !== "line" && body.target !== "outbox")
+      ) {
+        return json({ error: "INVALID_TAMPER_REQUEST" }, 400);
+      }
+      const header = await env.DB.prepare(
+        'SELECT "id" FROM "PostingTestHeader" WHERE "postingKey"=?'
+      ).bind(body.postingKey).first<{ id: string }>();
+      if (!header) return json({ error: "POSTING_NOT_FOUND" }, 404);
+      const result = body.target === "line"
+        ? await env.DB.prepare(
+            'UPDATE "PostingTestLine" SET "accountCode"=\'TAMPERED_ACCOUNT\' WHERE "journalId"=? AND "ordinal"=0'
+          ).bind(header.id).run()
+        : await env.DB.prepare(
+            'UPDATE "PostingTestOutbox" SET "payloadJson"=\'{\"tampered\":true}\' WHERE "journalId"=? AND "eventOrdinal"=0'
+          ).bind(header.id).run();
+      if (result.meta.changes !== 1) return json({ error: "TAMPER_TARGET_NOT_FOUND" }, 409);
+      return json({ ok: true, target: body.target });
     }
 
     if (url.pathname === "/inspect" && request.method === "GET") {
