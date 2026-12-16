@@ -142,6 +142,21 @@ describe("job status approval estimate uses the fixed rate card", () => {
     expect(mocks.transition).not.toHaveBeenCalled();
   });
 
+  it("blocks status transitions when orphan legacy prepayment rows exist without the marker", async () => {
+    mocks.walletTransactionFindUnique.mockResolvedValueOnce({ id: "orphan-prepay-row" });
+
+    const response = await PATCH(request({ status: "REJECTED" }), {
+      params: Promise.resolve({ id: "job-1" }),
+    });
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({
+      code: "PREPAY_RECONCILIATION_REQUIRED",
+      reason: "ORPHAN_LEGACY_PREPAY_RECORDS",
+    });
+    expect(mocks.transition).not.toHaveBeenCalled();
+  });
+
   it("fails closed when commercial pricing policy is not approved", async () => {
     mocks.policyApproved.mockReturnValueOnce(false);
     const response = await PATCH(request({ status: "WAITING_APPROVAL" }), {
