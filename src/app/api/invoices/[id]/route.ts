@@ -4,6 +4,7 @@ import { requireAuth } from "@/lib/api-helpers";
 import { requireJobParticipant } from "@/lib/auth";
 import { maskInvoiceMoney } from "@/lib/money/read-provenance";
 import { JobStatusConflictError, transitionJobStatusAtomically } from "@/lib/job-status-atomic";
+import { inspectLegacyPrepayEvidence } from "@/lib/prepay-reconciliation";
 
 // PATCH /api/invoices/[id]
 // Amounts and currency are server-authoritative. PAID is written only by the
@@ -29,6 +30,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
         select: {
           status: true,
           customerApproved: true,
+          prepayPaid: true,
           updatedAt: true,
           technicianId: true,
           requestId: true,
@@ -40,6 +42,19 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
 
   const access = await requireJobParticipant(session, inv.jobId);
   if (access) return access;
+
+  const prepayEvidence = await inspectLegacyPrepayEvidence(
+    db,
+    inv.jobId,
+    inv.job.prepayPaid === true,
+  );
+  if (prepayEvidence.required) {
+    return NextResponse.json({
+      error: "سابقه پیش‌پرداخت قدیمی باید پیش از تأیید یا تغییر فاکتور با رسید و اعتبار مشتری تطبیق داده شود",
+      code: "PREPAY_RECONCILIATION_REQUIRED",
+      reason: prepayEvidence.reason,
+    }, { status: 409 });
+  }
 
   let body: unknown;
   try {
