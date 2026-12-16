@@ -334,7 +334,7 @@ BEGIN
     NULL;
   END;
 
-  -- AdvanceRefund: positive amount, foreign key, provider ID and idempotency.
+  -- AdvanceRefund: positive amount, foreign key, provider-scoped refund ID and idempotency.
   BEGIN
     INSERT INTO "AdvanceRefund" (
       "id", "advanceId", "amountIrr", "idempotencyKey",
@@ -362,20 +362,20 @@ BEGIN
   END;
 
   INSERT INTO "AdvanceRefund" (
-    "id", "advanceId", "amountIrr", "providerRefundId", "idempotencyKey",
+    "id", "advanceId", "amountIrr", "provider", "providerRefundId", "idempotencyKey",
     "confirmationEvidenceHash", "confirmedAt"
   ) VALUES (
-    'fin-core-ci-refund', 'fin-core-ci-advance', 10, 'provider-refund-id',
+    'fin-core-ci-refund', 'fin-core-ci-advance', 10, 'gateway-a', 'provider-refund-id',
     'refund-idempotency', 'sha256:ci-refund-evidence', CURRENT_TIMESTAMP
   );
 
   BEGIN
     INSERT INTO "AdvanceRefund" (
-      "id", "advanceId", "amountIrr", "providerRefundId", "idempotencyKey",
+      "id", "advanceId", "amountIrr", "provider", "providerRefundId", "idempotencyKey",
       "confirmationEvidenceHash", "confirmedAt"
     ) VALUES (
       'fin-core-ci-refund-duplicate-provider', 'fin-core-ci-advance', 10,
-      'provider-refund-id', 'refund-new-idempotency',
+      'gateway-a', 'provider-refund-id', 'refund-new-idempotency',
       'sha256:invalid', CURRENT_TIMESTAMP
     );
     RAISE EXCEPTION 'Expected AdvanceRefund provider refund UNIQUE to reject duplicate';
@@ -385,18 +385,42 @@ BEGIN
 
   BEGIN
     INSERT INTO "AdvanceRefund" (
-      "id", "advanceId", "amountIrr", "providerRefundId", "idempotencyKey",
+      "id", "advanceId", "amountIrr", "provider", "providerRefundId", "idempotencyKey",
       "confirmationEvidenceHash", "confirmedAt"
     ) VALUES (
       'fin-core-ci-refund-duplicate-key', 'fin-core-ci-advance', 10,
-      'provider-refund-new', 'refund-idempotency',
+      'gateway-a', 'provider-refund-new', 'refund-idempotency',
       'sha256:invalid', CURRENT_TIMESTAMP
     );
     RAISE EXCEPTION 'Expected AdvanceRefund idempotency UNIQUE to reject duplicate';
   EXCEPTION WHEN unique_violation THEN
     NULL;
   END;
-END $$;
+
+  -- A provider may reuse an opaque refund ID in another provider namespace.
+  INSERT INTO "AdvanceRefund" (
+    "id", "advanceId", "amountIrr", "provider", "providerRefundId", "idempotencyKey",
+    "confirmationEvidenceHash", "confirmedAt"
+  ) VALUES (
+    'fin-core-ci-refund-other-provider', 'fin-core-ci-advance', 10, 'gateway-b',
+    'provider-refund-id', 'refund-other-provider-idempotency',
+    'sha256:ci-refund-other-provider', CURRENT_TIMESTAMP
+  );
+
+  BEGIN
+    INSERT INTO "AdvanceRefund" (
+      "id", "advanceId", "amountIrr", "provider", "providerRefundId", "idempotencyKey",
+      "confirmationEvidenceHash", "confirmedAt"
+    ) VALUES (
+      'fin-core-ci-refund-provider-missing', 'fin-core-ci-advance', 10, NULL,
+      'provider-refund-orphan', 'refund-provider-missing-idempotency',
+      'sha256:invalid', CURRENT_TIMESTAMP
+    );
+    RAISE EXCEPTION 'Expected provider refund identity CHECK to require provider and refund ID together';
+  EXCEPTION WHEN check_violation THEN
+    NULL;
+  END;
+END $;
 
 ROLLBACK;
 
