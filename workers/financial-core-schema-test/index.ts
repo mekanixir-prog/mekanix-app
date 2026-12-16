@@ -62,8 +62,8 @@ export default {
     );
     await run(
       db,
-      'INSERT INTO "CustomerAdvance" ("id","receiptId","customerId","billingCaseId","invoiceId") VALUES (?,?,?,?,?)',
-      "finance-test-advance", "finance-test-advance-receipt", "finance-test-customer", "finance-test-billing-case", null,
+      'INSERT INTO "CustomerAdvance" ("id","receiptId","customerId","billingCaseId") VALUES (?,?,?,?)',
+      "finance-test-advance", "finance-test-advance-receipt", "finance-test-customer", "finance-test-billing-case",
     );
     // The advance exists before the final invoice. Link the same BillingCase
     // only after the invoice is actually issued.
@@ -120,21 +120,21 @@ export default {
         (SELECT COUNT(*) FROM "AdvanceRefund" WHERE "advanceId"=a."id") AS "refundCount",
         (SELECT COUNT(*) FROM "InvoicePaymentApplication" WHERE "invoiceId"=bc."invoiceId") AS "paymentApplicationCount",
         (SELECT COUNT(*) FROM "PaymentReceipt" WHERE "invoiceId"=bc."invoiceId" AND "purpose"='INVOICE_PAYMENT') AS "invoicePaymentReceiptCount",
-        r."invoiceId" AS "receiptInvoiceId", a."invoiceId" AS "advanceInvoiceId",
+        r."invoiceId" AS "receiptInvoiceId", 
         bc."invoiceId" AS "billingCaseInvoiceId"
        FROM "PaymentReceipt" r
        JOIN "CustomerAdvance" a ON a."receiptId"=r."id"
        JOIN "BillingCase" bc ON bc."id"=r."billingCaseId"
        WHERE r."id"='finance-test-advance-receipt'`,
-    ).first<{ amountIrr: number; storageType: string; applicationCount: number; refundCount: number; paymentApplicationCount: number; invoicePaymentReceiptCount: number; receiptInvoiceId: string | null; advanceInvoiceId: string | null; billingCaseInvoiceId: string | null }>();
+    ).first<{ amountIrr: number; storageType: string; applicationCount: number; refundCount: number; paymentApplicationCount: number; invoicePaymentReceiptCount: number; receiptInvoiceId: string | null; billingCaseInvoiceId: string | null }>();
     const legacyBackfill = await db.prepare(
       `SELECT r."billingCaseId", r."invoiceId", a."billingCaseId" AS "advanceBillingCaseId",
-        a."invoiceId" AS "advanceInvoiceId", bc."invoiceId" AS "caseInvoiceId"
+         bc."invoiceId" AS "caseInvoiceId"
        FROM "PaymentReceipt" r
        JOIN "CustomerAdvance" a ON a."receiptId"=r."id"
        JOIN "BillingCase" bc ON bc."id"=r."billingCaseId"
        WHERE r."id"='fin-core-backfill-receipt'`,
-    ).first<{ billingCaseId: string; invoiceId: string | null; advanceBillingCaseId: string; advanceInvoiceId: string | null; caseInvoiceId: string }>();
+    ).first<{ billingCaseId: string; invoiceId: string | null; advanceBillingCaseId: string; caseInvoiceId: string }>();
 
     const duplicateReceiptRejected = await rejects(
       db, receiptSql,
@@ -150,8 +150,8 @@ export default {
     );
     const duplicateAdvanceRejected = await rejects(
       db,
-      'INSERT INTO "CustomerAdvance" ("id","receiptId","customerId","billingCaseId","invoiceId") VALUES (?,?,?,?,?)',
-      "finance-test-duplicate-advance", "finance-test-advance-receipt", "finance-test-customer", "finance-test-billing-case", "finance-test-invoice",
+      'INSERT INTO "CustomerAdvance" ("id","receiptId","customerId","billingCaseId") VALUES (?,?,?,?)',
+      "finance-test-duplicate-advance", "finance-test-advance-receipt", "finance-test-customer", "finance-test-billing-case",
     );
     const duplicateSourceEventRejected = await rejects(
       db, receiptSql,
@@ -228,11 +228,11 @@ export default {
         Number(stored?.refundCount) === 1 &&
         Number(stored?.paymentApplicationCount) === 3 &&
         Number(stored?.invoicePaymentReceiptCount) === 2 &&
-        stored?.receiptInvoiceId === null && stored?.advanceInvoiceId === null &&
+        stored?.receiptInvoiceId === null &&
         stored?.billingCaseInvoiceId === "finance-test-invoice" &&
         Boolean(legacyBackfill) &&
         legacyBackfill?.billingCaseId === legacyBackfill?.advanceBillingCaseId &&
-        legacyBackfill?.invoiceId === null && legacyBackfill?.advanceInvoiceId === null &&
+        legacyBackfill?.invoiceId === null &&
         legacyBackfill?.caseInvoiceId === "fin-core-backfill-invoice" &&
         duplicateReceiptRejected && duplicateApplicationRejected && duplicateAdvanceRejected &&
         duplicateSourceEventRejected && duplicateGatewayLogRejected && duplicateRefundRejected &&
@@ -243,9 +243,8 @@ export default {
       sqliteStorageType: stored?.storageType,
       invoicePaymentReceiptCount: stored?.invoicePaymentReceiptCount,
       receiptInvoiceId: stored?.receiptInvoiceId ?? "UNDEFINED",
-      advanceInvoiceId: stored?.advanceInvoiceId ?? "UNDEFINED",
       billingCaseInvoiceId: stored?.billingCaseInvoiceId ?? "UNDEFINED",
-      preInvoiceAdvanceStored: stored?.receiptInvoiceId === null && stored?.advanceInvoiceId === null,
+      preInvoiceAdvanceStored: stored?.receiptInvoiceId === null,
       legacyBackfill: legacyBackfill ?? null,
       legacyBackfillPreserved: Boolean(legacyBackfill) && legacyBackfill?.caseInvoiceId === "fin-core-backfill-invoice",
       paymentApplicationCount: stored?.paymentApplicationCount,
