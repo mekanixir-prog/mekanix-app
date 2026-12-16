@@ -20,7 +20,7 @@
 | `CustomerAdvance` | Customer liability created from one advance-purpose receipt | One advance per receipt; customer and invoice references retained |
 | `InvoicePaymentApplication` | Apply an invoice-payment receipt, including partial application | Integer IRR amount; idempotency key unique; multiple rows/receipts per invoice allowed |
 | `AdvanceApplication` | Apply advance against an invoice | Integer IRR amount; idempotency key unique; multiple applications retained independently |
-| `AdvanceRefund` | Confirmed refund evidence only | Integer IRR amount; idempotency key unique; optional unique provider refund ID; confirmation evidence hash and timestamp required |
+| `AdvanceRefund` | Confirmed refund evidence only | Integer IRR amount; idempotency key unique; optional provider + provider refund ID are unique within that provider namespace; the two identity fields must either both be present or both be null; confirmation evidence hash and timestamp required |
 
 The existing `Payment.invoiceId @unique` constraint is deliberately untouched. Multiple receipts and partial payments use the new application records rather than rewriting the legacy Payment model.
 
