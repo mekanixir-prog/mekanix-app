@@ -1,6 +1,6 @@
 # MEKANIX — Posting Envelope V2 and Atomic Outbox Contract
 
-**Status:** Design-only specification. It authorizes no runtime implementation, application schema change, migration, merge, deployment, provider activation, payout, refund or money movement.  
+**Status:** Contract implemented as a pure validator/canonicalizer, injected orchestration boundary and isolated test-only D1/PostgreSQL adapters. There is no production writer, application route integration or live provider. This status authorizes no production migration, merge, deployment, provider activation, payout, refund or money movement.  
 **Parent contract:** `LEDGER_JOURNAL_POSTING_ENGINE_CONTRACT.md`.  
 **Related blueprint:** `FINANCIAL_LEDGER_SCHEMA_PORTABILITY_BLUEPRINT.md`.  
 **Scope:** Canonical financial posting envelope, deterministic identity, immutable outbox descriptors and cross-provider atomicity semantics for Wrangler local D1 and PostgreSQL.
@@ -27,7 +27,7 @@ Keep these identities separate; never reuse one as another:
 | `postingAttemptToken` | Random server-generated token for one database write attempt | Changes per attempt; excluded from canonical bytes |
 | `deliveryAttemptId` | Operational identity for one dispatcher attempt | Changes per delivery attempt |
 
-The `postingKey` is server-derived from a trusted source event and a closed event namespace. A client-supplied idempotency value may be retained as correlation metadata, but is not the accounting identity.
+The `postingKey` must equal the deterministic closed-namespace derivation `posting-v2:${encodeURIComponent(sourceEventKey)}`. The orchestration service rejects a client-selected value that does not match. The source guard must then bind `sourceEventKey` to a trusted immutable source snapshot before the adapter is invoked. A client-supplied idempotency value may be retained as correlation metadata, but is not the accounting identity.
 
 ## 3. V2 envelope shape
 
@@ -84,7 +84,7 @@ type PostingEnvelopeV2 = {
 - `accountCode` is a stable server-owned chart-of-accounts identity. The caller cannot supply arbitrary accounts or post directly to a client-selected account.
 - `policyVersionId` is required whenever any line or allocation depends on a commercial/accounting policy. `policyContentDigest` binds the immutable version's exact approved content. If no policy is involved, `policy` is explicitly `null`; do not invent a default version.
 - `source.versionOrSnapshotId` identifies the immutable source fact used to calculate the posting. Mutable live Invoice/Job rows alone are insufficient.
-- Amounts are positive decimal strings in canonical JSON. Parsing and arithmetic use exact integers/BigInt; enforce the repository's existing safe-integer business bound at the approved boundary.
+- Financial amounts are positive decimal strings in canonical JSON. Parsing and arithmetic use exact integers/BigInt; enforce the repository's existing safe-integer business bound at the approved boundary. Other JSON numeric payload values must be safe integers only; reject fractional and unsafe JavaScript numbers to avoid precision ambiguity.
 - Line order and line numbers are explicit and preserved. Duplicate line numbers, gaps, non-positive amounts, unknown sides, unresolved accounts and unbalanced totals are rejected before persistence.
 - Outbox payloads contain validated references and event facts, not executable instructions, credentials, provider secrets or client-supplied financial directions.
 - Every event has an explicit schema version. A payload shape change is not silently compatible under the same event schema version.
@@ -127,7 +127,7 @@ On a unique `postingKey` conflict, load the existing immutable posting metadata 
 - final journal state;
 - committed outbox event-key set and expected event count.
 
-Return `REPLAYED` only if the existing journal is POSTED and its committed outbox set matches the same envelope. A same-key/different-fingerprint request is `IDEMPOTENCY_CONFLICT`. A DRAFT, missing line, missing outbox row, unexpected event count or non-POSTED state is `INCOMPLETE_EXISTING` / integrity failure. Never append lines or outbox rows to a pre-existing incomplete posting during a retry.
+Return `REPLAYED` only if the existing journal is POSTED and the exact persisted journal ID, ordered line contents (account, side, amount, source reference) and ordered outbox contents (event key, type, schema version, aggregate identity and canonical payload bytes) match the same envelope. Counts and debit/credit totals alone are insufficient. A same-key/different-fingerprint request is `IDEMPOTENCY_CONFLICT`. A DRAFT, missing/extra/changed line, missing/extra/changed outbox event or non-POSTED state is `INCOMPLETE_EXISTING` / integrity failure. Never append lines or outbox rows to a pre-existing incomplete posting during a retry.
 
 ## 5. Outbox event identity and payload contract
 
@@ -174,7 +174,7 @@ One database transaction must:
 7. conditionally transition the journal to POSTED, requiring the expected DRAFT state, fingerprint, line count and outbox count;
 8. commit.
 
-Any thrown error or failed invariant aborts the transaction. No outbox event is externally published from inside the transaction. A concurrent same-key/same-fingerprint request returns the committed journal as REPLAYED after the winner commits; a different fingerprint conflicts.
+Before persistence, the adapter must compare `reversalOfJournalId` with the journal ID generated for this attempt and reject a self-reference. On replay, the adapter compares the exact persisted ordered line and outbox content with the canonical envelope, not merely counts or totals. Any thrown error or failed invariant aborts the transaction. No outbox event is externally published from inside the transaction. A concurrent same-key/same-fingerprint request returns the committed journal as REPLAYED after the winner commits; a different fingerprint conflicts.
 
 ### 6.2 Cloudflare D1
 
@@ -184,7 +184,7 @@ Use one D1 `batch()` against one bound database for header, lines, outbox rows a
 - Do not use `--remote` in tests.
 - Validate every returned `meta.changes` count.
 - A retry that collides on `postingKey` must not append lines or outbox rows to the existing DRAFT.
-- After the batch, read back and verify the POSTED header, exact line count/totals and exact outbox event-key set before reporting success.
+- After the batch, read back and verify the POSTED header, exact ordered line contents and exact ordered outbox event keys/types/schema/aggregate/payload contents before reporting success. On replay, perform the same exact-content comparison before returning REPLAYED.
 - A conditional no-op is not a successful post. If the D1 batch semantics permit a non-POSTED DRAFT to remain after a zero-change conditional, return an integrity failure and route it to explicit reconciliation; never publish its events.
 - Prove rollback at each header/line/outbox/final-state boundary against the actual Wrangler/workerd local D1 binding. Node SQLite emulation is supplemental only.
 
@@ -215,7 +215,7 @@ The database adapters may use different mechanics. Do not force D1 and PostgreSQ
 - every accounting-significant field changes bytes/fingerprint;
 - every publication-significant field changes bytes/fingerprint;
 - transient fields do not change bytes/fingerprint;
-- amount normalization and rejection of exponent/fraction/negative/zero/unsafe values;
+- amount normalization and rejection of exponent/fraction/negative/zero/unsafe values; safe-integer-only numeric payloads;
 - stable event ordering and event-key derivation;
 - unknown envelope/event schema versions fail closed;
 - policy null vs approved immutable policy version are distinct.
@@ -227,7 +227,7 @@ The database adapters may use different mechanics. Do not force D1 and PostgreSQ
 - same posting key with changed policy, line or outbox payload conflicts;
 - incomplete pre-existing DRAFT never receives appended lines/outbox rows;
 - concurrent duplicates and conflicting payloads have deterministic outcomes;
-- exact persisted line totals and outbox key/payload digests are verified;
+- exact persisted line identities/accounts/sides/amounts/source references and outbox event keys/types/schema/aggregate/payload bytes are verified on replay; self-reversal against the adapter-generated journal ID is rejected;
 - dispatcher lease expiry and duplicate delivery are safe;
 - consumer inbox prevents duplicate business side effects.
 
@@ -235,14 +235,32 @@ The database adapters may use different mechanics. Do not force D1 and PostgreSQ
 Repeat the same semantic matrix using actual Wrangler/workerd D1 binding and batch API, including:
 - rollback after every header/line/outbox/final-state boundary;
 - concurrent duplicate and conflicting requests;
-- exact event-key set and payload digest read-back;
+- exact ordered line contents and outbox event-key/type/schema/aggregate/payload read-back on replay; self-reversal against the adapter-generated journal ID is rejected;
 - fail-closed incomplete-DRAFT retry;
 - no event is dispatchable unless its journal is POSTED.
 
 ### Parity gate
 Run the same input vectors and expected domain outcomes against both adapters. Record exact commit SHA, adapter versions, Wrangler version and database runtime. Local/CI evidence must not be described as remote or production evidence.
 
-## 9. Rollout order and hard gates
+## 9. Current implementation boundary
+
+Implemented and tested in this repository:
+- pure V2 validator and canonicalizer;
+- safe-integer-only JSON numeric payload validation and exact decimal-string IRR amounts;
+- deterministic source-event-derived posting-key validation;
+- dependency-injected orchestration with trusted guard proofs;
+- test-only PostgreSQL adapter that checks generated journal identity and exact persisted replay contents;
+- test-only Wrangler local-D1 adapter with exact line/outbox replay checks and self-reversal rejection.
+
+Not implemented:
+- production chart/account/source/policy registries;
+- production Prisma/D1 or PostgreSQL writer;
+- application receipt, advance, settlement, refund or payout service/API;
+- production provider integration, historical reconciliation or money movement.
+
+The isolated test adapters prove only their test-owned schemas and do not establish production readiness.
+
+## 10. Rollout order and hard gates
 
 1. Approve this design contract and the canonicalization algorithm.
 2. Implement pure V2 types, validator, canonicalizer and event-key derivation with unit/property tests only.
@@ -254,7 +272,7 @@ Run the same input vectors and expected domain outcomes against both adapters. R
 
 No item in steps 1–4 authorizes application schema changes, production writers, provider calls, migrations, deployment, payout, refund or money movement.
 
-## 10. Explicit unresolved decisions
+## 11. Explicit unresolved decisions
 
 This document does not invent or decide:
 - commission, tax, platform/mechanic/partner shares or beneficiary allocation;
