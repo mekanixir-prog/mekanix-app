@@ -78,10 +78,11 @@ This decision document is not implementation completion. The branch remains non-
 
 - [x] Added the Prisma BillingCase model with a unique Job identity and optional unique link to the eventual Invoice.
 - [x] Added required BillingCase foreign keys to PaymentReceipt and CustomerAdvance; PaymentReceipt.invoiceId is nullable for pre-invoice advances and CustomerAdvance has no invoiceId field.
-- [x] Added separate SQLite/D1 and PostgreSQL forward migrations, including legacy row association through Invoice → Job → ServiceRequest → Customer.
+- [x] Added separate SQLite/D1 and PostgreSQL forward migrations, backfilling every existing invoice/job to BillingCase through Invoice → Job → ServiceRequest → Customer. Legacy receipt/advance rows are preserved; mismatched ownership or missing mappings fail closed.
 - [x] Added idempotent BillingCase resolution with Job-owner validation and safe concurrent-create recovery.
 - [x] Bound direct invoice issuance and the atomic Prisma/D1 Job-status invoice transition to the same BillingCase; the D1 path creates the case, inserts the invoice, and links them in one batch.
 - [x] Added unit tests for BillingCase ownership/race handling and D1 integration coverage for atomic BillingCase + invoice creation.
 - [x] Added D1 migration fixtures for legacy backfill and pre-invoice advance creation; added PostgreSQL tests for the pre-invoice advance → invoice-link lifecycle.
-- [ ] Verify all exact-head CI workflows pass, including the D1 migration probe and the new atomic D1 test.
+- [x] Exact-head checks passed on `d4bc87b5cfd811574104782f2fa82e599e9a256a`: CI, Production Readiness, PostgreSQL Migration + Build, Cloudflare Worker, Docker Build/Compose/Health, browser E2E, real HTTP business flow, k6 smoke, OWASP ZAP baseline, PostgreSQL outage/fail-closed recovery, CodeQL and Secret Scan.
+- [ ] Full 10/50/100 VU load profile remains skipped; do not infer full-load capacity from the k6 smoke result.
 - [ ] Implement trusted provider verification and transactional receipt ingestion/application; keep prepay endpoint disabled until end-to-end gates pass.
