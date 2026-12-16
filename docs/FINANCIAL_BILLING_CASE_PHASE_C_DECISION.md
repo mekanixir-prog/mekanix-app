@@ -77,7 +77,7 @@ This decision document is not implementation completion. The branch remains non-
 ## 8. Implementation progress
 
 - [x] Added the Prisma BillingCase model with a unique Job identity and optional unique link to the eventual Invoice.
-- [x] Added required BillingCase foreign keys to PaymentReceipt and CustomerAdvance; invoice links are nullable for pre-invoice advances.
+- [x] Added required BillingCase foreign keys to PaymentReceipt and CustomerAdvance; PaymentReceipt.invoiceId is nullable for pre-invoice advances and CustomerAdvance has no invoiceId field.
 - [x] Added separate SQLite/D1 and PostgreSQL forward migrations, including legacy row association through Invoice → Job → ServiceRequest → Customer.
 - [x] Added idempotent BillingCase resolution with Job-owner validation and safe concurrent-create recovery.
 - [x] Bound direct invoice issuance and the atomic Prisma/D1 Job-status invoice transition to the same BillingCase; the D1 path creates the case, inserts the invoice, and links them in one batch.
