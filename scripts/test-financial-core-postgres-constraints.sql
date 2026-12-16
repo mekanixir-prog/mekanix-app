@@ -62,7 +62,7 @@ VALUES (
   'fin-core-ci-customer', 'fin-core-ci-invoice'
 );
 
-DO $$
+DO $financial_core$
 BEGIN
   -- PaymentReceipt: positive amount and JavaScript safe-integer ceiling.
   BEGIN
@@ -420,7 +420,7 @@ BEGIN
   EXCEPTION WHEN check_violation THEN
     NULL;
   END;
-END $;
+END $financial_core$;
 
 ROLLBACK;
 
