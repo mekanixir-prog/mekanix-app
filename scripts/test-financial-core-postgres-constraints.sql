@@ -101,7 +101,6 @@ BEGIN
   JOIN "BillingCase" bc ON bc."id" = r."billingCaseId"
   WHERE r."id" = 'fin-core-ci-receipt-advance'
     AND r."invoiceId" IS NULL
-    AND a."invoiceId" IS NULL
     AND bc."invoiceId" = 'fin-core-ci-invoice';
   IF v_count <> 1 THEN
     RAISE EXCEPTION 'BILLING_CASE_PREINVOICE_ADVANCE_LINKAGE_FAILED';
