@@ -97,6 +97,36 @@ grep -Fq "\"eventKey\":\"$EXPECTED_EVENT_KEY\"" <<<"$STATE"
 test "$(grep -o '"eventKey"' <<<"$STATE" | wc -l | tr -d ' ')" = "2"
 test "$(grep -o '"ordinal"' <<<"$STATE" | wc -l | tr -d ' ')" = "2"
 
+echo "2b) Replay verifies exact persisted lines and Outbox payloads"
+for target in line outbox; do
+  key="local-d1:tampered:$target"
+  post "$key" 910 >/dev/null
+  posting_key="$(posting_key_for "$key")"
+  curl --silent --show-error --fail-with-body -H 'content-type: application/json' \
+    -d "{\"postingKey\":\"$posting_key\",\"target\":\"$target\"}" \
+    "http://127.0.0.1:$PORT/tamper" >/dev/null
+  replay_file="$(mktemp)"; TEMP_FILES+=("$replay_file")
+  replay_body="$(payload "$key" 910 910)"
+  replay_status="$(curl --silent --output "$replay_file" --write-out '%{http_code}' \
+    -H 'content-type: application/json' -d "$replay_body" "http://127.0.0.1:$PORT/post")"
+  test "$replay_status" = "500"
+  grep -q 'PERSISTED_ENVELOPE_INVARIANT_VIOLATION' "$replay_file"
+done
+
+echo "2c) Reject a reversal that points to the adapter-generated journal identity"
+REVERSAL_KEY="local-d1:self-reversal"
+REVERSAL_POSTING_KEY="$(posting_key_for "$REVERSAL_KEY")"
+REVERSAL_JOURNAL_ID="journal:$(encode_posting_key_for_url "$REVERSAL_POSTING_KEY")"
+REVERSAL_BODY="$(payload "$REVERSAL_KEY" 920 920)"
+REVERSAL_BODY="$(printf '%s' "$REVERSAL_BODY" | sed "s/\"reversalOfJournalId\":null/\"reversalOfJournalId\":\"$REVERSAL_JOURNAL_ID\"/")"
+REVERSAL_FILE="$(mktemp)"; TEMP_FILES+=("$REVERSAL_FILE")
+REVERSAL_STATUS="$(curl --silent --output "$REVERSAL_FILE" --write-out '%{http_code}' \
+  -H 'content-type: application/json' -d "$REVERSAL_BODY" "http://127.0.0.1:$PORT/post")"
+test "$REVERSAL_STATUS" = "409"
+grep -q 'JOURNAL_ID_CONFLICT' "$REVERSAL_FILE"
+REVERSAL_STATE="$(inspect "$REVERSAL_KEY")"
+grep -q '"header":null' <<<"$REVERSAL_STATE"
+
 echo "3) Same posting key with changed journal or outbox payload is a conflict"
 CONFLICT_FILE="$(mktemp)"; TEMP_FILES+=("$CONFLICT_FILE")
 CONFLICT_BODY="$(payload 'local-d1:success' 700 700)"
