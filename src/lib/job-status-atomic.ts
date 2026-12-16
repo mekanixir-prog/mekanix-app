@@ -281,6 +281,29 @@ async function transitionWithPrisma(db: PrismaClient, input: AtomicJobStatusInpu
 
     if (input.invoice) {
       await tx.invoice.create({ data: input.invoice });
+
+      // The invoice and its Job-level BillingCase link commit together.
+      const owner = await tx.job.findUnique({
+        where: { id: input.jobId },
+        select: { request: { select: { customerId: true } } },
+      });
+      if (!owner) throw new JobStatusConflictError();
+      const existingCase = await tx.billingCase.findUnique({ where: { jobId: input.jobId } });
+      if (existingCase &&
+          (existingCase.customerId !== owner.request.customerId ||
+           (existingCase.invoiceId && existingCase.invoiceId !== input.invoice.id))) {
+        throw new JobStatusConflictError();
+      }
+      await tx.billingCase.upsert({
+        where: { jobId: input.jobId },
+        create: {
+          jobId: input.jobId,
+          customerId: owner.request.customerId,
+          invoiceId: input.invoice.id,
+          status: "INVOICED",
+        },
+        update: { invoiceId: input.invoice.id, status: "INVOICED" },
+      });
     }
     if (input.holdUntil && input.prepayPaid === true) {
       const holdUpdate = await tx.walletTransaction.updateMany({
@@ -396,6 +419,19 @@ async function transitionWithD1(
 
   if (input.invoice) {
     const invoice = input.invoice;
+    // Create the stable BillingCase before the Invoice exists; unique(jobId)
+    // plus owner matching makes this safe under concurrent retries.
+    statements.push(
+      d1.prepare(
+        'INSERT INTO "BillingCase" ("id", "jobId", "customerId", "status", "createdAt", "updatedAt")' +
+        ' SELECT ?, j."id", sr."customerId", \'OPEN\', ?, ? FROM "Job" j' +
+        ' JOIN "ServiceRequest" sr ON sr."id" = j."requestId"' +
+        ' WHERE j."id" = ? AND j."requestId" = ?' +
+        ' ON CONFLICT("jobId") DO UPDATE SET "updatedAt" = excluded."updatedAt"' +
+        ' WHERE "BillingCase"."customerId" = excluded."customerId"'
+      ).bind(crypto.randomUUID(), now, now, input.jobId, input.requestId),
+      assertOneChange(),
+    );
     statements.push(
       d1.prepare(
         'INSERT INTO "Invoice"' +
@@ -434,6 +470,14 @@ async function transitionWithD1(
         input.nextStatus,
         input.jobId,
       ),
+      assertOneChange(),
+    );
+    statements.push(
+      d1.prepare(
+        'UPDATE "BillingCase" SET "invoiceId" = ?, "status" = \'INVOICED\', "updatedAt" = ?' +
+        ' WHERE "jobId" = ? AND ("invoiceId" IS NULL OR "invoiceId" = ?)' +
+        ' AND EXISTS (SELECT 1 FROM "Invoice" i WHERE i."id" = ? AND i."jobId" = ?)'
+      ).bind(invoice.id, now, input.jobId, invoice.id, invoice.id, input.jobId),
       assertOneChange(),
     );
   }
