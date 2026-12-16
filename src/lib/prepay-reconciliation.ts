@@ -170,6 +170,48 @@ export function validatePrepayRecordSet(input: PrepayRecordSet): PrepayReconcili
 }
 
 
+/**
+ * Batch detector for nested job read models. It queries only the four exact
+ * legacy idempotency keys per job (not broad LIKE scans), avoiding N+1 reads
+ * while quarantining orphan rows even when Job.prepayPaid is false.
+ */
+export async function findLegacyPrepayEvidenceJobIds(
+  db: Pick<PrismaClient, "walletTransaction" | "walletLedger">,
+  jobs: readonly { id: string; prepayPaid?: boolean | null }[],
+): Promise<Set<string>> {
+  const jobIds = [...new Set(jobs.map((job) => job.id).filter((id) => typeof id === "string" && id.length > 0))];
+  const evidenceJobIds = new Set(jobs.filter((job) => job.prepayPaid === true).map((job) => job.id));
+  if (jobIds.length === 0) return evidenceJobIds;
+
+  const keyToJobId = new Map<string, string>();
+  for (const jobId of jobIds) {
+    keyToJobId.set(`prepay:${jobId}:PREPAY`, jobId);
+    keyToJobId.set(`prepay:${jobId}:COMMISSION`, jobId);
+    keyToJobId.set(`prepay:${jobId}:LEDGER_HOLD`, jobId);
+    keyToJobId.set(`prepay:${jobId}:LEDGER_COMMISSION`, jobId);
+  }
+  const keys = [...keyToJobId.keys()];
+  const [transactions, ledgers] = await Promise.all([
+    db.walletTransaction.findMany({
+      where: { idempotencyKey: { in: keys } },
+      select: { idempotencyKey: true },
+    }),
+    db.walletLedger.findMany({
+      where: { idempotencyKey: { in: keys } },
+      select: { idempotencyKey: true },
+    }),
+  ]);
+
+  for (const row of [...transactions, ...ledgers]) {
+    if (typeof row.idempotencyKey === "string") {
+      const jobId = keyToJobId.get(row.idempotencyKey);
+      if (jobId) evidenceJobIds.add(jobId);
+    }
+  }
+  return evidenceJobIds;
+}
+
+
 export type LegacyPrepayEvidenceResult =
   | { required: false }
   | { required: true; reason: "JOB_PREPAY_MARKER_PRESENT" | "ORPHAN_LEGACY_PREPAY_RECORDS" };
