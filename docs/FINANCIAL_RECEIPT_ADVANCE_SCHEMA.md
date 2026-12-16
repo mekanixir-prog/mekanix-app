@@ -48,7 +48,7 @@ The SQL migrations add CHECK constraints for positive amounts, the JavaScript sa
 - SQLite / Cloudflare D1: `prisma/migrations/20261215000000_financial_receipts_advances/migration.sql`, then `prisma/migrations/20261216000000_financial_billing_cases/migration.sql`
 - PostgreSQL: `prisma/migrations-postgresql/20261215000000_financial_receipts_advances/migration.sql`, then `prisma/migrations-postgresql/20261216000000_financial_billing_cases/migration.sql`
 
-The first migration adds receipt/advance evidence tables. The second adds BillingCase, backfills a stable case for existing invoice-linked receipt/advance rows, and makes receipt/advance invoice links nullable while requiring BillingCase identity. It does not create placeholder invoices or cast legacy financial columns. Foreign keys use restrictive deletion semantics so historical receipt/application evidence cannot be removed by deleting a parent.
+The first migration adds receipt/advance evidence tables. The second adds BillingCase, backfills a stable case for existing invoice-linked receipt/advance rows, makes PaymentReceipt.invoiceId nullable, and removes the redundant CustomerAdvance.invoiceId column while requiring BillingCase identity. It does not create placeholder invoices or cast legacy financial columns. Foreign keys use restrictive deletion semantics so historical receipt/application evidence cannot be removed by deleting a parent.
 
 ## 5. Verification
 
