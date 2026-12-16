@@ -46,7 +46,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   const prepayEvidence = await inspectLegacyPrepayEvidence(
     db,
     inv.jobId,
-    inv.job.prepayPaid === true,
+    inv.job?.prepayPaid === true,
   );
   if (prepayEvidence.required) {
     return NextResponse.json({
