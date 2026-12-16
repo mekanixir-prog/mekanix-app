@@ -131,28 +131,35 @@ JOIN "PaymentReceipt" pr ON pr."id" = ca."receiptId"
 JOIN "BillingCase" bc ON bc."invoiceId" = pr."invoiceId";
 
 -- Fail closed rather than silently dropping or cross-linking legacy evidence.
+CREATE TABLE "_BillingCaseMigrationGuard" (
+  "ok" INTEGER NOT NULL CHECK ("ok" = 1)
+);
+INSERT INTO "_BillingCaseMigrationGuard" ("ok")
 SELECT CASE WHEN EXISTS (
   SELECT 1
   FROM "PaymentReceipt" pr
   JOIN "BillingCase" bc ON bc."invoiceId" = pr."invoiceId"
   WHERE pr."customerId" <> bc."customerId"
-) THEN json_extract('not-json', '
-
-INSERT INTO "new_InvoicePaymentApplication" ("id", "receiptId", "invoiceId", "amountIrr", "idempotencyKey", "createdAt")
-SELECT "id", "receiptId", "invoiceId", "amountIrr", "idempotencyKey", "createdAt"
-FROM "InvoicePaymentApplication";
-
-INSERT INTO "new_AdvanceApplication" ("id", "advanceId", "invoiceId", "amountIrr", "idempotencyKey", "createdAt")
-SELECT "id", "advanceId", "invoiceId", "amountIrr", "idempotencyKey", "createdAt"
-FROM "AdvanceApplication";
-
-INSERT INTO "new_AdvanceRefund" (
-  "id", "advanceId", "amountIrr", "provider", "providerRefundId",
-  "idempotencyKey", "confirmationEvidenceHash", "confirmedAt", "createdAt"
-)
-SELECT "id", "advanceId", "amountIrr", "provider", "providerRefundId",
-       "idempotencyKey", "confirmationEvidenceHash", "confirmedAt", "createdAt"
-FROM "AdvanceRefund";
+) THEN 0 ELSE 1 END;
+INSERT INTO "_BillingCaseMigrationGuard" ("ok")
+SELECT CASE WHEN EXISTS (
+  SELECT 1
+  FROM "CustomerAdvance" ca
+  JOIN "PaymentReceipt" pr ON pr."id" = ca."receiptId"
+  JOIN "BillingCase" bc ON bc."invoiceId" = pr."invoiceId"
+  WHERE ca."customerId" <> pr."customerId"
+     OR ca."invoiceId" <> bc."invoiceId"
+     OR bc."customerId" <> ca."customerId"
+) THEN 0 ELSE 1 END;
+INSERT INTO "_BillingCaseMigrationGuard" ("ok")
+SELECT CASE WHEN
+  (SELECT COUNT(*) FROM "PaymentReceipt") = (SELECT COUNT(*) FROM "new_PaymentReceipt")
+  AND (SELECT COUNT(*) FROM "CustomerAdvance") = (SELECT COUNT(*) FROM "new_CustomerAdvance")
+  AND (SELECT COUNT(*) FROM "InvoicePaymentApplication") = (SELECT COUNT(*) FROM "new_InvoicePaymentApplication")
+  AND (SELECT COUNT(*) FROM "AdvanceApplication") = (SELECT COUNT(*) FROM "new_AdvanceApplication")
+  AND (SELECT COUNT(*) FROM "AdvanceRefund") = (SELECT COUNT(*) FROM "new_AdvanceRefund")
+THEN 1 ELSE 0 END;
+DROP TABLE "_BillingCaseMigrationGuard";
 
 -- Drop old children before old parents. Their replacement tables already
 -- contain the copied rows and point to the replacement parent tables.
