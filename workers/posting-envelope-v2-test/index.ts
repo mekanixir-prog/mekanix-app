@@ -125,9 +125,9 @@ export default {
       }
 
       const header = await env.DB.prepare(
-        'SELECT "id","fingerprint","status","debitTotal","creditTotal" FROM "PostingTestHeader" WHERE "postingKey"=?'
+        'SELECT "id","sourceEventKey","fingerprint","status","debitTotal","creditTotal" FROM "PostingTestHeader" WHERE "postingKey"=?'
       ).bind(envelope.posting.postingKey).first<{
-        id: string; fingerprint: string; status: string; debitTotal: string; creditTotal: string;
+        id: string; sourceEventKey: string; fingerprint: string; status: string; debitTotal: string; creditTotal: string;
       }>();
 
       if (!header || header.fingerprint !== fingerprint) {
