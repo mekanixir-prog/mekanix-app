@@ -112,6 +112,18 @@ const MAX_SAFE_IRR = BigInt(Number.MAX_SAFE_INTEGER);
 const TOKEN = /^[A-Za-z][A-Za-z0-9_.:-]*$/;
 const POSITIVE_DECIMAL_INTEGER = /^[1-9][0-9]*$/;
 
+/**
+ * Deterministic posting identity derived from the source event identity.
+ * The application service verifies the source event against a trusted
+ * snapshot before the adapter may persist this identity.
+ */
+export function derivePostingKeyV2(sourceEventKey: string): string {
+  if (!isNonBlank(sourceEventKey)) {
+    throw new TypeError("Invalid source event identity");
+  }
+  return `posting-v2:${encodeURIComponent(sourceEventKey)}`;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     return false;
@@ -145,7 +157,7 @@ function canonicalJsonValue(
     return JSON.stringify(value);
   }
   if (typeof value === "number") {
-    if (!Number.isFinite(value)) return null;
+    if (!Number.isSafeInteger(value)) return null;
     return JSON.stringify(Object.is(value, -0) ? 0 : value);
   }
   if (Array.isArray(value)) {
