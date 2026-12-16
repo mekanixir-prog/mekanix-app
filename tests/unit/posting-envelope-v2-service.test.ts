@@ -177,6 +177,15 @@ describe("Posting Envelope V2 application boundary", () => {
   it("rejects a client-selected posting key that is not derived from the source event", async () => {
     const envelope = validEnvelope();
     envelope.posting.postingKey = "client-selected-posting-key";
+    envelope.outbox = envelope.outbox.map((event, eventOrdinal) => ({
+      ...event,
+      eventKey: deriveOutboxEventKeyV2(
+        envelope.posting.postingKey,
+        eventOrdinal,
+        event.eventType,
+        event.eventSchemaVersion,
+      ),
+    }));
     const guards = makeGuards();
     const adapter = makeAdapter();
 
