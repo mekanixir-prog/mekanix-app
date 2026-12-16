@@ -120,8 +120,7 @@ model Customer {
   vehicles        Vehicle[]
   serviceRequests ServiceRequest[]
   paymentReceipts PaymentReceipt[]
-  customerAdvances CustomerAdvance[]
-  billingCases BillingCase[]
+    billingCases BillingCase[]
 }
 
 // ───────────────────────── Technician ─────────────────────────
