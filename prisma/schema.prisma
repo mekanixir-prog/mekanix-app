@@ -121,6 +121,7 @@ model Customer {
   serviceRequests ServiceRequest[]
   paymentReceipts PaymentReceipt[]
   customerAdvances CustomerAdvance[]
+  billingCases BillingCase[]
 }
 
 // ───────────────────────── Technician ─────────────────────────
@@ -321,6 +322,7 @@ model Job {
   diagnosisRecords   Diagnosis[]
   parts              Part[]
   invoice            Invoice?
+  billingCase        BillingCase?
   messages           Message[]
   reviews            Review[]            @relation("revJob")
   tracking           TrackingEvent[]
@@ -408,10 +410,29 @@ model Invoice {
   updatedAt  DateTime      @updatedAt
 
   payment Payment?
+  billingCase BillingCase?
   paymentReceipts PaymentReceipt[]
   invoicePaymentApplications InvoicePaymentApplication[]
   customerAdvances CustomerAdvance[]
   advanceApplications AdvanceApplication[]
+}
+
+model BillingCase {
+  id          String    @id @default(cuid())
+  jobId       String    @unique
+  job         Job       @relation(fields: [jobId], references: [id], onDelete: Restrict)
+  customerId  String
+  customer    Customer  @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  invoiceId   String?   @unique
+  invoice     Invoice?  @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  status      String    @default("OPEN")
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  paymentReceipts  PaymentReceipt[]
+  customerAdvances CustomerAdvance[]
+
+  @@index([customerId, status, createdAt])
 }
 
 enum InvoiceStatus {
@@ -905,8 +926,10 @@ model PaymentReceipt {
   id                       String        @id @default(cuid())
   customerId               String
   customer                 Customer      @relation(fields: [customerId], references: [id], onDelete: Restrict)
-  invoiceId                String
-  invoice                  Invoice       @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  billingCaseId            String
+  billingCase              BillingCase   @relation(fields: [billingCaseId], references: [id], onDelete: Restrict)
+  invoiceId                String?
+  invoice                  Invoice?      @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
   gatewayLogId             String?       @unique
   gatewayLog               PaymentGatewayLog? @relation(fields: [gatewayLogId], references: [id], onDelete: Restrict)
   purpose                  ReceiptPurpose
@@ -924,23 +947,27 @@ model PaymentReceipt {
 
   @@unique([provider, providerReceiptId])
   @@index([customerId, createdAt])
+  @@index([billingCaseId, createdAt])
   @@index([invoiceId, purpose, createdAt])
 }
 
 model CustomerAdvance {
-  id         String        @id @default(cuid())
-  receiptId  String        @unique
-  receipt    PaymentReceipt @relation(fields: [receiptId], references: [id], onDelete: Restrict)
-  customerId String
-  customer   Customer      @relation(fields: [customerId], references: [id], onDelete: Restrict)
-  invoiceId  String
-  invoice    Invoice       @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  id           String        @id @default(cuid())
+  receiptId    String        @unique
+  receipt      PaymentReceipt @relation(fields: [receiptId], references: [id], onDelete: Restrict)
+  customerId   String
+  customer     Customer      @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  billingCaseId String
+  billingCase  BillingCase   @relation(fields: [billingCaseId], references: [id], onDelete: Restrict)
+  invoiceId    String?
+  invoice      Invoice?      @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
   createdAt  DateTime      @default(now())
 
   applications AdvanceApplication[]
   refunds      AdvanceRefund[]
 
   @@index([customerId, createdAt])
+  @@index([billingCaseId, createdAt])
   @@index([invoiceId, createdAt])
 }
 
