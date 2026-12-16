@@ -44,7 +44,7 @@ This was not a Git conflict marker or a textual merge conflict; it was a cross-P
 PR #292 corrects it by:
 - adding one stable `BillingCase` per Job, owned by the Job's ServiceRequest customer;
 - making `BillingCase.invoiceId` nullable and unique, linked only when the final invoice exists;
-- requiring `billingCaseId` on PaymentReceipt and CustomerAdvance while allowing their invoiceId to remain null for a pre-invoice advance;
+- requiring `billingCaseId` on PaymentReceipt and CustomerAdvance; only PaymentReceipt retains nullable invoiceId for the pre-invoice advance, while CustomerAdvance has no duplicate invoice link;
 - preserving legacy invoice-linked receipt/advance rows through a forward migration;
 - failing the migration if legacy evidence cannot be copied or if receipt/advance customer/invoice ownership is inconsistent;
 - linking direct invoice issuance and atomic Prisma/D1 status-transition invoice issuance to the same BillingCase;
