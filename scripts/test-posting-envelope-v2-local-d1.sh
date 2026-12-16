@@ -41,13 +41,33 @@ for _ in $(seq 1 60); do
 done
 if [ "$READY" != "1" ]; then cat "$LOG_FILE"; echo "❌ D1 Worker did not start"; exit 1; fi
 
+posting_key_for() {
+  local key="$1"
+  local encoded_source
+  encoded_source="$(printf '%s' "source-event:$key" | sed 's/:/%3A/g')"
+  printf 'posting-v2:%s' "$encoded_source"
+}
+
+encode_posting_key_for_url() {
+  printf '%s' "$1" | sed 's/%/%25/g; s/:/%3A/g'
+}
+
+inspect() {
+  local key="$1"
+  local posting_key encoded
+  posting_key="$(posting_key_for "$key")"
+  encoded="$(encode_posting_key_for_url "$posting_key")"
+  curl --silent --show-error "http://127.0.0.1:$PORT/inspect?postingKey=$encoded"
+}
+
 payload() {
   local key="$1" amount="$2" event_amount="$3"
-  local encoded
-  encoded="$(printf '%s' "$key" | sed 's/:/%3A/g')"
+  local posting_key encoded_posting_key
+  posting_key="$(posting_key_for "$key")"
+  encoded_posting_key="$(encode_posting_key_for_url "$posting_key")"
   printf '{"envelope":{"envelopeVersion":2,"canonicalSchemaVersion":2,"posting":{"postingKey":"%s","sourceEventKey":"source-event:%s","eventType":"INVOICE_SETTLEMENT","source":{"type":"InvoiceSnapshot","id":"invoice-%s","versionOrSnapshotId":"snapshot-%s-v1"},"currency":"IRR","financialUnitStatus":"VERIFIED_IRR","policy":{"policyId":"settlement-policy","policyVersionId":"settlement-policy-v3","policyContentDigest":"sha256:approved"},"reversalOfJournalId":null},"journal":{"lines":[{"lineNumber":1,"accountCode":"GATEWAY_CLEARING","side":"DEBIT","amountIrr":"%s","sourceRecordType":"PaymentReceipt","sourceRecordId":"receipt-%s"},{"lineNumber":2,"accountCode":"INVOICE_SETTLEMENT_CLEARING","side":"CREDIT","amountIrr":"%s","sourceRecordType":"PaymentReceipt","sourceRecordId":"receipt-%s"}]},"outbox":[{"eventKey":"outbox-v2:%s:0:SETTLEMENT_POSTED:v1","eventType":"SETTLEMENT_POSTED","eventSchemaVersion":1,"aggregateType":"Invoice","aggregateId":"invoice-%s","payload":{"amountIrr":"%s","journalRef":"journal-%s"}},{"eventKey":"outbox-v2:%s:1:TECHNICIAN_ALLOCATION_READY:v1","eventType":"TECHNICIAN_ALLOCATION_READY","eventSchemaVersion":1,"aggregateType":"Settlement","aggregateId":"settlement-%s","payload":{"allocationRef":"allocation-%s"}}]}}' \
-    "$key" "$key" "$key" "$key" "$amount" "$key" "$amount" "$key" \
-    "$encoded" "$key" "$event_amount" "$key" "$encoded" "$key" "$key"
+    "$posting_key" "$key" "$key" "$key" "$amount" "$key" "$amount" "$key" \
+    "$encoded_posting_key" "$key" "$event_amount" "$key" "$encoded_posting_key" "$key" "$key"
 }
 
 post() {
@@ -71,8 +91,9 @@ grep -q '"outboxCount":2' <<<"$FIRST"
 echo "2) Exact replay is a no-op; no duplicate journal or outbox rows"
 SECOND="$(post 'local-d1:success' 9007199254740991)"
 grep -q '"created":false' <<<"$SECOND"
-STATE="$(curl --silent --show-error "http://127.0.0.1:$PORT/inspect?postingKey=local-d1:success")"
-grep -q '"eventKey":"outbox-v2:local-d1%3Asuccess:0:SETTLEMENT_POSTED:v1"' <<<"$STATE"
+STATE="$(inspect 'local-d1:success')"
+EXPECTED_EVENT_KEY="outbox-v2:$(encode_posting_key_for_url "$(posting_key_for 'local-d1:success')"):0:SETTLEMENT_POSTED:v1"
+grep -Fq "\"eventKey\":\"$EXPECTED_EVENT_KEY\"" <<<"$STATE"
 test "$(grep -o '"eventKey"' <<<"$STATE" | wc -l | tr -d ' ')" = "2"
 test "$(grep -o '"ordinal"' <<<"$STATE" | wc -l | tr -d ' ')" = "2"
 
@@ -92,7 +113,7 @@ INVALID_STATUS="$(curl --silent --output "$INVALID_FILE" --write-out '%{http_cod
   -H 'content-type: application/json' -d "$INVALID_BODY" "http://127.0.0.1:$PORT/post")"
 test "$INVALID_STATUS" = "400"
 grep -q 'UNBALANCED' "$INVALID_FILE"
-INVALID_STATE="$(curl --silent --show-error "http://127.0.0.1:$PORT/inspect?postingKey=local-d1:invalid")"
+INVALID_STATE="$(inspect 'local-d1:invalid')"
 grep -q '"header":null' <<<"$INVALID_STATE"
 
 echo "5) Existing incomplete DRAFT must not receive lines or outbox events on retry"
@@ -104,7 +125,7 @@ INCOMPLETE_STATUS="$(curl --silent --output "$INCOMPLETE_FILE" --write-out '%{ht
   -H 'content-type: application/json' -d "$INCOMPLETE_BODY" "http://127.0.0.1:$PORT/post")"
 test "$INCOMPLETE_STATUS" = "409"
 grep -q 'INCOMPLETE_EXISTING' "$INCOMPLETE_FILE"
-INCOMPLETE_STATE="$(curl --silent --show-error "http://127.0.0.1:$PORT/inspect?postingKey=local-d1:incomplete")"
+INCOMPLETE_STATE="$(inspect 'local-d1:incomplete')"
 grep -q '"status":"DRAFT"' <<<"$INCOMPLETE_STATE"
 grep -Fq '"lines":[]' <<<"$INCOMPLETE_STATE"
 grep -Fq '"outbox":[]' <<<"$INCOMPLETE_STATE"
@@ -114,7 +135,7 @@ for point in $(seq 1 6); do
   key="local-d1:rollback:$point"
   response="$(post "$key" 800 "$point" 2>/dev/null || true)"
   grep -q 'BATCH_ROLLED_BACK' <<<"$response"
-  state="$(curl --silent --show-error "http://127.0.0.1:$PORT/inspect?postingKey=$key")"
+  state="$(inspect "$key")"
   grep -q '"header":null' <<<"$state"
   grep -Fq '"lines":[]' <<<"$state"
   grep -Fq '"outbox":[]' <<<"$state"
@@ -130,7 +151,7 @@ done
 for pid in "${PIDS[@]}"; do wait "$pid"; done
 CREATED="$(grep -l '"created":true' "${FILES[@]}" | wc -l | tr -d ' ')"
 test "$CREATED" = "1"
-CONCURRENT="$(curl --silent --show-error "http://127.0.0.1:$PORT/inspect?postingKey=local-d1:concurrent")"
+CONCURRENT="$(inspect 'local-d1:concurrent')"
 grep -q '"status":"POSTED"' <<<"$CONCURRENT"
 test "$(grep -o '"eventKey"' <<<"$CONCURRENT" | wc -l | tr -d ' ')" = "2"
 
