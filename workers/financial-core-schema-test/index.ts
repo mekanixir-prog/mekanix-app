@@ -33,9 +33,9 @@ export default {
     const url = new URL(request.url);
     if (url.pathname === "/health" && request.method === "GET") {
       const row = await env.DB.prepare(
-        'SELECT COUNT(*) AS "count" FROM sqlite_master WHERE type = \'table\' AND name IN (\'PaymentReceipt\',\'CustomerAdvance\',\'InvoicePaymentApplication\',\'AdvanceApplication\',\'AdvanceRefund\')',
+        'SELECT COUNT(*) AS "count" FROM sqlite_master WHERE type = \'table\' AND name IN (\'BillingCase\',\'PaymentReceipt\',\'CustomerAdvance\',\'InvoicePaymentApplication\',\'AdvanceApplication\',\'AdvanceRefund\')',
       ).first<{ count: number }>();
-      return json({ ok: Number(row?.count ?? 0) === 5 });
+      return json({ ok: Number(row?.count ?? 0) === 6 });
     }
 
     if (url.pathname !== "/exercise" || request.method !== "POST") {
@@ -44,24 +44,32 @@ export default {
 
     const db = env.DB;
     await run(db, 'INSERT INTO "Customer" ("id") VALUES (?)', "finance-test-customer");
-    await run(db, 'INSERT INTO "Invoice" ("id") VALUES (?)', "finance-test-invoice");
+    await run(db, 'INSERT INTO "ServiceRequest" ("id","customerId") VALUES (?,?)', "finance-test-request", "finance-test-customer");
+    await run(db, 'INSERT INTO "Job" ("id","requestId") VALUES (?,?)', "finance-test-job", "finance-test-request");
+    await run(db, 'INSERT INTO "BillingCase" ("id","jobId","customerId","status") VALUES (?,?,?,?)',
+      "finance-test-billing-case", "finance-test-job", "finance-test-customer", "OPEN");
     await run(db, 'INSERT INTO "PaymentGatewayLog" ("id") VALUES (?)', "finance-test-gateway-log");
 
     const receiptSql = `INSERT INTO "PaymentReceipt"
-      ("id","customerId","invoiceId","gatewayLogId","purpose","provider","providerReceiptId","sourceEventKey","amountIrr","currency","verificationEvidenceHash","verifiedAt")
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP)`;
+      ("id","customerId","billingCaseId","invoiceId","gatewayLogId","purpose","provider","providerReceiptId","sourceEventKey","amountIrr","currency","verificationEvidenceHash","verifiedAt")
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP)`;
     await run(
       db, receiptSql,
-      "finance-test-advance-receipt", "finance-test-customer", "finance-test-invoice",
+      "finance-test-advance-receipt", "finance-test-customer", "finance-test-billing-case", null,
       "finance-test-gateway-log", "CUSTOMER_ADVANCE", "test-provider",
       "provider-receipt-advance-1", "source-event-advance-1",
       Number(BigInt("9007199254740991")), "IRR", "sha256:test-verified-receipt",
     );
     await run(
       db,
-      'INSERT INTO "CustomerAdvance" ("id","receiptId","customerId","invoiceId") VALUES (?,?,?,?)',
-      "finance-test-advance", "finance-test-advance-receipt", "finance-test-customer", "finance-test-invoice",
+      'INSERT INTO "CustomerAdvance" ("id","receiptId","customerId","billingCaseId","invoiceId") VALUES (?,?,?,?,?)',
+      "finance-test-advance", "finance-test-advance-receipt", "finance-test-customer", "finance-test-billing-case", null,
     );
+    // The advance exists before the final invoice. Link the same BillingCase
+    // only after the invoice is actually issued.
+    await run(db, 'INSERT INTO "Invoice" ("id","jobId") VALUES (?,?)', "finance-test-invoice", "finance-test-job");
+    await run(db, 'UPDATE "BillingCase" SET "invoiceId" = ?, "status" = ? WHERE "id" = ?',
+      "finance-test-invoice", "INVOICED", "finance-test-billing-case");
     await run(
       db,
       'INSERT INTO "AdvanceApplication" ("id","advanceId","invoiceId","amountIrr","idempotencyKey") VALUES (?,?,?,?,?)',
@@ -77,7 +85,7 @@ export default {
 
     await run(
       db, receiptSql,
-      "finance-test-payment-receipt", "finance-test-customer", "finance-test-invoice",
+      "finance-test-payment-receipt", "finance-test-customer", "finance-test-billing-case", "finance-test-invoice",
       null, "INVOICE_PAYMENT", "test-provider", "provider-receipt-payment-1",
       "source-event-payment-1", 3000, "IRR", "sha256:test-invoice-payment",
     );
@@ -95,7 +103,7 @@ export default {
     );
     await run(
       db, receiptSql,
-      "finance-test-payment-receipt-2", "finance-test-customer", "finance-test-invoice",
+      "finance-test-payment-receipt-2", "finance-test-customer", "finance-test-billing-case", "finance-test-invoice",
       null, "INVOICE_PAYMENT", "test-provider", "provider-receipt-payment-2",
       "source-event-payment-2", 1500, "IRR", "sha256:test-invoice-payment-2",
     );
@@ -112,7 +120,7 @@ export default {
 
     const duplicateReceiptRejected = await rejects(
       db, receiptSql,
-      "finance-test-duplicate-receipt", "finance-test-customer", "finance-test-invoice",
+      "finance-test-duplicate-receipt", "finance-test-customer", "finance-test-billing-case", "finance-test-invoice",
       null, "INVOICE_PAYMENT", "test-provider", "provider-receipt-advance-1",
       "source-event-duplicate", 100, "IRR", "sha256:duplicate",
     );
@@ -124,8 +132,8 @@ export default {
     );
     const duplicateAdvanceRejected = await rejects(
       db,
-      'INSERT INTO "CustomerAdvance" ("id","receiptId","customerId","invoiceId") VALUES (?,?,?,?)',
-      "finance-test-duplicate-advance", "finance-test-advance-receipt", "finance-test-customer", "finance-test-invoice",
+      'INSERT INTO "CustomerAdvance" ("id","receiptId","customerId","billingCaseId","invoiceId") VALUES (?,?,?,?,?)',
+      "finance-test-duplicate-advance", "finance-test-advance-receipt", "finance-test-customer", "finance-test-billing-case", "finance-test-invoice",
     );
     const duplicateSourceEventRejected = await rejects(
       db, receiptSql,
