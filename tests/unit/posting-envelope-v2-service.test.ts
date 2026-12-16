@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   deriveOutboxEventKeyV2,
+  derivePostingKeyV2,
   type PostingEnvelopeV2,
 } from "@/lib/finance/posting-envelope-v2";
 import {
