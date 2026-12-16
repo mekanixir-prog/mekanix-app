@@ -115,10 +115,25 @@ export default {
     );
 
     const stored = await db.prepare(
-      'SELECT r."amountIrr", typeof(r."amountIrr") AS "storageType", (SELECT COUNT(*) FROM "AdvanceApplication" WHERE "advanceId"=a."id") AS "applicationCount", (SELECT COUNT(*) FROM "AdvanceRefund" WHERE "advanceId"=a."id") AS "refundCount", (SELECT COUNT(*) FROM "InvoicePaymentApplication" WHERE "invoiceId"=bc."invoiceId") AS "paymentApplicationCount", (SELECT COUNT(*) FROM "PaymentReceipt" WHERE "invoiceId"=bc."invoiceId" AND "purpose"=\\'INVOICE_PAYMENT\\') AS "invoicePaymentReceiptCount", r."invoiceId" AS "receiptInvoiceId", a."invoiceId" AS "advanceInvoiceId", bc."invoiceId" AS "billingCaseInvoiceId" FROM "PaymentReceipt" r JOIN "CustomerAdvance" a ON a."receiptId"=r."id" JOIN "BillingCase" bc ON bc."id"=r."billingCaseId" WHERE r."id"=\\'finance-test-advance-receipt\\'',
+      `SELECT r."amountIrr", typeof(r."amountIrr") AS "storageType",
+        (SELECT COUNT(*) FROM "AdvanceApplication" WHERE "advanceId"=a."id") AS "applicationCount",
+        (SELECT COUNT(*) FROM "AdvanceRefund" WHERE "advanceId"=a."id") AS "refundCount",
+        (SELECT COUNT(*) FROM "InvoicePaymentApplication" WHERE "invoiceId"=bc."invoiceId") AS "paymentApplicationCount",
+        (SELECT COUNT(*) FROM "PaymentReceipt" WHERE "invoiceId"=bc."invoiceId" AND "purpose"='INVOICE_PAYMENT') AS "invoicePaymentReceiptCount",
+        r."invoiceId" AS "receiptInvoiceId", a."invoiceId" AS "advanceInvoiceId",
+        bc."invoiceId" AS "billingCaseInvoiceId"
+       FROM "PaymentReceipt" r
+       JOIN "CustomerAdvance" a ON a."receiptId"=r."id"
+       JOIN "BillingCase" bc ON bc."id"=r."billingCaseId"
+       WHERE r."id"='finance-test-advance-receipt'`,
     ).first<{ amountIrr: number; storageType: string; applicationCount: number; refundCount: number; paymentApplicationCount: number; invoicePaymentReceiptCount: number; receiptInvoiceId: string | null; advanceInvoiceId: string | null; billingCaseInvoiceId: string | null }>();
     const legacyBackfill = await db.prepare(
-      'SELECT r."billingCaseId", r."invoiceId", a."billingCaseId" AS "advanceBillingCaseId", a."invoiceId" AS "advanceInvoiceId", bc."invoiceId" AS "caseInvoiceId" FROM "PaymentReceipt" r JOIN "CustomerAdvance" a ON a."receiptId"=r."id" JOIN "BillingCase" bc ON bc."id"=r."billingCaseId" WHERE r."id"=\\'fin-core-backfill-receipt\\'',
+      `SELECT r."billingCaseId", r."invoiceId", a."billingCaseId" AS "advanceBillingCaseId",
+        a."invoiceId" AS "advanceInvoiceId", bc."invoiceId" AS "caseInvoiceId"
+       FROM "PaymentReceipt" r
+       JOIN "CustomerAdvance" a ON a."receiptId"=r."id"
+       JOIN "BillingCase" bc ON bc."id"=r."billingCaseId"
+       WHERE r."id"='fin-core-backfill-receipt'`,
     ).first<{ billingCaseId: string; invoiceId: string | null; advanceBillingCaseId: string; advanceInvoiceId: string | null; caseInvoiceId: string }>();
 
     const duplicateReceiptRejected = await rejects(
