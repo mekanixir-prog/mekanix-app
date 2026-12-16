@@ -1,0 +1,51 @@
+name: Temporary dependency lock remediation
+
+on:
+  push:
+    branches:
+      - fix/prepay-receipt-credit-safety-gate
+    paths:
+      - .github/workflows/temporary-dependency-remediation.yml
+
+permissions:
+  contents: write
+
+jobs:
+  remediate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: fix/prepay-receipt-credit-safety-gate
+          fetch-depth: 0
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.4'
+
+      - name: Install exact existing lockfile
+        run: bun install --frozen-lockfile
+
+      - name: Apply Bun's supported advisory remediation
+        run: bun audit fix
+
+      - name: Verify the regenerated lockfile is reproducible
+        run: bun install --frozen-lockfile
+
+      - name: Require a clean moderate-or-higher dependency audit
+        run: bun audit --audit-level=moderate
+
+      - name: Commit only Bun-generated dependency metadata and remove this temporary workflow
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          rm .github/workflows/temporary-dependency-remediation.yml
+          git add package.json bun.lock .github/workflows/temporary-dependency-remediation.yml
+          if git diff --cached --quiet; then
+            echo "No dependency metadata changes were generated."
+            exit 1
+          fi
+          git commit -m "fix(deps): remediate audited semver advisories"
+          git push origin HEAD:fix/prepay-receipt-credit-safety-gate
