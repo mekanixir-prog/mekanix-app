@@ -103,7 +103,7 @@ Implementation phases:
 
 ### Phase B — Additive persistence design (owner authorization received 2026-12-15)
 - [x] Add provider-portable Prisma models for BillingCase, verified receipts, customer advances, invoice-payment applications, advance applications and confirmed advance refunds.
-- [x] Resolve the pre-invoice identity mismatch: BillingCase is unique per Job, can exist before Invoice, and later links to the final Invoice; PaymentReceipt and CustomerAdvance require BillingCase but allow a null invoiceId for advances.
+- [x] Resolve the pre-invoice identity mismatch: BillingCase is unique per Job, can exist before Invoice, and later links to the final Invoice; PaymentReceipt and CustomerAdvance require BillingCase, while only PaymentReceipt retains nullable invoiceId and CustomerAdvance has no duplicate invoice link.
 - [x] Preserve all legacy Decimal columns and rows; no Decimal-to-BigInt cast or historical backfill.
 - [x] Add additive SQLite/D1 and PostgreSQL migrations with restrictive foreign keys, unique identities/idempotency keys, IRR-only receipt currency, positive safe-integer checks and provider-purpose constraints.
 - [x] Add an isolated Wrangler local-D1 migration/constraint probe and wire it into Cloudflare Build CI; PostgreSQL CI applies the full PostgreSQL migration track to its ephemeral database.
