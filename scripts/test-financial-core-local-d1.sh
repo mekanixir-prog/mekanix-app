@@ -30,7 +30,15 @@ echo "2) Apply the exact committed SQLite/D1 application migration"
 bunx wrangler@4.156.2 d1 execute "$DB_NAME" --local --config "$CONFIG" \
   --file prisma/migrations/20261215000000_financial_receipts_advances/migration.sql --yes
 
-echo "3) Start the test-only D1 constraint probe Worker"
+echo "3) Seed legacy invoice-linked receipt/advance rows for forward-migration coverage"
+bunx wrangler@4.156.2 d1 execute "$DB_NAME" --local --config "$CONFIG" \
+  --file tests/fixtures/financial-core-d1-pre-billing-case.sql --yes
+
+echo "4) Apply the BillingCase forward migration"
+bunx wrangler@4.156.2 d1 execute "$DB_NAME" --local --config "$CONFIG" \
+  --file prisma/migrations/20261216000000_financial_billing_cases/migration.sql --yes
+
+echo "5) Start the test-only D1 constraint probe Worker"
 CI=1 bunx wrangler@4.156.2 dev --local --config "$CONFIG" \
   --port "$PORT" --ip 127.0.0.1 --log-level warn >"$LOG_FILE" 2>&1 &
 WORKER_PID=$!
@@ -46,7 +54,7 @@ for _ in $(seq 1 60); do
 done
 if [ "$READY" != "1" ]; then cat "$LOG_FILE"; echo "❌ Financial schema D1 Worker did not start"; exit 1; fi
 
-echo "4) Verify receipt, advance, applications, refunds, constraints and IRR bounds"
+echo "6) Verify pre-invoice advances, legacy backfill, applications, refunds, constraints and IRR bounds"
 RESULT="$(curl --silent --show-error --fail-with-body -X POST "http://127.0.0.1:$PORT/exercise")"
 grep -q '"ok":true' <<<"$RESULT"
 grep -q '"maximumSafeIrrRoundTrip":"9007199254740991"' <<<"$RESULT"
