@@ -95,6 +95,15 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   });
   if (!existing) return NextResponse.json({ error: "کار یافت نشد" }, { status: 404 });
 
+  const prepayEvidence = await inspectLegacyPrepayEvidence(db, id, existing.prepayPaid === true);
+  if (prepayEvidence.required) {
+    return NextResponse.json({
+      error: "سابقه پیش‌پرداخت قدیمی باید پیش از تغییر وضعیت کار با رسید و اعتبار مشتری تطبیق داده شود",
+      code: "PREPAY_RECONCILIATION_REQUIRED",
+      reason: prepayEvidence.reason,
+    }, { status: 409 });
+  }
+
   // For technicians, ensure they are the ASSIGNED technician (requireJobParticipant already checked)
   // For customers, ensure they own the request (requireJobParticipant already checked)
 
@@ -201,14 +210,6 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
 
   let invoiceInput: AtomicInvoiceInput | null = null;
   if (status === "WAITING_APPROVAL" && !existing.invoice) {
-    const prepayEvidence = await inspectLegacyPrepayEvidence(db, id, existing.prepayPaid === true);
-    if (prepayEvidence.required) {
-      return NextResponse.json({
-        error: "سابقه پیش‌پرداخت قدیمی باید پیش از صدور پیش‌فاکتور با رسید و اعتبار مشتری تطبیق داده شود",
-        code: "PREPAY_RECONCILIATION_REQUIRED",
-        reason: prepayEvidence.reason,
-      }, { status: 409 });
-    }
     if (!isInvoicePricingPolicyApproved()) {
       return NextResponse.json(
         { error: "سیاست نرخ‌گذاری ریالی هنوز تأیید نشده است؛ صدور پیش‌فاکتور مسدود است", code: "INVOICE_PRICING_POLICY_UNAPPROVED" },
