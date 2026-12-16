@@ -35,6 +35,18 @@ on:
       - 'tests/integration/wallet-release-postgres.test.ts'
       - 'tests/integration/wallet-release-d1-sqlite.test.ts'
       - 'tests/integration/wallet-release-worker-cursor.test.ts'
+      - 'scripts/test-posting-envelope-v2-local-d1.sh'
+      - 'scripts/test-prisma-d1-bigint-local.sh'
+      - 'scripts/test-financial-core-local-d1.sh'
+      - 'workers/financial-core-schema-test/**'
+      - 'wrangler.financial-core-schema-test.toml'
+      - 'tests/fixtures/financial-core-d1-*.sql'
+      - 'tests/fixtures/prisma-d1-bigint-*.sql'
+      - 'workers/prisma-d1-bigint-test/**'
+      - 'wrangler.prisma-d1-bigint-test.toml'
+      - 'tests/fixtures/posting-envelope-v2-d1-*.sql'
+      - 'workers/posting-envelope-v2-test/**'
+      - 'wrangler.posting-envelope-v2-test.toml'
       - 'tests/types/node-sqlite.d.ts'
       - 'scripts/wallet-release-staging-fixture.sh'
       - 'scripts/test-wallet-release-local-d1.sh'
@@ -76,6 +88,16 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
+      - name: Verify PrismaD1 BigInt round-trip against isolated local D1
+        run: |
+          bash -n scripts/test-prisma-d1-bigint-local.sh
+          bash scripts/test-prisma-d1-bigint-local.sh
+
+      - name: Apply and verify additive financial receipt/advance migration on isolated local D1
+        run: |
+          bash -n scripts/test-financial-core-local-d1.sh
+          bash scripts/test-financial-core-local-d1.sh
+
       - name: Validate guarded production escrow Worker config (dry run only)
         run: |
           bash -n scripts/deploy-wallet-release-production.sh
@@ -109,6 +131,11 @@ jobs:
         run: |
           bash -n scripts/test-wallet-release-local-d1.sh
           bash scripts/test-wallet-release-local-d1.sh
+
+      - name: Exercise Posting Envelope V2 journal + outbox against isolated local D1
+        run: |
+          bash -n scripts/test-posting-envelope-v2-local-d1.sh
+          bash scripts/test-posting-envelope-v2-local-d1.sh
 
       - name: Build Cloudflare Worker
         env:
