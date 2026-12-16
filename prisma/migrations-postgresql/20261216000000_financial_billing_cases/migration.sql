@@ -39,12 +39,36 @@ ALTER TABLE "PaymentReceipt" ADD CONSTRAINT "PaymentReceipt_purpose_invoice_chec
   CHECK (("purpose" = 'CUSTOMER_ADVANCE' AND "invoiceId" IS NULL) OR ("purpose" = 'INVOICE_PAYMENT' AND "invoiceId" IS NOT NULL));
 CREATE INDEX "PaymentReceipt_billingCaseId_createdAt_idx" ON "PaymentReceipt"("billingCaseId", "createdAt");
 
+DO $billing_case_validation$
+BEGIN
+  IF EXISTS (
+    SELECT 1
+    FROM "PaymentReceipt" pr
+    JOIN "BillingCase" bc ON bc."id" = pr."billingCaseId"
+    WHERE pr."customerId" <> bc."customerId"
+  ) THEN
+    RAISE EXCEPTION 'BILLING_CASE_RECEIPT_CUSTOMER_MISMATCH';
+  END IF;
+  IF EXISTS (
+    SELECT 1
+    FROM "CustomerAdvance" ca
+    JOIN "PaymentReceipt" pr ON pr."id" = ca."receiptId"
+    JOIN "BillingCase" bc ON bc."id" = pr."billingCaseId"
+    WHERE ca."customerId" <> pr."customerId"
+       OR ca."invoiceId" <> bc."invoiceId"
+       OR bc."customerId" <> ca."customerId"
+  ) THEN
+    RAISE EXCEPTION 'BILLING_CASE_ADVANCE_SOURCE_MISMATCH';
+  END IF;
+END
+$billing_case_validation$;
+
 ALTER TABLE "CustomerAdvance" ADD COLUMN "billingCaseId" TEXT;
 UPDATE "CustomerAdvance" ca
-SET "billingCaseId" = bc."id",
+SET "billingCaseId" = pr."billingCaseId",
     "invoiceId" = NULL
-FROM "BillingCase" bc
-WHERE bc."invoiceId" = ca."invoiceId";
+FROM "PaymentReceipt" pr
+WHERE pr."id" = ca."receiptId";
 ALTER TABLE "CustomerAdvance" ALTER COLUMN "billingCaseId" SET NOT NULL;
 ALTER TABLE "CustomerAdvance" ALTER COLUMN "invoiceId" DROP NOT NULL;
 ALTER TABLE "CustomerAdvance" ADD CONSTRAINT "CustomerAdvance_billingCaseId_fkey"
