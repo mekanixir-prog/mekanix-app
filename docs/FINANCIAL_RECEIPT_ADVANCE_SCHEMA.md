@@ -48,7 +48,7 @@ The SQL migrations add CHECK constraints for positive amounts, the JavaScript sa
 - SQLite / Cloudflare D1: `prisma/migrations/20261215000000_financial_receipts_advances/migration.sql`, then `prisma/migrations/20261216000000_financial_billing_cases/migration.sql`
 - PostgreSQL: `prisma/migrations-postgresql/20261215000000_financial_receipts_advances/migration.sql`, then `prisma/migrations-postgresql/20261216000000_financial_billing_cases/migration.sql`
 
-The first migration adds receipt/advance evidence tables. The second adds BillingCase, backfills a stable case for existing invoice-linked receipt/advance rows, makes PaymentReceipt.invoiceId nullable, and removes the redundant CustomerAdvance.invoiceId column while requiring BillingCase identity. It does not create placeholder invoices or cast legacy financial columns. Foreign keys use restrictive deletion semantics so historical receipt/application evidence cannot be removed by deleting a parent.
+The first migration adds receipt/advance evidence tables. The second adds BillingCase, backfills a stable case for every existing invoice/job, makes PaymentReceipt.invoiceId nullable, and removes the redundant CustomerAdvance.invoiceId column while requiring BillingCase identity. It does not create placeholder invoices or cast legacy financial columns. Foreign keys use restrictive deletion semantics so historical receipt/application evidence cannot be removed by deleting a parent.
 
 ## 5. Verification
 
@@ -81,7 +81,7 @@ The migration `20261216000000_financial_billing_cases` addresses the timing defe
 - BillingCase.invoiceId is nullable and unique; it is populated only when the final Invoice is issued.
 - A pre-invoice advance receipt references BillingCase and keeps invoiceId NULL. CustomerAdvance has no invoiceId column; its BillingCase is the sole invoice association.
 - An invoice-payment receipt requires an invoice and is tied to the same BillingCase.
-- Existing invoice-linked receipt/advance rows are backfilled to a BillingCase using the existing Invoice → Job → ServiceRequest → Customer chain. Existing advance receipt invoiceId is cleared after that association is preserved by BillingCase.invoiceId; CustomerAdvance's redundant invoiceId column is removed.
+- Every existing invoice/job is backfilled to a BillingCase; legacy receipt/advance rows are associated with that BillingCase using the existing Invoice → Job → ServiceRequest → Customer chain. Existing advance receipt invoiceId is cleared after that association is preserved by BillingCase.invoiceId; CustomerAdvance's redundant invoiceId column is removed.
 - The D1 test fixture verifies both forward migration of legacy evidence and the pre-invoice advance → later invoice sequence. PostgreSQL CI verifies the same runtime lifecycle on its ephemeral database.
 
 The prepayment endpoint remains disabled. This schema change does not constitute provider verification, an advance-ingestion service, transactional application, or settlement completion.
