@@ -55,7 +55,8 @@ done
 if [ "$READY" != "1" ]; then cat "$LOG_FILE"; echo "❌ Financial schema D1 Worker did not start"; exit 1; fi
 
 echo "6) Verify pre-invoice advances, legacy backfill, applications, refunds, constraints and IRR bounds"
-RESULT="$(curl --silent --show-error --fail-with-body -X POST "http://127.0.0.1:$PORT/exercise")"
+RESULT="$(curl --silent --show-error -X POST "http://127.0.0.1:$PORT/exercise")"
+echo "D1 probe result: $RESULT"
 grep -q '"ok":true' <<<"$RESULT"
 grep -q '"maximumSafeIrrRoundTrip":"9007199254740991"' <<<"$RESULT"
 grep -q '"sqliteStorageType":"integer"' <<<"$RESULT"
