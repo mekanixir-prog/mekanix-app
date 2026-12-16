@@ -12,7 +12,8 @@ import {
 } from "@/lib/finance/posting-envelope-v2-service";
 
 function validEnvelope(): PostingEnvelopeV2 {
-  const postingKey = "invoice:invoice-001:settlement";
+  const sourceEventKey = "invoice-snapshot:snapshot-001:settle";
+  const postingKey = derivePostingKeyV2(sourceEventKey);
   const firstType = "SETTLEMENT_POSTED";
   const secondType = "TECHNICIAN_ALLOCATION_READY";
   return {
@@ -20,7 +21,7 @@ function validEnvelope(): PostingEnvelopeV2 {
     canonicalSchemaVersion: 2,
     posting: {
       postingKey,
-      sourceEventKey: "invoice-snapshot:snapshot-001:settle",
+      sourceEventKey,
       eventType: "INVOICE_SETTLEMENT",
       source: {
         type: "InvoiceSnapshot",
@@ -168,9 +169,22 @@ describe("Posting Envelope V2 application boundary", () => {
     ]);
     expect(adapter.post).toHaveBeenCalledTimes(1);
     expect(adapter.post).toHaveBeenCalledWith(expect.objectContaining({
-      postingKey: "invoice:invoice-001:settlement",
+      postingKey: derivePostingKeyV2("invoice-snapshot:snapshot-001:settle"),
       sourceEventKey: "invoice-snapshot:snapshot-001:settle",
     }));
+  });
+
+  it("rejects a client-selected posting key that is not derived from the source event", async () => {
+    const envelope = validEnvelope();
+    envelope.posting.postingKey = "client-selected-posting-key";
+    const guards = makeGuards();
+    const adapter = makeAdapter();
+
+    const result = await postPostingEnvelopeV2(envelope, { guards, adapter });
+
+    expect(result).toEqual({ ok: false, code: "INVALID_POSTING_KEY" });
+    expect(guards.validateEventType).not.toHaveBeenCalled();
+    expect(adapter.post).not.toHaveBeenCalled();
   });
 
   it("rejects malformed envelopes before calling any guard or adapter", async () => {
