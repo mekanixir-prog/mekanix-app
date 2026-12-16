@@ -24,8 +24,6 @@ SELECT 'billing_case_' || j."id", j."id", sr."customerId", i."id", 'INVOICED', C
 FROM "Job" j
 JOIN "ServiceRequest" sr ON sr."id" = j."requestId"
 JOIN "Invoice" i ON i."jobId" = j."id"
-WHERE EXISTS (SELECT 1 FROM "PaymentReceipt" pr WHERE pr."invoiceId" = i."id")
-   OR EXISTS (SELECT 1 FROM "CustomerAdvance" ca WHERE ca."invoiceId" = i."id")
 GROUP BY j."id", sr."customerId", i."id";
 
 -- SQLite/D1 cannot change NOT NULL in place. Rebuild the financial evidence
