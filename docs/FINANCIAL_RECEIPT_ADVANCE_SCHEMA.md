@@ -51,7 +51,7 @@ Both are additive. They create new tables and indexes only; they do not alter or
 ## 5. Verification
 
 - `scripts/test-financial-core-local-d1.sh` applies the exact committed SQLite migration to Wrangler's isolated local D1 database, using only minimal test-owned parent tables.
-- The D1 probe verifies BigInt-range integer storage, one-to-one advance creation, invoice-payment application, advance application, confirmed refund evidence, duplicate provider identity rejection, duplicate idempotency rejection, positive amount checks, safe-integer bound, IRR-only currency, receipt-purpose validation and foreign-key enforcement.
+- The D1 probe verifies BigInt-range integer storage, one-to-one advance creation, invoice-payment application, advance application, confirmed refund evidence, provider-scoped duplicate refund identity rejection, cross-provider refund-ID reuse, provider/refund pair validation, duplicate idempotency rejection, positive amount checks, safe-integer bound, IRR-only currency, receipt-purpose validation and foreign-key enforcement.
 - `.github/workflows/cloudflare-build.yml` runs this probe; it does not deploy.
 - PostgreSQL CI switches to the PostgreSQL schema, copies the complete PostgreSQL migration track and runs `prisma migrate deploy` against its ephemeral PostgreSQL 16 service before tests/build.
 - CI results are test evidence only. No production database, remote D1, real receipt, bank record or production row was accessed.
