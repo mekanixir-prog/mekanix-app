@@ -26,8 +26,12 @@ function makeD1() {
       "technicianNotes" TEXT,
       "customerApproved" INTEGER NOT NULL DEFAULT 0
     );
+    CREATE TABLE "Customer" (
+      "id" TEXT PRIMARY KEY NOT NULL
+    );
     CREATE TABLE "ServiceRequest" (
       "id" TEXT PRIMARY KEY NOT NULL,
+      "customerId" TEXT NOT NULL,
       "status" TEXT NOT NULL,
       "matchedTechId" TEXT,
       "updatedAt" TEXT
@@ -53,6 +57,15 @@ function makeD1() {
       "unitPrice" REAL NOT NULL,
       "financialUnitStatus" TEXT NOT NULL,
       "createdAt" TEXT NOT NULL
+    );
+    CREATE TABLE "BillingCase" (
+      "id" TEXT PRIMARY KEY NOT NULL,
+      "jobId" TEXT NOT NULL UNIQUE,
+      "customerId" TEXT NOT NULL,
+      "invoiceId" TEXT UNIQUE,
+      "status" TEXT NOT NULL,
+      "createdAt" TEXT NOT NULL,
+      "updatedAt" TEXT NOT NULL
     );
     CREATE TABLE "Invoice" (
       "id" TEXT PRIMARY KEY NOT NULL,
@@ -151,8 +164,9 @@ describe("job status D1 SQLite transaction", () => {
     d1 = instance.d1;
     sqlite.prepare('INSERT INTO "Job" ("id", "requestId", "technicianId", "status", "updatedAt") VALUES (?, ?, ?, ?, ?)')
       .run("job-1", "request-1", "tech-1", "REPAIRING", "2026-11-02T10:00:00.000Z");
-    sqlite.prepare('INSERT INTO "ServiceRequest" ("id", "status", "matchedTechId") VALUES (?, ?, ?)')
-      .run("request-1", "ASSIGNED", "tech-1");
+    sqlite.prepare('INSERT INTO "Customer" ("id") VALUES (?)').run("customer-1");
+    sqlite.prepare('INSERT INTO "ServiceRequest" ("id", "customerId", "status", "matchedTechId") VALUES (?, ?, ?, ?)')
+      .run("request-1", "customer-1", "ASSIGNED", "tech-1");
     sqlite.prepare('INSERT INTO "Technician" ("id", "status") VALUES (?, ?)')
       .run("tech-1", "ON_JOB");
     sqlite.prepare('INSERT INTO "WalletTransaction" ("id", "jobId", "status") VALUES (?, ?, ?)')
@@ -163,6 +177,32 @@ describe("job status D1 SQLite transaction", () => {
   afterEach(() => {
     sqlite.close();
     vi.clearAllMocks();
+  });
+
+  it("creates and links the Job BillingCase in the same D1 batch as invoice issuance", async () => {
+    const estimateInput = {
+      ...baseInput,
+      currentStatus: "REPAIRING" as const,
+      nextStatus: "WAITING_APPROVAL" as const,
+      prepayPaid: false,
+      holdUntil: null,
+      updates: {},
+      invoice,
+    };
+
+    await expect(transitionJobStatusAtomically({} as any, estimateInput)).resolves.toBeUndefined();
+
+    expect(sqlite.prepare('SELECT "status" FROM "Job" WHERE "id" = ?').get("job-1"))
+      .toEqual({ status: "WAITING_APPROVAL" });
+    expect(sqlite.prepare('SELECT "id", "jobId", "customerId", "invoiceId", "status" FROM "BillingCase" WHERE "jobId" = ?').get("job-1"))
+      .toMatchObject({
+        jobId: "job-1",
+        customerId: "customer-1",
+        invoiceId: "invoice-1",
+        status: "INVOICED",
+      });
+    expect(sqlite.prepare('SELECT "id", "jobId" FROM "Invoice" WHERE "id" = ?').get("invoice-1"))
+      .toEqual({ id: "invoice-1", jobId: "job-1" });
   });
 
   it("commits completion status, 12-hour escrow hold, and technician release together", async () => {
