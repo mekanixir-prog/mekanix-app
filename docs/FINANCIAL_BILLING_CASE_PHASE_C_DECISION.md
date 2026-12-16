@@ -43,7 +43,7 @@ This makes the Job/BillingCase identity stable before diagnosis and invoice issu
 
 - Add `BillingCase` and the required foreign keys/indexes to Prisma schema.
 - Add equivalent migrations for SQLite/D1 and PostgreSQL; do not assume one dialect's SQL is portable to the other.
-- The forward migration `20261216000000_financial_billing_cases` preserves prior receipt/advance evidence, creates BillingCase records for existing invoice-linked rows, and makes receipt/advance invoice links nullable while requiring BillingCase identity. It does not create fake invoices.
+- The forward migration `20261216000000_financial_billing_cases` preserves prior receipt/advance evidence, creates BillingCase records for existing invoice-linked rows, makes PaymentReceipt.invoiceId nullable, and removes the redundant CustomerAdvance.invoiceId column while requiring BillingCase identity. It does not create fake invoices.
 - Add constraints for IRR-only positive integer amounts and provider identity uniqueness in both dialects.
 - Add a migration test that creates a Job/BillingCase, records a pre-invoice advance receipt, creates the final invoice later, and applies the advance to that invoice.
 - Add negative tests for a different customer, different BillingCase/job, missing provider verification, duplicate provider receipt, duplicate idempotency key, over-application, and concurrent duplicate application.
