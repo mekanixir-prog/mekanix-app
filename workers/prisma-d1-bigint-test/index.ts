@@ -83,10 +83,7 @@ export default {
           ? String((error as { code: unknown }).code)
           : "";
         if (code === "P2002") return json({ error: "UNIQUE_CONSTRAINT_ENFORCED" }, 409);
-        return json({
-          error: "PRISMA_D1_OPERATION_FAILED",
-          detail: error instanceof Error ? error.message : String(error),
-        }, 500);
+        return json({ error: "PRISMA_D1_OPERATION_FAILED" }, 500);
       } finally {
         await prisma.$disconnect();
       }
@@ -110,10 +107,7 @@ export default {
           runtimeType: typeof stored.amountIrr,
         });
       } catch (error) {
-        return json({
-          error: "PRISMA_D1_READ_FAILED",
-          detail: error instanceof Error ? error.message : String(error),
-        }, 500);
+        return json({ error: "PRISMA_D1_READ_FAILED" }, 500);
       } finally {
         await prisma.$disconnect();
       }
