@@ -5,6 +5,7 @@ import { requireAuth } from "@/lib/api-helpers";
 import { getCustomerFromSession, getTechnicianFromSession } from "@/lib/auth";
 import { wantsLite, liteResponse } from "@/lib/lite-response";
 import { maskJobFinancialData } from "@/lib/money/financial-read-mask";
+import { findLegacyPrepayEvidenceJobIds } from "@/lib/prepay-reconciliation";
 
 const include = {
   request: { include: { customer: { include: { user: { select: PARTICIPANT_USER_SELECT } } }, vehicle: true } },
@@ -50,6 +51,10 @@ export async function GET(req: Request) {
     include,
   });
   const lite = wantsLite(req);
-  const maskedList = list.map((job) => maskJobFinancialData(job as unknown as Record<string, unknown>));
+  const prepayEvidenceJobIds = await findLegacyPrepayEvidenceJobIds(db, list);
+  const maskedList = list.map((job) => maskJobFinancialData(
+    job as unknown as Record<string, unknown>,
+    prepayEvidenceJobIds.has(job.id),
+  ));
   return NextResponse.json(liteResponse(maskedList, lite));
 }

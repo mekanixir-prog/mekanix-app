@@ -7,6 +7,7 @@ import { IdempotencyConflictError, readIdempotencyKey, requestFingerprint } from
 import { createServiceRequestAtomically, ServiceRequestVehicleError } from "@/lib/service-request-atomic";
 import { maskFinancialFields, maskJobFinancialData } from "@/lib/money/financial-read-mask";
 import { isVehicleInSupportedScope } from "@/lib/vehicle-scope";
+import { findLegacyPrepayEvidenceJobIds } from "@/lib/prepay-reconciliation";
 
 const include = {
   customer: { include: { user: { select: PARTICIPANT_USER_SELECT } } },
@@ -52,10 +53,14 @@ export async function GET(req: Request) {
     orderBy: { createdAt: "desc" },
     include,
   });
+  const prepayEvidenceJobIds = await findLegacyPrepayEvidenceJobIds(
+    db,
+    list.flatMap((request) => request.job ? [request.job] : []),
+  );
   const safeList = list.map((request) => ({
     ...request,
     matchedTech: request.matchedTech ? maskFinancialFields(request.matchedTech, ["hourlyRate", "travelFeeBase", "inspectionFee", "inspectionFeeHeavy"]) : request.matchedTech,
-    job: request.job ? maskJobFinancialData(request.job) : request.job,
+    job: request.job ? maskJobFinancialData(request.job, prepayEvidenceJobIds.has(request.job.id)) : request.job,
   }));
   return NextResponse.json(safeList);
 }
@@ -204,10 +209,14 @@ export async function POST(req: Request) {
       }
     }
 
+    const prepayEvidenceJobIds = await findLegacyPrepayEvidenceJobIds(
+      db,
+      requestRecord.job ? [requestRecord.job] : [],
+    );
     const safeRequestRecord = {
       ...requestRecord,
       matchedTech: requestRecord.matchedTech ? maskFinancialFields(requestRecord.matchedTech, ["hourlyRate", "travelFeeBase", "inspectionFee", "inspectionFeeHeavy"]) : requestRecord.matchedTech,
-      job: requestRecord.job ? maskJobFinancialData(requestRecord.job) : requestRecord.job,
+      job: requestRecord.job ? maskJobFinancialData(requestRecord.job, prepayEvidenceJobIds.has(requestRecord.job.id)) : requestRecord.job,
     };
     return NextResponse.json(safeRequestRecord, { status: result.created ? 201 : 200 });
   } catch (error) {

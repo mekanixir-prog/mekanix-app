@@ -112,6 +112,16 @@ beforeEach(() => {
 });
 
 describe("GET /api/prepay/status", () => {
+  it("blocks customer prepayment before reading the body or touching the database", async () => {
+    const body = vi.fn(async () => ({ jobId: "job-1", method: "card", cardNumber: "4111111111111111" }));
+    const requestWithBody = Object.assign(new Request("https://mekanix.test/api/prepay", { method: "POST" }), { json: body }) as Request;
+    const response = await POST(requestWithBody);
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ code: "PREPAY_SETTLEMENT_NOT_IMPLEMENTED" });
+    expect(body).not.toHaveBeenCalled();
+    expect(mocks.participant).not.toHaveBeenCalled();
+    expect(mocks.db).not.toHaveBeenCalled();
+  });
   it.each(["TECHNICIAN", "FLEET_MANAGER", "PARTNER"] as const)(
     "denies %s from initiating the customer prepay simulator before participant or DB lookup",
     async (role) => {
@@ -127,20 +137,14 @@ describe("GET /api/prepay/status", () => {
     },
   );
 
-  it("reports COMMITTED only when the job and all four financial rows reconcile", async () => {
+  it("does not call legacy simulator wallet rows a committed payment without a verified receipt and customer advance", async () => {
     mocks.db.mockResolvedValue(makeDb());
     const response = await GET(request());
-    expect(response.status).toBe(200);
+    expect(response.status).toBe(409);
     expect(await response.json()).toMatchObject({
-      state: "COMMITTED",
-      prepay: {
-        jobId: "job-1",
-        inspectionFee: "600",
-        travelFee: "400",
-        commission: "100",
-        net: "900",
-        financialUnitStatus: "VERIFIED_IRR",
-      },
+      state: "RECONCILIATION_REQUIRED",
+      recordedFinancialRows: 4,
+      reason: "PROVIDER_RECEIPT_AND_CUSTOMER_ADVANCE_NOT_VERIFIED",
     });
   });
 
@@ -180,6 +184,6 @@ describe("GET /api/prepay/status", () => {
     mocks.db.mockResolvedValue(db);
     const response = await GET(request());
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ state: "NOT_COMMITTED", retryAllowed: true });
+    expect(await response.json()).toMatchObject({ state: "NOT_COMMITTED", retryAllowed: false });
   });
 });

@@ -9,6 +9,7 @@ import { getCommercialPolicyInvoiceSnapshot } from "@/lib/commercial-policy-invo
 import { estimateTravelDistanceKm, serviceCodeFromCategory } from "@/lib/job-invoice-pricing";
 import { maskInvoiceMoney } from "@/lib/money/read-provenance";
 import { assertAtomicInvoiceInput, type AtomicInvoiceInput } from "@/lib/job-status-atomic";
+import { inspectLegacyPrepayEvidence } from "@/lib/prepay-reconciliation";
 
 const FULL_INCLUDE = {
   job: {
@@ -37,6 +38,16 @@ export async function GET(req: Request) {
 
   const db = await getDbForLib();
   const inv = await db.invoice.findUnique({ where: { jobId }, include: FULL_INCLUDE });
+  if (inv?.job) {
+    const prepayEvidence = await inspectLegacyPrepayEvidence(db, inv.jobId, inv.job.prepayPaid === true);
+    if (prepayEvidence.required) {
+      return NextResponse.json({
+        error: "سابقه پیش‌پرداخت قدیمی باید پیش از نمایش مبلغ قابل پرداخت با رسید و اعتبار مشتری تطبیق داده شود",
+        code: "PREPAY_RECONCILIATION_REQUIRED",
+        reason: prepayEvidence.reason,
+      }, { status: 409 });
+    }
+  }
   return NextResponse.json(inv ? maskInvoiceMoney(inv) : null);
 }
 
@@ -91,7 +102,21 @@ export async function POST(req: Request) {
     where: { jobId },
     include: FULL_INCLUDE,
   });
-  if (existingInvoice) return NextResponse.json(maskInvoiceMoney(existingInvoice));
+  if (existingInvoice) {
+    const prepayEvidence = await inspectLegacyPrepayEvidence(
+      db,
+      existingInvoice.jobId,
+      existingInvoice.job?.prepayPaid === true,
+    );
+    if (prepayEvidence.required) {
+      return NextResponse.json({
+        error: "سابقه پیش‌پرداخت قدیمی باید پیش از نمایش یا استفاده از فاکتور با رسید و اعتبار مشتری تطبیق داده شود",
+        code: "PREPAY_RECONCILIATION_REQUIRED",
+        reason: prepayEvidence.reason,
+      }, { status: 409 });
+    }
+    return NextResponse.json(maskInvoiceMoney(existingInvoice));
+  }
 
   const job = await db.job.findUnique({
     where: { id: jobId },
@@ -103,6 +128,14 @@ export async function POST(req: Request) {
     },
   });
   if (!job) return NextResponse.json({ error: "کار یافت نشد" }, { status: 404 });
+  const prepayEvidence = await inspectLegacyPrepayEvidence(db, job.id, job.prepayPaid === true);
+  if (prepayEvidence.required) {
+    return NextResponse.json({
+      error: "سابقه پیش‌پرداخت قدیمی باید پیش از صدور فاکتور با رسید و اعتبار مشتری تطبیق داده شود",
+      code: "PREPAY_RECONCILIATION_REQUIRED",
+      reason: prepayEvidence.reason,
+    }, { status: 409 });
+  }
   if (!areJobPartPriceSourcesVerified(job.parts)) {
     return NextResponse.json(
       { error: "واحد قیمت قطعات قدیمی هنوز به ریال تطبیق داده نشده است؛ صدور فاکتور پس از تأیید سوابق قطعات فعال می‌شود", code: "JOB_PART_CURRENCY_UNVERIFIED" },
@@ -228,7 +261,21 @@ export async function POST(req: Request) {
       where: { jobId },
       include: FULL_INCLUDE,
     }).catch(() => null);
-    if (racedInvoice) return NextResponse.json(maskInvoiceMoney(racedInvoice));
+    if (racedInvoice) {
+      const prepayEvidence = await inspectLegacyPrepayEvidence(
+        db,
+        racedInvoice.jobId,
+        racedInvoice.job?.prepayPaid === true,
+      );
+      if (prepayEvidence.required) {
+        return NextResponse.json({
+          error: "سابقه پیش‌پرداخت قدیمی باید پیش از نمایش یا استفاده از فاکتور با رسید و اعتبار مشتری تطبیق داده شود",
+          code: "PREPAY_RECONCILIATION_REQUIRED",
+          reason: prepayEvidence.reason,
+        }, { status: 409 });
+      }
+      return NextResponse.json(maskInvoiceMoney(racedInvoice));
+    }
     throw error;
   }
 

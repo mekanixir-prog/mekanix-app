@@ -15,6 +15,8 @@ const mocks = vi.hoisted(() => ({
   serviceCode: vi.fn(),
   travelDistance: vi.fn(),
   transition: vi.fn(),
+  walletTransactionFindUnique: vi.fn(),
+  walletLedgerFindUnique: vi.fn(),
 }));
 vi.mock("@/lib/api-helpers", () => ({ requireAuth: mocks.auth }));
 vi.mock("@/lib/auth", () => ({
@@ -24,6 +26,8 @@ vi.mock("@/lib/auth", () => ({
 vi.mock("@/lib/db-access", () => ({
   getDbForLib: vi.fn(async () => ({
     job: { findUnique: mocks.jobFindUnique },
+    walletTransaction: { findUnique: mocks.walletTransactionFindUnique },
+    walletLedger: { findUnique: mocks.walletLedgerFindUnique },
     platformSetting: { findUnique: vi.fn().mockResolvedValue(null) },
     notification: { create: mocks.notificationCreate },
     message: { create: mocks.messageCreate },
@@ -117,9 +121,42 @@ beforeEach(() => {
   mocks.serviceCode.mockReturnValue("diagnostic");
   mocks.travelDistance.mockReturnValue(0);
   mocks.transition.mockResolvedValue(undefined);
+  mocks.walletTransactionFindUnique.mockResolvedValue(null);
+  mocks.walletLedgerFindUnique.mockResolvedValue(null);
 });
 
 describe("job status approval estimate uses the fixed rate card", () => {
+  it("blocks the approval estimate when a legacy prepayment marker exists", async () => {
+    mocks.jobFindUnique.mockReset().mockResolvedValueOnce({
+      ...beforeJob,
+      prepayPaid: true,
+    });
+
+    const response = await PATCH(request({ status: "WAITING_APPROVAL" }), {
+      params: Promise.resolve({ id: "job-1" }),
+    });
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: "PREPAY_RECONCILIATION_REQUIRED" });
+    expect(mocks.calculatePrice).not.toHaveBeenCalled();
+    expect(mocks.transition).not.toHaveBeenCalled();
+  });
+
+  it("blocks status transitions when orphan legacy prepayment rows exist without the marker", async () => {
+    mocks.walletTransactionFindUnique.mockResolvedValueOnce({ id: "orphan-prepay-row" });
+
+    const response = await PATCH(request({ status: "REJECTED" }), {
+      params: Promise.resolve({ id: "job-1" }),
+    });
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({
+      code: "PREPAY_RECONCILIATION_REQUIRED",
+      reason: "ORPHAN_LEGACY_PREPAY_RECORDS",
+    });
+    expect(mocks.transition).not.toHaveBeenCalled();
+  });
+
   it("fails closed when commercial pricing policy is not approved", async () => {
     mocks.policyApproved.mockReturnValueOnce(false);
     const response = await PATCH(request({ status: "WAITING_APPROVAL" }), {

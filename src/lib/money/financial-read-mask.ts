@@ -181,36 +181,64 @@ export function maskWalletFinancialData<T extends object>(wallet: T): T {
   return { ...masked, transactions, withdrawals } as T;
 }
 
-function maskInvoiceFields<T extends object>(invoice: T): T {
+function maskInvoiceFields<T extends object>(invoice: T, forceQuarantine = false): T {
   const source = invoice as FinancialRecord;
-  const masked = maskFinancialFields(invoice, INVOICE_FIELDS, "currency");
+  const invoiceForMask = forceQuarantine
+    ? { ...source, financialUnitStatus: "QUARANTINED" }
+    : invoice;
+  const masked = maskFinancialFields(invoiceForMask as T, INVOICE_FIELDS, "currency");
   if (!source.payment || typeof source.payment !== "object") return masked;
+  const payment = source.payment as FinancialRecord;
+  const paymentForMask = forceQuarantine
+    ? { ...payment, financialUnitStatus: "QUARANTINED" }
+    : payment;
   return {
     ...masked,
-    payment: maskFinancialFields(source.payment as FinancialRecord, ["amount"], "currency"),
+    payment: maskFinancialFields(paymentForMask, ["amount"], "currency"),
   } as T;
 }
 
-export function maskJobFinancialData<T extends object>(job: T): T {
+
+
+export function maskJobFinancialData<T extends object>(job: T, legacyPrepayReconciliationRequired = false): T {
   const source = job as FinancialRecord;
-  const masked = maskFinancialFields(job, JOB_FIELDS);
+  const jobForMask = legacyPrepayReconciliationRequired
+    ? { ...source, financialUnitStatus: "QUARANTINED" }
+    : job;
+  const masked = maskFinancialFields(jobForMask as T, JOB_FIELDS);
   const technician = source.technician && typeof source.technician === "object"
-    ? maskFinancialFields(source.technician as FinancialRecord, TECHNICIAN_FEE_FIELDS)
+    ? maskFinancialFields(
+        legacyPrepayReconciliationRequired
+          ? { ...(source.technician as FinancialRecord), financialUnitStatus: "QUARANTINED" }
+          : source.technician as FinancialRecord,
+        TECHNICIAN_FEE_FIELDS,
+      )
     : source.technician;
   const parts = Array.isArray(source.parts)
-    ? source.parts.map((part) => maskFinancialFields(part as FinancialRecord, ["unitPrice"]))
+    ? source.parts.map((part) => maskFinancialFields(
+        legacyPrepayReconciliationRequired
+          ? { ...(part as FinancialRecord), financialUnitStatus: "QUARANTINED" }
+          : part as FinancialRecord,
+        ["unitPrice"],
+      ))
     : source.parts;
   const invoice = source.invoice && typeof source.invoice === "object"
-    ? maskInvoiceFields(source.invoice as FinancialRecord)
+    ? maskInvoiceFields(source.invoice as FinancialRecord, legacyPrepayReconciliationRequired)
     : source.invoice;
-  return { ...masked, technician, parts, invoice } as T;
+  return {
+    ...masked,
+    technician,
+    parts,
+    invoice,
+    ...(legacyPrepayReconciliationRequired ? { prepayReconciliationRequired: true } : {}),
+  } as T;
 }
 
-export function maskInvoiceFinancialData<T extends object>(invoice: T): T {
+export function maskInvoiceFinancialData<T extends object>(invoice: T, legacyPrepayReconciliationRequired = false): T {
   const source = invoice as FinancialRecord;
-  const masked = maskInvoiceFields(invoice);
+  const masked = maskInvoiceFields(invoice, legacyPrepayReconciliationRequired);
   const job = source.job && typeof source.job === "object"
-    ? maskJobFinancialData(source.job as FinancialRecord)
+    ? maskJobFinancialData(source.job as FinancialRecord, legacyPrepayReconciliationRequired)
     : source.job;
   return { ...masked, job } as T;
 }

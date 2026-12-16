@@ -28,7 +28,11 @@ vi.mock("@/lib/db-access", () => ({
     job: { findUnique: mocks.jobFind },
     notification: { create: mocks.notificationCreate },
     message: { create: mocks.messageCreate },
-    walletTransaction: { updateMany: vi.fn() },
+    walletTransaction: {
+      updateMany: vi.fn(),
+      findUnique: vi.fn().mockResolvedValue(null),
+    },
+    walletLedger: { findUnique: vi.fn().mockResolvedValue(null) },
     platformSetting: { findUnique: mocks.taxFind },
   }),
 }));
