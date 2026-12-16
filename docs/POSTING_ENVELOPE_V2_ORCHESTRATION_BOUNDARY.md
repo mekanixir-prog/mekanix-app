@@ -18,14 +18,15 @@ Contract implementation only. This document and `src/lib/finance/posting-envelop
 `postPostingEnvelopeV2` performs the following sequence:
 
 1. Validate and canonicalize the untrusted input. Invalid input stops here.
-2. Check that the posting event type and source type are enabled.
+2. Check that `postingKey` equals the closed deterministic derivation `posting-v2:${encodeURIComponent(sourceEventKey)}`. The source event key is still untrusted at this point; the source guard below must bind it to the trusted immutable source snapshot before any adapter call.
+3. Check that the posting event type and source type are enabled.
 3. Ask the trusted policy registry whether this event requires a policy and, if supplied, whether its exact policy version and content digest are valid and active. A null policy is not automatically rejected: the registry decides whether the event is policy-neutral.
-4. Verify that the source snapshot exists, that its immutable version matches, and that `sourceEventKey` is bound to that source snapshot.
-5. If this is a reversal, verify the referenced journal is a valid reversal target, is not the current journal, and has not already been reversed. The trusted guard owns these checks because the pure envelope does not know the adapter-generated journal ID.
-6. Validate every journal account code against the active chart/account registry.
-7. Validate every outbox event type and schema version against the publication registry.
-8. Each successful guard returns an opaque proof containing the checked subject and registry/source revision.
-9. Only after every guard passes, invoke the adapter once with the canonical envelope, exact canonical identity string, posting key, source event key and all guard proofs.
+5. Verify that the source snapshot exists, that its immutable version matches, and that `sourceEventKey` is bound to that source snapshot.
+6. If this is a reversal, the trusted guard verifies the referenced journal is an eligible target and has not already been reversed. The adapter must additionally compare the reversal target with the journal ID it generated for this attempt and reject a self-reference before persistence.
+7. Validate every journal account code against the active chart/account registry.
+8. Validate every outbox event type and schema version against the publication registry.
+9. Each successful guard returns an opaque proof containing the checked subject and registry/source revision.
+10. Only after every guard passes, invoke the adapter once with the canonical envelope, exact canonical identity string, posting key, source event key and all guard proofs.
 
 Each proof is bound to the exact requested subject, not merely to a guard category: event type + source type; policy ID + version + content digest (or the explicit policy-neutral event key); source type + ID + snapshot version + source event key; reversal journal ID; journal line identity + account + source reference; or the derived outbox event key. The service rejects a proof whose subject key differs from the request before the adapter is called. The adapter must still revalidate the proof revision inside the write transaction/batch.
 
@@ -40,6 +41,8 @@ The adapter owns the database transaction and must persist the journal and all c
 - verify persisted line count and exact debit/credit totals;
 - conditionally transition that same header to `POSTED`;
 - insert all outbox events in `PENDING` state in the same transaction/batch;
+- on replay, compare the exact persisted journal ID, ordered line identities/accounts/sides/IRR amounts/source references and ordered outbox event keys/types/schema/aggregate/payload bytes with the canonical envelope; counts and totals alone are insufficient;
+- reject a reversal whose target equals the adapter-generated journal ID before any journal or outbox write;
 - commit only if every write and invariant check succeeds.
 
 The adapter must not append to an existing `DRAFT`. A retry against an incomplete existing record returns `INCOMPLETE_EXISTING` and fails closed.
@@ -71,13 +74,15 @@ The canonical identity is the exact canonical V2 string, not a cryptographic dig
 Implemented:
 - dependency-injected orchestration function;
 - explicit guard interfaces, typed failure codes and versioned guard proofs;
-- canonicalization before registry checks;
+- canonicalization before registry checks, with JSON numeric payload values restricted to safe integers (financial amounts remain decimal strings);
+- deterministic source-event-derived posting-key validation before guard orchestration;
 - guard-before-adapter sequencing;
 - stable adapter outcome mapping;
-- unit tests for ordering, early rejection, policy-neutral events, reversal validation, idempotency outcomes and exact IRR string preservation.
+- unit tests for ordering, early rejection, policy-neutral events, source-derived posting identity, reversal validation, idempotency outcomes and exact IRR string preservation.
 
 Test-only adapter conformance evidence:
 - the isolated PostgreSQL integration test invokes the orchestration service with a test-only adapter;
+- PostgreSQL and Wrangler local-D1 replay probes compare exact persisted journal lines and outbox payload contents, and reject adapter-generated self-reversal;
 - that adapter re-reads every supplied guard proof revision with row locks inside the same transaction, before the journal header, lines or outbox are written;
 - a fresh revision commits the isolated journal + outbox fixture, while a revision changed after guard approval returns `GUARD_PROOF_STALE` and leaves all three fixture tables empty;
 - a coordinated concurrent-update probe holds the proof-row `FOR SHARE` locks after revalidation, attempts a revision update from a second transaction with a bounded PostgreSQL `lock_timeout`, and verifies that the updater is blocked until the journal + outbox transaction finishes. The committed fixture retains the revision that was checked.
