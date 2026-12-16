@@ -147,7 +147,8 @@ export type PostingEnvelopeV2ServiceResult =
         | "SOURCE_EVENT_CONFLICT"
         | "PERSISTED_INVARIANT_VIOLATION"
         | "UNSUPPORTED_STORAGE_CAPABILITY"
-        | "GUARD_PROOF_STALE";
+        | "GUARD_PROOF_STALE"
+        | "INVALID_POSTING_KEY";
       retryable?: true;
     };
 
