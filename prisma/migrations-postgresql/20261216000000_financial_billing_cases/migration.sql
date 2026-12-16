@@ -70,7 +70,6 @@ FROM "PaymentReceipt" pr
 WHERE pr."id" = ca."receiptId";
 ALTER TABLE "CustomerAdvance" ALTER COLUMN "billingCaseId" SET NOT NULL;
 ALTER TABLE "CustomerAdvance" DROP COLUMN "invoiceId";
-ALTER TABLE "CustomerAdvance" ALTER COLUMN "invoiceId" DROP NOT NULL;
 ALTER TABLE "CustomerAdvance" ADD CONSTRAINT "CustomerAdvance_billingCaseId_fkey"
   FOREIGN KEY ("billingCaseId") REFERENCES "BillingCase"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 CREATE INDEX "CustomerAdvance_billingCaseId_createdAt_idx" ON "CustomerAdvance"("billingCaseId", "createdAt");
