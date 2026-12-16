@@ -102,12 +102,15 @@ Implementation phases:
 - Added `src/lib/finance/advance-application.ts`: pure BigInt/string calculation for maximum or partial application, verified payment totals, active prior applications, provider-confirmed refunds, remaining invoice due and excess customer credit. It is not connected to persistence or API routes and does not provide concurrency control.
 
 ### Phase B — Additive persistence design (owner authorization received 2026-12-15)
-- [x] Add provider-portable Prisma models for verified receipts, customer advances, invoice-payment applications, advance applications and confirmed advance refunds.
+- [x] Add provider-portable Prisma models for BillingCase, verified receipts, customer advances, invoice-payment applications, advance applications and confirmed advance refunds.
+- [x] Resolve the pre-invoice identity mismatch: BillingCase is unique per Job, can exist before Invoice, and later links to the final Invoice; PaymentReceipt and CustomerAdvance require BillingCase but allow a null invoiceId for advances.
 - [x] Preserve all legacy Decimal columns and rows; no Decimal-to-BigInt cast or historical backfill.
 - [x] Add additive SQLite/D1 and PostgreSQL migrations with restrictive foreign keys, unique identities/idempotency keys, IRR-only receipt currency, positive safe-integer checks and provider-purpose constraints.
 - [x] Add an isolated Wrangler local-D1 migration/constraint probe and wire it into Cloudflare Build CI; PostgreSQL CI applies the full PostgreSQL migration track to its ephemeral database.
+- [x] Add separate SQLite/D1 and PostgreSQL BillingCase forward migrations, including legacy receipt/advance association through Invoice → Job → ServiceRequest → Customer.
 - [x] Add PostgreSQL negative behavioral tests for receipt/advance amount, safe-integer, currency, enum, uniqueness and all foreign-key constraints on the ephemeral CI database.
 - [x] Review exact-head CI results on the final integrated branch (`c49ce460d9f5d8efc1656af8683d70c6cbac333b`): CI, Production Readiness, PostgreSQL CI, Cloudflare Build, Docker E2E, CodeQL and Secret Scan all succeeded.
+- [ ] Validate the BillingCase forward migration on both CI database engines and exact-head schema generation.
 - [ ] Implement server-side provider verification and transactional receipt classification/application services; the new tables are not yet wired to API routes.
 
 ### Phase C — Receipt and advance services
@@ -172,4 +175,4 @@ This plan branch may contain source audits, pure domain contracts, tests, docume
 
 The owner explicitly authorized additive Prisma schema and non-production SQLite/D1 + PostgreSQL migration implementation on 2026-12-15. This authorization does not permit applying migrations to production or shared databases. Historical data conversion/backfill requires separate authorization. Production migrations, production data access, provider activation, payout, refund, money movement, merge and deployment are separate actions and are not authorized by this plan.
 
-**Current implementation state:** Additive receipt/advance schema and D1/PostgreSQL test migrations are integrated. Legacy prepayment bypasses are contained across invoice idempotency/race returns, invoice PATCH, job status and nested Job/Service Request read models. Posting V2 is a pure validator/orchestration boundary with test-only D1/PostgreSQL adapters; no production receipt, advance, settlement, journal or refund service/API is connected. **Current release decision:** OPEN / DRAFT / NO-GO. Green CI is test evidence, not production verification or merge approval.
+**Current implementation state:** Additive receipt/advance schema plus the BillingCase identity and forward migrations are implemented on the financial working branch. D1 fixtures now cover legacy invoice-linked row association and pre-invoice advance creation followed by later invoice linkage; PostgreSQL tests cover the same pre-invoice lifecycle. These changes remain unverified until exact-head CI succeeds. Legacy prepayment bypasses remain fail-closed across invoice idempotency/race returns, invoice PATCH, job status and nested Job/Service Request read models. Posting V2 is a pure validator/orchestration boundary with test-only D1/PostgreSQL adapters; no production receipt, advance, settlement, journal or refund service/API is connected. **Current release decision:** OPEN / DRAFT / NO-GO. Green CI is test evidence, not production verification or merge approval.
