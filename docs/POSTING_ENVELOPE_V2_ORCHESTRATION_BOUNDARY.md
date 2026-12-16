@@ -20,7 +20,7 @@ Contract implementation only. This document and `src/lib/finance/posting-envelop
 1. Validate and canonicalize the untrusted input. Invalid input stops here.
 2. Check that `postingKey` equals the closed deterministic derivation `posting-v2:${encodeURIComponent(sourceEventKey)}`. The source event key is still untrusted at this point; the source guard below must bind it to the trusted immutable source snapshot before any adapter call.
 3. Check that the posting event type and source type are enabled.
-3. Ask the trusted policy registry whether this event requires a policy and, if supplied, whether its exact policy version and content digest are valid and active. A null policy is not automatically rejected: the registry decides whether the event is policy-neutral.
+4. Ask the trusted policy registry whether this event requires a policy and, if supplied, whether its exact policy version and content digest are valid and active. A null policy is not automatically rejected: the registry decides whether the event is policy-neutral.
 5. Verify that the source snapshot exists, that its immutable version matches, and that `sourceEventKey` is bound to that source snapshot.
 6. If this is a reversal, the trusted guard verifies the referenced journal is an eligible target and has not already been reversed. The adapter must additionally compare the reversal target with the journal ID it generated for this attempt and reject a self-reference before persistence.
 7. Validate every journal account code against the active chart/account registry.
