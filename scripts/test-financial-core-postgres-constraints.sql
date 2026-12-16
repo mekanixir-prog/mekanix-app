@@ -52,10 +52,10 @@ INSERT INTO "PaymentReceipt" (
 );
 
 INSERT INTO "CustomerAdvance" (
-  "id", "receiptId", "customerId", "billingCaseId", "invoiceId"
+  "id", "receiptId", "customerId", "billingCaseId"
 ) VALUES (
   'fin-core-ci-advance', 'fin-core-ci-receipt-advance', 'fin-core-ci-customer',
-  'fin-core-ci-billing-case', NULL
+  'fin-core-ci-billing-case'
 );
 
 -- The invoice is issued later and linked to the exact same BillingCase.
