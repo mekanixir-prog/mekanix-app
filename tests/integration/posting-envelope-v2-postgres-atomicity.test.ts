@@ -10,6 +10,7 @@ import { PrismaClient } from "@prisma/client";
 import {
   canonicalizePostingEnvelopeV2,
   deriveOutboxEventKeyV2,
+  derivePostingKeyV2,
   type PostingEnvelopeV2,
 } from "@/lib/finance/posting-envelope-v2";
 import {
@@ -38,7 +39,8 @@ type RawDb = RawTx & {
 const prisma = new PrismaClient() as unknown as RawDb;
 
 function makeEnvelope(label: string, amountIrr = "9007199254740991"): PostingEnvelopeV2 {
-  const postingKey = "posting-v2:" + runId + ":" + label;
+  const sourceEventKey = "source-event:" + runId + ":" + label;
+  const postingKey = derivePostingKeyV2(sourceEventKey);
   const firstType = "SETTLEMENT_POSTED";
   const secondType = "TECHNICIAN_ALLOCATION_READY";
   return {
@@ -46,7 +48,7 @@ function makeEnvelope(label: string, amountIrr = "9007199254740991"): PostingEnv
     canonicalSchemaVersion: 2,
     posting: {
       postingKey,
-      sourceEventKey: "source-event:" + runId + ":" + label,
+      sourceEventKey,
       eventType: "INVOICE_SETTLEMENT",
       source: {
         type: "InvoiceSnapshot",
@@ -357,7 +359,7 @@ describe.skipIf(!isPostgres)("Posting Envelope V2 PostgreSQL atomic journal + ou
     try {
       await prisma.$executeRawUnsafe(
         'DELETE FROM "PostingV2TestHeader" WHERE "postingKey" LIKE $1',
-        "posting-v2:" + runId + ":%",
+        "source-event:" + runId + ":%",
       );
       await prisma.$executeRawUnsafe(
         'DELETE FROM "PostingV2TestGuardRevision" WHERE "runId"=$1',
