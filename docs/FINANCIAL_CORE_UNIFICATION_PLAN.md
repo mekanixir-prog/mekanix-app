@@ -1,7 +1,7 @@
 # MEKANIX — Financial Core Unification Plan
 
-**Status:** Active implementation plan on `feat/financial-core-unification`.
-**Baseline:** `fix/prepay-receipt-credit-safety-gate` at `afbabcc5235b499c809a546bbf7cb4439189d914` (PR #288 head).
+**Status:** Integrated financial-core branch on `feat/financial-core-unification-final`.
+**Baseline:** `fix/prepay-receipt-credit-safety-gate` at `34d33a1f44f30ce8cfa6ea70b9243d7d1585f25d` (latest verified PR #288 head). The integrated branch compares 42 commits ahead / 0 behind this baseline.
 **Scope:** Unify the financial source of truth and implementation sequence across the current PR stack. This document does not authorize production operations, a production migration, historical backfill, provider activation, payout, refund, money movement, merge or deployment.
 
 ## 1. Canonical branch strategy
@@ -13,7 +13,7 @@ PR #186  fix/financial-release-candidate-2026-11-14
    └─ PR #246  fix/financial-display-irr-only
        └─ PR #259  security/admin-sensitive-mutations-audit-irr
            └─ PR #288  fix/prepay-receipt-credit-safety-gate
-               └─ feat/financial-core-unification  (this work)
+               └─ feat/financial-core-unification-final  (this integrated work)
 ```
 
 Why this baseline:
@@ -26,14 +26,14 @@ Why this baseline:
 
 | PR | Branch | Current role | Integration decision |
 |---|---|---|---|
-| #268 | `docs/invoice-settlement-refund-contract` | Owner rules, settlement/refund contract, schema portability and V2 contracts | Use as the documentation source; reconcile into this plan branch after checking the exact diff |
-| #277 | `fix/prisma-d1-bigint-typescript` | V1 journal validator, isolated atomicity and BigInt adapter probes | Reuse domain/tests selectively; not an application receipt/settlement writer |
-| #280 | `feat/posting-envelope-v2-pure-main` | V2 pure envelope and isolated D1/PostgreSQL atomicity harness | Reuse after exact-head diff and dependency review; test harness only |
-| #282 | `feat/posting-envelope-v2-orchestration-boundary` | V2 orchestration and test-only PostgreSQL proof-revision locking | Reuse after reconciling its base with the latest #280 head; not a production adapter |
-| #283 | `security/main-transitive-dependency-refresh` | Main-based dependency override/lock refresh | Keep separate until exact lockfile and dependency graph comparison proves it is needed; do not blindly stack it |
-| #288 | `fix/prepay-receipt-credit-safety-gate` | Current selected application baseline and legacy prepayment containment | Parent of this implementation branch |
+| #268 | `docs/invoice-settlement-refund-contract` | Owner rules, settlement/refund, portability and V2 contracts | Documentation reconciled into this branch; superseded |
+| #277 | `fix/prisma-d1-bigint-typescript` | V1 journal prototype plus isolated BigInt probes | BigInt probes retained; V1 journal code intentionally not carried forward because V2 supersedes it |
+| #280 | `feat/posting-envelope-v2-pure-main` | V2 pure envelope and isolated D1/PostgreSQL harness | V2 source, D1 harness and tests integrated and hardened; superseded |
+| #282 | `feat/posting-envelope-v2-orchestration-boundary` | V2 orchestration and test-only PostgreSQL proof-revision locking | Orchestration and test-only adapter integrated and hardened; superseded |
+| #283 | `security/main-transitive-dependency-refresh` | Dependency overrides/lock refresh | Overrides already present in the selected base; lockfile regenerated with Bun and audited; superseded |
+| #288 | `fix/prepay-receipt-credit-safety-gate` | Selected application baseline and legacy prepayment containment | Parent of this integrated branch |
 
-PR #280 is based on `main`; its current head is 20 commits ahead of main. #282 was created from an earlier #280 base SHA: comparing current #280 head with #282 shows a diverged graph (26 commits on #282's side and 2 commits on the current #280 side). Do not merge these branches blindly. The V2 source, service, test harness, unit tests, PostgreSQL test and docs have now been selectively copied into this integration branch; the dependency manifests and lockfile were deliberately retained from #288 because the lockfile content is already identical and #288 has the broader approved security overrides.
+The related branches were reconciled by file content, not blindly merged. Their selected changes are now in this branch. PR #277's older V1 journal implementation is intentionally excluded: it is an isolated prototype, not used by application routes, and V2 is the selected contract. Its Prisma BigInt compatibility probes are retained. #283's override values are already present in the #288 base; its old lockfile was not copied. Bun regenerated the selected lockfile with `bun audit fix`, and the moderate-level audit passed. PR #289 was 19 commits behind its base; this branch was rebuilt directly from the latest #288 head, preserving a clean 42-ahead / 0-behind comparison. No force-push or merge was used.
 
 ## 2. One financial source of truth
 
@@ -92,7 +92,7 @@ RefundAttempt → RefundConfirmation → compensating journal (when confirmed)
 Implementation phases:
 
 ### Phase A — Domain and API contracts (before schema)
-- Imported the schema-neutral Posting Envelope V2 validator/canonicalizer, orchestration boundary, unit tests, isolated Wrangler local-D1 harness, test-owned PostgreSQL atomicity/concurrency test and V2 orchestration note from #280/#282. The harnesses remain test-only and are not connected to application routes or production registries.
+- Integrated the schema-neutral Posting Envelope V2 validator/canonicalizer, orchestration boundary, unit tests, isolated Wrangler local-D1 harness, test-owned PostgreSQL atomicity/concurrency test and V2 contract notes from #280/#282. The posting key is checked against the deterministic `posting-v2:${encodeURIComponent(sourceEventKey)}` derivation; payload JSON numbers are safe integers only, while money remains decimal-string IRR. Test adapters reject self-reversal against the adapter-generated journal ID and verify exact persisted journal-line and outbox payload contents on replay. The harnesses remain test-only and are not connected to application routes or production registries.
 - Imported #277's isolated Prisma BigInt compatibility probes (generated PrismaD1 client on Wrangler local D1 and a generated PostgreSQL test client). CI now generates the test-only PostgreSQL client; Cloudflare Build runs the real PrismaD1 local-D1 round-trip probe. These do not change the application Prisma schema or prove production data compatibility.
 - Freeze shared types, state transitions, error taxonomy, identity rules and idempotency namespaces.
 - Define provider adapter ports without activating a provider.
@@ -106,7 +106,8 @@ Implementation phases:
 - [x] Preserve all legacy Decimal columns and rows; no Decimal-to-BigInt cast or historical backfill.
 - [x] Add additive SQLite/D1 and PostgreSQL migrations with restrictive foreign keys, unique identities/idempotency keys, IRR-only receipt currency, positive safe-integer checks and provider-purpose constraints.
 - [x] Add an isolated Wrangler local-D1 migration/constraint probe and wire it into Cloudflare Build CI; PostgreSQL CI applies the full PostgreSQL migration track to its ephemeral database.
-- [ ] Review exact-head CI results and add equivalent synthetic constraint coverage for PostgreSQL.
+- [x] Add PostgreSQL negative behavioral tests for receipt/advance amount, safe-integer, currency, enum, uniqueness and all foreign-key constraints on the ephemeral CI database.
+- [ ] Review exact-head CI results on the final integrated branch.
 - [ ] Implement server-side provider verification and transactional receipt classification/application services; the new tables are not yet wired to API routes.
 
 ### Phase C — Receipt and advance services
@@ -171,4 +172,4 @@ This plan branch may contain source audits, pure domain contracts, tests, docume
 
 The owner explicitly authorized additive Prisma schema and non-production SQLite/D1 + PostgreSQL migration implementation on 2026-12-15. This authorization does not permit applying migrations to production or shared databases. Historical data conversion/backfill requires separate authorization. Production migrations, production data access, provider activation, payout, refund, money movement, merge and deployment are separate actions and are not authorized by this plan.
 
-**Current implementation state:** Additive receipt/advance persistence schema and test migrations are committed to this Draft branch; no service/API is connected yet. **Current release decision:** OPEN / DRAFT / NO-GO. Green CI is test evidence, not production verification or merge approval.
+**Current implementation state:** Additive receipt/advance schema and D1/PostgreSQL test migrations are integrated. Legacy prepayment bypasses are contained across invoice idempotency/race returns, invoice PATCH, job status and nested Job/Service Request read models. Posting V2 is a pure validator/orchestration boundary with test-only D1/PostgreSQL adapters; no production receipt, advance, settlement, journal or refund service/API is connected. **Current release decision:** OPEN / DRAFT / NO-GO. Green CI is test evidence, not production verification or merge approval.
