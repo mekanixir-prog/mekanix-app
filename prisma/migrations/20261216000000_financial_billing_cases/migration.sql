@@ -60,13 +60,11 @@ CREATE TABLE "new_CustomerAdvance" (
   "receiptId" TEXT NOT NULL,
   "customerId" TEXT NOT NULL,
   "billingCaseId" TEXT NOT NULL,
-  "invoiceId" TEXT,
   "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT "CustomerAdvance_pkey" PRIMARY KEY ("id"),
   CONSTRAINT "CustomerAdvance_receiptId_fkey" FOREIGN KEY ("receiptId") REFERENCES "new_PaymentReceipt"("id") ON DELETE RESTRICT ON UPDATE CASCADE,
   CONSTRAINT "CustomerAdvance_customerId_fkey" FOREIGN KEY ("customerId") REFERENCES "Customer"("id") ON DELETE RESTRICT ON UPDATE CASCADE,
-  CONSTRAINT "CustomerAdvance_billingCaseId_fkey" FOREIGN KEY ("billingCaseId") REFERENCES "BillingCase"("id") ON DELETE RESTRICT ON UPDATE CASCADE,
-  CONSTRAINT "CustomerAdvance_invoiceId_fkey" FOREIGN KEY ("invoiceId") REFERENCES "Invoice"("id") ON DELETE RESTRICT ON UPDATE CASCADE
+  CONSTRAINT "CustomerAdvance_billingCaseId_fkey" FOREIGN KEY ("billingCaseId") REFERENCES "BillingCase"("id") ON DELETE RESTRICT ON UPDATE CASCADE
 );
 
 CREATE TABLE "new_InvoicePaymentApplication" (
@@ -125,13 +123,13 @@ SELECT pr."id", pr."customerId",
 FROM "PaymentReceipt" pr
 LEFT JOIN "BillingCase" bc ON bc."invoiceId" = pr."invoiceId";
 
-INSERT INTO "new_CustomerAdvance" ("id", "receiptId", "customerId", "billingCaseId", "invoiceId", "createdAt")
+INSERT INTO "new_CustomerAdvance" ("id", "receiptId", "customerId", "billingCaseId", "createdAt")
 SELECT ca."id", ca."receiptId", ca."customerId",
        CASE WHEN ca."customerId" = pr."customerId"
                   AND ca."invoiceId" = bc."invoiceId"
                   AND bc."customerId" = ca."customerId"
             THEN bc."id" ELSE NULL END,
-       NULL, ca."createdAt"
+       ca."createdAt"
 FROM "CustomerAdvance" ca
 LEFT JOIN "PaymentReceipt" pr ON pr."id" = ca."receiptId"
 LEFT JOIN "BillingCase" bc ON bc."invoiceId" = pr."invoiceId";
@@ -160,7 +158,6 @@ CREATE INDEX "PaymentReceipt_invoiceId_purpose_createdAt_idx" ON "PaymentReceipt
 CREATE UNIQUE INDEX "CustomerAdvance_receiptId_key" ON "CustomerAdvance"("receiptId");
 CREATE INDEX "CustomerAdvance_customerId_createdAt_idx" ON "CustomerAdvance"("customerId", "createdAt");
 CREATE INDEX "CustomerAdvance_billingCaseId_createdAt_idx" ON "CustomerAdvance"("billingCaseId", "createdAt");
-CREATE INDEX "CustomerAdvance_invoiceId_createdAt_idx" ON "CustomerAdvance"("invoiceId", "createdAt");
 
 CREATE UNIQUE INDEX "InvoicePaymentApplication_idempotencyKey_key" ON "InvoicePaymentApplication"("idempotencyKey");
 CREATE INDEX "InvoicePaymentApplication_receiptId_createdAt_idx" ON "InvoicePaymentApplication"("receiptId", "createdAt");
