@@ -180,6 +180,39 @@ describe("financial read masking", () => {
     expect(invoice.job.parts[0].unitPrice).toBeNull();
   });
 
+  it("force-quarantines verified nested job, invoice, payment, technician and part amounts for legacy prepay", () => {
+    const job = maskJobFinancialData({
+      id: "job-legacy",
+      financialUnitStatus: "VERIFIED_IRR",
+      inspectionFee: 100,
+      travelFee: 50,
+      platformCommission: 10,
+      netEarnings: 140,
+      technician: { financialUnitStatus: "VERIFIED_IRR", hourlyRate: 80 },
+      parts: [{ financialUnitStatus: "VERIFIED_IRR", unitPrice: 20 }],
+      invoice: {
+        financialUnitStatus: "VERIFIED_IRR",
+        currency: "IRR",
+        total: 200,
+        payment: { financialUnitStatus: "VERIFIED_IRR", currency: "IRR", amount: 200 },
+      },
+    }, true);
+
+    expect(job).toMatchObject({
+      financialUnitStatus: "QUARANTINED",
+      prepayReconciliationRequired: true,
+      inspectionFee: null,
+      travelFee: null,
+      technician: { financialUnitStatus: "QUARANTINED", hourlyRate: null },
+      parts: [{ financialUnitStatus: "QUARANTINED", unitPrice: null }],
+      invoice: {
+        financialUnitStatus: "QUARANTINED",
+        total: null,
+        payment: { financialUnitStatus: "QUARANTINED", amount: null },
+      },
+    });
+  });
+
   it("masks job reads using the same record-level rules", () => {
     const job = maskJobFinancialData({
       id: "job-2",
