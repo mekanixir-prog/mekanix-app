@@ -977,12 +977,14 @@ model AdvanceRefund {
   advanceId                String
   advance                  CustomerAdvance @relation(fields: [advanceId], references: [id], onDelete: Restrict)
   amountIrr                BigInt
-  providerRefundId         String?       @unique
+  provider                 String?
+  providerRefundId         String?
   idempotencyKey           String        @unique
   confirmationEvidenceHash String
   confirmedAt              DateTime
   createdAt                DateTime      @default(now())
 
+  @@unique([provider, providerRefundId])
   @@index([advanceId, confirmedAt])
 }
 
