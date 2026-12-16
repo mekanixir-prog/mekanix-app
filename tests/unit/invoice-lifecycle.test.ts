@@ -372,6 +372,32 @@ describe("PATCH /api/invoices/[id] status transitions", () => {
     expect(mocks.transition).not.toHaveBeenCalled();
   });
 
+  it("blocks customer approval when orphan legacy wallet evidence exists without the job marker", async () => {
+    mocks.auth.mockResolvedValue({ userId: "customer-1", role: "CUSTOMER" });
+    mocks.walletTransactionFindUnique.mockResolvedValueOnce({ id: "orphan-prepay-row" });
+    mocks.invoiceFindUnique.mockResolvedValueOnce({
+      ...existingInvoice,
+      job: {
+        prepayPaid: false,
+        status: "WAITING_APPROVAL",
+        customerApproved: false,
+        updatedAt: new Date("2026-11-07T10:00:00.000Z"),
+        technicianId: "tech-1",
+        requestId: "request-1",
+      },
+    });
+
+    const response = await patchInvoice(patchRequest({ customerApproved: true }), {
+      params: Promise.resolve({ id: "inv-1" }),
+    });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({
+      code: "PREPAY_RECONCILIATION_REQUIRED",
+      reason: "ORPHAN_LEGACY_PREPAY_RECORDS",
+    });
+    expect(mocks.transition).not.toHaveBeenCalled();
+  });
+
   it("rejects customer approval for an unverified invoice without writing the job", async () => {
     mocks.auth.mockResolvedValue({ userId: "customer-1", role: "CUSTOMER" });
     mocks.invoiceFindUnique.mockResolvedValueOnce({
