@@ -79,6 +79,9 @@ This decision document is not implementation completion. The branch remains non-
 - [x] Added the Prisma BillingCase model with a unique Job identity and optional unique link to the eventual Invoice.
 - [x] Added required BillingCase foreign keys to PaymentReceipt and CustomerAdvance; invoice links are nullable for pre-invoice advances.
 - [x] Added separate SQLite/D1 and PostgreSQL forward migrations, including legacy row association through Invoice → Job → ServiceRequest → Customer.
-- [ ] Validate Prisma schema and both migration tracks on exact branch head.
-- [ ] Extend D1 and PostgreSQL integration tests for pre-invoice receipt creation, later invoice linkage, same-case application, and legacy backfill.
-- [ ] Implement transactional BillingCase resolution and verified receipt ingestion; keep prepay endpoint disabled until end-to-end gates pass.
+- [x] Added idempotent BillingCase resolution with Job-owner validation and safe concurrent-create recovery.
+- [x] Bound direct invoice issuance and the atomic Prisma/D1 Job-status invoice transition to the same BillingCase; the D1 path creates the case, inserts the invoice, and links them in one batch.
+- [x] Added unit tests for BillingCase ownership/race handling and D1 integration coverage for atomic BillingCase + invoice creation.
+- [x] Added D1 migration fixtures for legacy backfill and pre-invoice advance creation; added PostgreSQL tests for the pre-invoice advance → invoice-link lifecycle.
+- [ ] Verify all exact-head CI workflows pass, including the D1 migration probe and the new atomic D1 test.
+- [ ] Implement trusted provider verification and transactional receipt ingestion/application; keep prepay endpoint disabled until end-to-end gates pass.
