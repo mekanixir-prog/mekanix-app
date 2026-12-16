@@ -65,6 +65,11 @@ jobs:
         env:
           DATABASE_URL: postgresql://mekanix:mekanix_test@localhost:5432/mekanix_test
       
+      - name: Generate isolated PostgreSQL BigInt test client
+        run: bunx prisma generate --schema prisma/prisma-postgresql-bigint-test.prisma
+        env:
+          DATABASE_URL: postgresql://mekanix:mekanix_test@localhost:5432/mekanix_test
+
       - name: Deploy migrations to PostgreSQL
         run: bunx prisma migrate deploy
         env:
@@ -72,6 +77,16 @@ jobs:
       
       - name: Validate read-only financial provenance inventory against PostgreSQL schema
         run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f scripts/audit-financial-provenance.sql
+        env:
+          DATABASE_URL: postgresql://mekanix:mekanix_test@localhost:5432/mekanix_test
+
+      - name: Assert additive financial receipt and advance schema
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f scripts/assert-financial-core-postgres-schema.sql
+        env:
+          DATABASE_URL: postgresql://mekanix:mekanix_test@localhost:5432/mekanix_test
+
+      - name: Exercise PostgreSQL financial receipt and advance constraints
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f scripts/test-financial-core-postgres-constraints.sql
         env:
           DATABASE_URL: postgresql://mekanix:mekanix_test@localhost:5432/mekanix_test
 
