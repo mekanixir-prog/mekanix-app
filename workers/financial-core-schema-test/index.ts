@@ -70,8 +70,8 @@ export default {
     );
     await run(
       db,
-      'INSERT INTO "AdvanceRefund" ("id","advanceId","amountIrr","providerRefundId","idempotencyKey","confirmationEvidenceHash","confirmedAt") VALUES (?,?,?,?,?,?,CURRENT_TIMESTAMP)',
-      "finance-test-advance-refund", "finance-test-advance", 500, "provider-refund-1",
+      'INSERT INTO "AdvanceRefund" ("id","advanceId","amountIrr","provider","providerRefundId","idempotencyKey","confirmationEvidenceHash","confirmedAt") VALUES (?,?,?,?,?,?,?,CURRENT_TIMESTAMP)',
+      "finance-test-advance-refund", "finance-test-advance", 500, "test-provider", "provider-refund-1",
       "finance-test-refund-idem", "sha256:test-confirmed-refund",
     );
 
@@ -141,9 +141,21 @@ export default {
     );
     const duplicateRefundRejected = await rejects(
       db,
-      'INSERT INTO "AdvanceRefund" ("id","advanceId","amountIrr","providerRefundId","idempotencyKey","confirmationEvidenceHash","confirmedAt") VALUES (?,?,?,?,?,?,CURRENT_TIMESTAMP)',
-      "finance-test-duplicate-refund", "finance-test-advance", 100, "provider-refund-1",
+      'INSERT INTO "AdvanceRefund" ("id","advanceId","amountIrr","provider","providerRefundId","idempotencyKey","confirmationEvidenceHash","confirmedAt") VALUES (?,?,?,?,?,?,?,CURRENT_TIMESTAMP)',
+      "finance-test-duplicate-refund", "finance-test-advance", 100, "test-provider", "provider-refund-1",
       "finance-test-refund-idem-duplicate", "sha256:duplicate-refund",
+    );
+    await run(
+      db,
+      'INSERT INTO "AdvanceRefund" ("id","advanceId","amountIrr","provider","providerRefundId","idempotencyKey","confirmationEvidenceHash","confirmedAt") VALUES (?,?,?,?,?,?,?,CURRENT_TIMESTAMP)',
+      "finance-test-other-provider-refund", "finance-test-advance", 100, "other-provider", "provider-refund-1",
+      "finance-test-other-provider-refund-idem", "sha256:other-provider-refund",
+    );
+    const refundProviderPairConstraintRejected = await rejects(
+      db,
+      'INSERT INTO "AdvanceRefund" ("id","advanceId","amountIrr","provider","providerRefundId","idempotencyKey","confirmationEvidenceHash","confirmedAt") VALUES (?,?,?,?,?,?,?,CURRENT_TIMESTAMP)',
+      "finance-test-refund-missing-provider", "finance-test-advance", 100, null, "provider-refund-orphan",
+      "finance-test-refund-missing-provider-idem", "sha256:missing-provider",
     );
     const duplicateInvoicePaymentApplicationRejected = await rejects(
       db,
@@ -192,6 +204,7 @@ export default {
         Number(stored?.invoicePaymentReceiptCount) === 2 &&
         duplicateReceiptRejected && duplicateApplicationRejected && duplicateAdvanceRejected &&
         duplicateSourceEventRejected && duplicateGatewayLogRejected && duplicateRefundRejected &&
+        refundProviderPairConstraintRejected &&
         duplicateInvoicePaymentApplicationRejected && nonPositiveRejected && unsafeIntegerRejected && wrongCurrencyRejected &&
         invalidPurposeRejected && foreignKeyRejected,
       maximumSafeIrrRoundTrip: String(stored?.amountIrr),
@@ -204,6 +217,7 @@ export default {
       duplicateSourceEventRejected,
       duplicateGatewayLogRejected,
       duplicateRefundRejected,
+      refundProviderPairConstraintRejected,
       duplicateInvoicePaymentApplicationRejected,
       nonPositiveRejected,
       unsafeIntegerRejected,
