@@ -9,6 +9,9 @@ const mocks = vi.hoisted(() => ({
   invoiceCreate: vi.fn(),
   invoiceUpdate: vi.fn(),
   invoiceUpdateMany: vi.fn(),
+  billingCaseFindUnique: vi.fn(),
+  billingCaseCreate: vi.fn(),
+  billingCaseUpdate: vi.fn(),
   jobFindUnique: vi.fn(),
   jobUpdateMany: vi.fn(),
   transition: vi.fn(),
@@ -42,6 +45,11 @@ vi.mock("@/lib/db-access", () => ({
     job: {
       findUnique: mocks.jobFindUnique,
       updateMany: mocks.jobUpdateMany,
+    },
+    billingCase: {
+      findUnique: mocks.billingCaseFindUnique,
+      create: mocks.billingCaseCreate,
+      update: mocks.billingCaseUpdate,
     },
     platformSetting: { findUnique: vi.fn().mockResolvedValue(null) },
     servicePackage: { findUnique: vi.fn().mockResolvedValue(null) },
@@ -87,12 +95,12 @@ const pricingJob = {
   parts: [{ financialUnitStatus: "VERIFIED_IRR", unitPrice: 100, quantity: 2 }],
   technician: { financialUnitStatus: "VERIFIED_IRR", hourlyRate: 200, travelFeeBase: 50, inspectionFee: 20, inspectionFeeHeavy: 50, lat: null, lng: null },
   tracking: [],
-  request: { category: "diagnostic", urgency: "NORMAL", lat: 35.7, lng: 51.4, vehicle: { type: "CAR" } },
+  request: { customerId: "customer-1", category: "diagnostic", urgency: "NORMAL", lat: 35.7, lng: 51.4, vehicle: { type: "CAR" } },
 };
 
 const refreshedJob = {
   id: "job-1",
-  request: { customer: { user: { id: "customer-1", name: "Customer" } } },
+  request: { customerId: "customer-1", customer: { user: { id: "customer-1", name: "Customer" } } },
   technician: { user: { id: "technician-user-1", name: "Technician" } },
 };
 
@@ -101,12 +109,20 @@ beforeEach(() => {
   mocks.auth.mockResolvedValue({ userId: "admin-1", role: "ADMIN" });
   mocks.participant.mockResolvedValue(null);
   mocks.technician.mockResolvedValue(null);
-  mocks.invoiceFindUnique.mockResolvedValue(null);
+  mocks.invoiceFindUnique.mockImplementation(async ({ where }: { where: { id?: string; jobId?: string } }) =>
+    where.id === "inv-1" ? existingInvoice : null);
   mocks.invoiceCreate.mockResolvedValue(existingInvoice);
   mocks.invoiceUpdate.mockResolvedValue(existingInvoice);
   mocks.invoiceUpdateMany.mockResolvedValue({ count: 1 });
   mocks.jobFindUnique.mockResolvedValue(pricingJob);
   mocks.jobUpdateMany.mockResolvedValue({ count: 1 });
+  mocks.billingCaseFindUnique.mockResolvedValue(null);
+  mocks.billingCaseCreate.mockResolvedValue({
+    id: "billing-case-1", jobId: "job-1", customerId: "customer-1", invoiceId: null, status: "OPEN",
+  });
+  mocks.billingCaseUpdate.mockResolvedValue({
+    id: "billing-case-1", jobId: "job-1", customerId: "customer-1", invoiceId: "inv-1", status: "INVOICED",
+  });
   mocks.transition.mockResolvedValue(undefined);
   mocks.taxFindUnique.mockResolvedValue(null);
   mocks.notificationCreate.mockResolvedValue({});
@@ -122,7 +138,10 @@ describe("POST /api/invoices lifecycle", () => {
     const response = await createInvoice(postRequest({ jobId: "job-1" }));
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual(existingInvoice);
-    expect(mocks.jobFindUnique).not.toHaveBeenCalled();
+    expect(mocks.jobFindUnique).toHaveBeenCalledWith({
+      where: { id: "job-1" },
+      select: { id: true, request: { select: { customerId: true } } },
+    });
     expect(mocks.invoiceCreate).not.toHaveBeenCalled();
   });
 
