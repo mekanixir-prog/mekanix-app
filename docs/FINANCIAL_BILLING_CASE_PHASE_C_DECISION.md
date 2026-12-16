@@ -22,7 +22,7 @@ Proposed relationships:
 - `PaymentReceipt.billingCaseId` is required. `PaymentReceipt.invoiceId` is nullable:
   - `CUSTOMER_ADVANCE`: invoiceId is null at collection time; receipt belongs to the BillingCase.
   - `INVOICE_PAYMENT`: invoiceId is required and must point to the invoice linked by that BillingCase.
-- `CustomerAdvance.billingCaseId` is required. `CustomerAdvance.invoiceId` is nullable and remains null at advance creation. Its source receipt must be a verified `CUSTOMER_ADVANCE` receipt for the same customer and BillingCase.
+- `CustomerAdvance.billingCaseId` is required. `CustomerAdvance` has no invoiceId column: the BillingCase is the sole durable link to the eventual invoice. Its source receipt must be a verified `CUSTOMER_ADVANCE` receipt for the same customer and BillingCase.
 - `AdvanceApplication.invoiceId` remains required. Every application must prove that the target invoice equals the invoice linked by the advance's BillingCase.
 - A BillingCase may have at most one final invoice in the current one-job/one-invoice commercial model.
 
