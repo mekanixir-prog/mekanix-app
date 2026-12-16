@@ -165,6 +165,9 @@ async function postEnvelope(
   const fingerprint = canonicalized.canonical;
   envelope = JSON.parse(fingerprint) as PostingEnvelopeV2;
   const journalId = "journal:" + encodeURIComponent(envelope.posting.postingKey);
+  if (envelope.posting.reversalOfJournalId === journalId) {
+    throw new Error("REVERSAL_SELF_REFERENCE");
+  }
   const postingToken = randomUUID();
   const totals = envelope.journal.lines.reduce((acc, line) => {
     const amount = BigInt(line.amountIrr);
@@ -216,6 +219,56 @@ async function postEnvelope(
     }
     if (inserted === 0) {
       if (existing[0].status !== "POSTED") throw new Error("INCOMPLETE_EXISTING");
+      if (existing[0].id !== journalId) throw new Error("PERSISTED_INVARIANT_VIOLATION");
+
+      const persistedLines = await tx.$queryRawUnsafe<Array<{
+        ordinal: number;
+        accountCode: string;
+        side: string;
+        amountIrr: bigint | number | string;
+        sourceRecordType: string;
+        sourceRecordId: string;
+      }>>(
+        'SELECT "ordinal","accountCode","side","amountIrr","sourceRecordType","sourceRecordId" FROM "PostingV2TestLine" WHERE "journalId"=$1 ORDER BY "ordinal" ASC',
+        journalId,
+      );
+      const linesMatch = persistedLines.length === envelope.journal.lines.length &&
+        persistedLines.every((row, index) => {
+          const expected = envelope.journal.lines[index];
+          return row.ordinal === index &&
+            row.accountCode === expected.accountCode &&
+            row.side === expected.side &&
+            BigInt(row.amountIrr.toString()) === BigInt(expected.amountIrr) &&
+            row.sourceRecordType === expected.sourceRecordType &&
+            row.sourceRecordId === expected.sourceRecordId;
+        });
+
+      const persistedOutbox = await tx.$queryRawUnsafe<Array<{
+        eventOrdinal: number;
+        eventKey: string;
+        eventType: string;
+        eventSchemaVersion: number;
+        aggregateType: string;
+        aggregateId: string;
+        payloadJson: string;
+      }>>(
+        'SELECT "eventOrdinal","eventKey","eventType","eventSchemaVersion","aggregateType","aggregateId","payloadJson" FROM "PostingV2TestOutbox" WHERE "journalId"=$1 ORDER BY "eventOrdinal" ASC',
+        journalId,
+      );
+      const outboxMatches = persistedOutbox.length === envelope.outbox.length &&
+        persistedOutbox.every((row, index) => {
+          const expected = envelope.outbox[index];
+          return row.eventOrdinal === index &&
+            row.eventKey === expected.eventKey &&
+            row.eventType === expected.eventType &&
+            row.eventSchemaVersion === expected.eventSchemaVersion &&
+            row.aggregateType === expected.aggregateType &&
+            row.aggregateId === expected.aggregateId &&
+            row.payloadJson === JSON.stringify(expected.payload);
+        });
+      if (!linesMatch || !outboxMatches) {
+        throw new Error("PERSISTED_INVARIANT_VIOLATION");
+      }
       return false;
     }
 
@@ -334,6 +387,12 @@ function makeDatabaseAdapter(): PostingEnvelopeV2Adapter {
         if (error instanceof Error && error.message === "GUARD_PROOF_STALE") {
           return { status: "REJECTED", code: "GUARD_PROOF_STALE" };
         }
+        if (error instanceof Error && error.message === "REVERSAL_SELF_REFERENCE") {
+          return { status: "REJECTED", code: "JOURNAL_ID_CONFLICT" };
+        }
+        if (error instanceof Error && error.message === "PERSISTED_INVARIANT_VIOLATION") {
+          return { status: "REJECTED", code: "PERSISTED_INVARIANT_VIOLATION" };
+        }
         throw error;
       }
     },
@@ -358,7 +417,7 @@ describe.skipIf(!isPostgres)("Posting Envelope V2 PostgreSQL atomic journal + ou
   afterAll(async () => {
     try {
       await prisma.$executeRawUnsafe(
-        'DELETE FROM "PostingV2TestHeader" WHERE "postingKey" LIKE $1',
+        'DELETE FROM "PostingV2TestHeader" WHERE "sourceEventKey" LIKE $1',
         "source-event:" + runId + ":%",
       );
       await prisma.$executeRawUnsafe(
@@ -515,6 +574,48 @@ describe.skipIf(!isPostgres)("Posting Envelope V2 PostgreSQL atomic journal + ou
     await expect(postEnvelope(prisma, changed)).rejects.toThrow("IDEMPOTENCY_CONFLICT");
     expect(await counts(prisma, envelope.posting.postingKey)).toEqual({ headers: 1, lines: 2, outbox: 2 });
   });
+
+  it("rejects a self-reversal against the adapter-generated journal identity before writes", async () => {
+    const envelope = makeEnvelope("self-reversal", "950");
+    envelope.posting.reversalOfJournalId = "journal:" + encodeURIComponent(envelope.posting.postingKey);
+
+    const result = await postPostingEnvelopeV2(envelope, {
+      guards: makeDatabaseGuards(),
+      adapter: makeDatabaseAdapter(),
+    });
+
+    expect(result).toEqual({ ok: false, code: "JOURNAL_ID_CONFLICT" });
+    expect(await counts(prisma, envelope.posting.postingKey)).toEqual({
+      headers: 0,
+      lines: 0,
+      outbox: 0,
+    });
+  });
+
+  it.each(["line", "outbox"] as const)(
+    "rejects replay when persisted %s content no longer matches the canonical envelope",
+    async (kind) => {
+      const envelope = makeEnvelope("replay-corrupt-" + kind, "1050");
+      expect(await postEnvelope(prisma, envelope)).toBe(true);
+      const journalId = "journal:" + encodeURIComponent(envelope.posting.postingKey);
+      if (kind === "line") {
+        await prisma.$executeRawUnsafe(
+          'UPDATE "PostingV2TestLine" SET "accountCode"=$2 WHERE "journalId"=$1 AND "ordinal"=0',
+          journalId,
+          "CORRUPTED_ACCOUNT",
+        );
+      } else {
+        await prisma.$executeRawUnsafe(
+          'UPDATE "PostingV2TestOutbox" SET "payloadJson"=$2 WHERE "journalId"=$1 AND "eventOrdinal"=0',
+          journalId,
+          '{"tampered":true}',
+        );
+      }
+
+      await expect(postEnvelope(prisma, structuredClone(envelope)))
+        .rejects.toThrow("PERSISTED_INVARIANT_VIOLATION");
+    },
+  );
 
   it("fails closed when the same posting key already has an incomplete DRAFT", async () => {
     const envelope = makeEnvelope("incomplete", "850");
