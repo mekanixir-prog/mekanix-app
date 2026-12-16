@@ -4,6 +4,7 @@ import { getDbForLib } from "@/lib/db-access";
 import { requireAuth } from "@/lib/api-helpers";
 import { requireJobParticipant } from "@/lib/auth";
 import { maskJobFinancialData } from "@/lib/money/financial-read-mask";
+import { findLegacyPrepayEvidenceJobIds } from "@/lib/prepay-reconciliation";
 
 const include = {
   request: { include: { customer: { include: { user: { select: PARTICIPANT_USER_SELECT } } }, vehicle: true } },
@@ -27,5 +28,9 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   const db = await getDbForLib();
   const job = await db.job.findUnique({ where: { id }, include });
   if (!job) return NextResponse.json({ error: "Not found" }, { status: 404 });
-  return NextResponse.json(maskJobFinancialData(job as unknown as Record<string, unknown>));
+  const prepayEvidenceJobIds = await findLegacyPrepayEvidenceJobIds(db, [job]);
+  return NextResponse.json(maskJobFinancialData(
+    job as unknown as Record<string, unknown>,
+    prepayEvidenceJobIds.has(job.id),
+  ));
 }
