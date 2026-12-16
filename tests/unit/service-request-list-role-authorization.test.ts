@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   technician: vi.fn(),
   db: vi.fn(),
   findMany: vi.fn(),
+  findLegacyPrepayEvidenceJobIds: vi.fn(),
 }));
 
 vi.mock("@/lib/api-helpers", () => ({ requireAuth: mocks.auth }));
@@ -15,6 +16,9 @@ vi.mock("@/lib/auth", () => ({
   getTechnicianFromSession: mocks.technician,
 }));
 vi.mock("@/lib/db-access", () => ({ getDbForLib: mocks.db }));
+vi.mock("@/lib/prepay-reconciliation", () => ({
+  findLegacyPrepayEvidenceJobIds: mocks.findLegacyPrepayEvidenceJobIds,
+}));
 
 import { GET } from "@/app/api/service-requests/route";
 
@@ -30,6 +34,7 @@ beforeEach(() => {
   mocks.customer.mockResolvedValue({ id: "customer-1" });
   mocks.technician.mockResolvedValue({ id: "technician-1" });
   mocks.findMany.mockResolvedValue([]);
+  mocks.findLegacyPrepayEvidenceJobIds.mockResolvedValue(new Set());
   mocks.db.mockResolvedValue({ serviceRequest: { findMany: mocks.findMany } });
 });
 
@@ -70,6 +75,19 @@ describe("GET /api/service-requests role scoping", () => {
     expect(mocks.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: { matchedTechId: "technician-1" },
     }));
+  });
+
+  it("quarantines nested job amounts when legacy prepay evidence exists", async () => {
+    const job = { id: "job-legacy", prepayPaid: false };
+    mocks.findMany.mockResolvedValue([{ id: "request-1", job, matchedTech: null }]);
+    mocks.findLegacyPrepayEvidenceJobIds.mockResolvedValue(new Set(["job-legacy"]));
+
+    const response = await GET(request());
+
+    expect(response.status).toBe(200);
+    const payload = await response.json();
+    expect(payload[0].job.prepayReconciliationRequired).toBe(true);
+    expect(payload[0].job.financialUnitStatus).toBe("QUARANTINED");
   });
 
   it("allows ADMIN to list requests without an owner filter", async () => {
