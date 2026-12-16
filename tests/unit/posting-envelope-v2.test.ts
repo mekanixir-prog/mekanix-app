@@ -227,6 +227,20 @@ describe("Posting Envelope V2 validation", () => {
       code: "INVALID_JSON_PAYLOAD",
     });
 
+    const fractional = validEnvelope();
+    fractional.outbox[0].payload = { value: 1.25 };
+    expect(validatePostingEnvelopeV2(fractional)).toMatchObject({
+      ok: false,
+      code: "INVALID_JSON_PAYLOAD",
+    });
+
+    const unsafeInteger = validEnvelope();
+    unsafeInteger.outbox[0].payload = { value: Number.MAX_SAFE_INTEGER + 1 };
+    expect(validatePostingEnvelopeV2(unsafeInteger)).toMatchObject({
+      ok: false,
+      code: "INVALID_JSON_PAYLOAD",
+    });
+
     const cyclic = validEnvelope();
     const payload: Record<string, unknown> = {};
     payload.self = payload;
