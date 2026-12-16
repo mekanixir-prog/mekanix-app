@@ -1,6 +1,4 @@
-PRAGMA defer_foreign_keys=ON;
-
--- A BillingCase is the durable Job-level billing identity. It exists before
+-- BillingCase is the durable Job-level billing identity. It exists before
 -- the final invoice and later links to that invoice without inventing one.
 CREATE TABLE "BillingCase" (
   "id" TEXT NOT NULL,
@@ -19,7 +17,7 @@ CREATE TABLE "BillingCase" (
 );
 CREATE INDEX "BillingCase_customerId_status_createdAt_idx" ON "BillingCase"("customerId", "status", "createdAt");
 
--- Preserve existing evidence by deriving the BillingCase from the receipt's
+-- Preserve existing invoice-linked evidence by deriving BillingCase from the
 -- existing Invoice -> Job -> ServiceRequest -> Customer ownership chain.
 INSERT INTO "BillingCase" ("id", "jobId", "customerId", "invoiceId", "status", "createdAt", "updatedAt")
 SELECT 'billing_case_' || j."id", j."id", sr."customerId", i."id", 'INVOICED', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
@@ -30,8 +28,8 @@ WHERE EXISTS (SELECT 1 FROM "PaymentReceipt" pr WHERE pr."invoiceId" = i."id")
    OR EXISTS (SELECT 1 FROM "CustomerAdvance" ca WHERE ca."invoiceId" = i."id")
 GROUP BY j."id", sr."customerId", i."id";
 
--- Receipt.invoiceId is nullable because a verified advance can be collected
--- before invoice issuance. Invoice-payment receipts still require an invoice.
+-- SQLite/D1 cannot change NOT NULL in place. Rebuild the financial evidence
+-- tables as a dependency set so child rows are copied before old parents drop.
 CREATE TABLE "new_PaymentReceipt" (
   "id" TEXT NOT NULL,
   "customerId" TEXT NOT NULL,
@@ -56,6 +54,63 @@ CREATE TABLE "new_PaymentReceipt" (
   CONSTRAINT "PaymentReceipt_invoiceId_fkey" FOREIGN KEY ("invoiceId") REFERENCES "Invoice"("id") ON DELETE RESTRICT ON UPDATE CASCADE,
   CONSTRAINT "PaymentReceipt_gatewayLogId_fkey" FOREIGN KEY ("gatewayLogId") REFERENCES "PaymentGatewayLog"("id") ON DELETE RESTRICT ON UPDATE CASCADE
 );
+
+CREATE TABLE "new_CustomerAdvance" (
+  "id" TEXT NOT NULL,
+  "receiptId" TEXT NOT NULL,
+  "customerId" TEXT NOT NULL,
+  "billingCaseId" TEXT NOT NULL,
+  "invoiceId" TEXT,
+  "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT "CustomerAdvance_pkey" PRIMARY KEY ("id"),
+  CONSTRAINT "CustomerAdvance_receiptId_fkey" FOREIGN KEY ("receiptId") REFERENCES "new_PaymentReceipt"("id") ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT "CustomerAdvance_customerId_fkey" FOREIGN KEY ("customerId") REFERENCES "Customer"("id") ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT "CustomerAdvance_billingCaseId_fkey" FOREIGN KEY ("billingCaseId") REFERENCES "BillingCase"("id") ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT "CustomerAdvance_invoiceId_fkey" FOREIGN KEY ("invoiceId") REFERENCES "Invoice"("id") ON DELETE RESTRICT ON UPDATE CASCADE
+);
+
+CREATE TABLE "new_InvoicePaymentApplication" (
+  "id" TEXT NOT NULL,
+  "receiptId" TEXT NOT NULL,
+  "invoiceId" TEXT NOT NULL,
+  "amountIrr" INTEGER NOT NULL,
+  "idempotencyKey" TEXT NOT NULL,
+  "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT "InvoicePaymentApplication_pkey" PRIMARY KEY ("id"),
+  CONSTRAINT "InvoicePaymentApplication_amountIrr_check" CHECK ("amountIrr" > 0 AND "amountIrr" <= 9007199254740991),
+  CONSTRAINT "InvoicePaymentApplication_receiptId_fkey" FOREIGN KEY ("receiptId") REFERENCES "new_PaymentReceipt"("id") ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT "InvoicePaymentApplication_invoiceId_fkey" FOREIGN KEY ("invoiceId") REFERENCES "Invoice"("id") ON DELETE RESTRICT ON UPDATE CASCADE
+);
+
+CREATE TABLE "new_AdvanceApplication" (
+  "id" TEXT NOT NULL,
+  "advanceId" TEXT NOT NULL,
+  "invoiceId" TEXT NOT NULL,
+  "amountIrr" INTEGER NOT NULL,
+  "idempotencyKey" TEXT NOT NULL,
+  "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT "AdvanceApplication_pkey" PRIMARY KEY ("id"),
+  CONSTRAINT "AdvanceApplication_amountIrr_check" CHECK ("amountIrr" > 0 AND "amountIrr" <= 9007199254740991),
+  CONSTRAINT "AdvanceApplication_advanceId_fkey" FOREIGN KEY ("advanceId") REFERENCES "new_CustomerAdvance"("id") ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT "AdvanceApplication_invoiceId_fkey" FOREIGN KEY ("invoiceId") REFERENCES "Invoice"("id") ON DELETE RESTRICT ON UPDATE CASCADE
+);
+
+CREATE TABLE "new_AdvanceRefund" (
+  "id" TEXT NOT NULL,
+  "advanceId" TEXT NOT NULL,
+  "amountIrr" INTEGER NOT NULL,
+  "provider" TEXT,
+  "providerRefundId" TEXT,
+  "idempotencyKey" TEXT NOT NULL,
+  "confirmationEvidenceHash" TEXT NOT NULL,
+  "confirmedAt" DATETIME NOT NULL,
+  "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT "AdvanceRefund_pkey" PRIMARY KEY ("id"),
+  CONSTRAINT "AdvanceRefund_amountIrr_check" CHECK ("amountIrr" > 0 AND "amountIrr" <= 9007199254740991),
+  CONSTRAINT "AdvanceRefund_provider_identity_check" CHECK (("provider" IS NULL AND "providerRefundId" IS NULL) OR ("provider" IS NOT NULL AND length(trim("provider")) > 0 AND "providerRefundId" IS NOT NULL AND length(trim("providerRefundId")) > 0)),
+  CONSTRAINT "AdvanceRefund_advanceId_fkey" FOREIGN KEY ("advanceId") REFERENCES "new_CustomerAdvance"("id") ON DELETE RESTRICT ON UPDATE CASCADE
+);
+
 INSERT INTO "new_PaymentReceipt" (
   "id", "customerId", "billingCaseId", "invoiceId", "gatewayLogId", "purpose",
   "provider", "providerReceiptId", "sourceEventKey", "amountIrr", "currency",
@@ -68,8 +123,42 @@ SELECT pr."id", pr."customerId", bc."id",
        pr."verificationEvidenceHash", pr."verifiedAt", pr."createdAt"
 FROM "PaymentReceipt" pr
 JOIN "BillingCase" bc ON bc."invoiceId" = pr."invoiceId";
+
+INSERT INTO "new_CustomerAdvance" ("id", "receiptId", "customerId", "billingCaseId", "invoiceId", "createdAt")
+SELECT ca."id", ca."receiptId", ca."customerId", bc."id", NULL, ca."createdAt"
+FROM "CustomerAdvance" ca
+JOIN "BillingCase" bc ON bc."invoiceId" = ca."invoiceId";
+
+INSERT INTO "new_InvoicePaymentApplication" ("id", "receiptId", "invoiceId", "amountIrr", "idempotencyKey", "createdAt")
+SELECT "id", "receiptId", "invoiceId", "amountIrr", "idempotencyKey", "createdAt"
+FROM "InvoicePaymentApplication";
+
+INSERT INTO "new_AdvanceApplication" ("id", "advanceId", "invoiceId", "amountIrr", "idempotencyKey", "createdAt")
+SELECT "id", "advanceId", "invoiceId", "amountIrr", "idempotencyKey", "createdAt"
+FROM "AdvanceApplication";
+
+INSERT INTO "new_AdvanceRefund" (
+  "id", "advanceId", "amountIrr", "provider", "providerRefundId",
+  "idempotencyKey", "confirmationEvidenceHash", "confirmedAt", "createdAt"
+)
+SELECT "id", "advanceId", "amountIrr", "provider", "providerRefundId",
+       "idempotencyKey", "confirmationEvidenceHash", "confirmedAt", "createdAt"
+FROM "AdvanceRefund";
+
+-- Drop old children before old parents. Their replacement tables already
+-- contain the copied rows and point to the replacement parent tables.
+DROP TABLE "AdvanceRefund";
+DROP TABLE "AdvanceApplication";
+DROP TABLE "InvoicePaymentApplication";
+DROP TABLE "CustomerAdvance";
 DROP TABLE "PaymentReceipt";
+
 ALTER TABLE "new_PaymentReceipt" RENAME TO "PaymentReceipt";
+ALTER TABLE "new_CustomerAdvance" RENAME TO "CustomerAdvance";
+ALTER TABLE "new_InvoicePaymentApplication" RENAME TO "InvoicePaymentApplication";
+ALTER TABLE "new_AdvanceApplication" RENAME TO "AdvanceApplication";
+ALTER TABLE "new_AdvanceRefund" RENAME TO "AdvanceRefund";
+
 CREATE UNIQUE INDEX "PaymentReceipt_gatewayLogId_key" ON "PaymentReceipt"("gatewayLogId");
 CREATE UNIQUE INDEX "PaymentReceipt_sourceEventKey_key" ON "PaymentReceipt"("sourceEventKey");
 CREATE UNIQUE INDEX "PaymentReceipt_provider_providerReceiptId_key" ON "PaymentReceipt"("provider", "providerReceiptId");
@@ -77,28 +166,19 @@ CREATE INDEX "PaymentReceipt_customerId_createdAt_idx" ON "PaymentReceipt"("cust
 CREATE INDEX "PaymentReceipt_billingCaseId_createdAt_idx" ON "PaymentReceipt"("billingCaseId", "createdAt");
 CREATE INDEX "PaymentReceipt_invoiceId_purpose_createdAt_idx" ON "PaymentReceipt"("invoiceId", "purpose", "createdAt");
 
--- Customer advances remain attached to the BillingCase, not a not-yet-issued
--- invoice. Existing advance records are moved to that stable identity.
-CREATE TABLE "new_CustomerAdvance" (
-  "id" TEXT NOT NULL,
-  "receiptId" TEXT NOT NULL,
-  "customerId" TEXT NOT NULL,
-  "billingCaseId" TEXT NOT NULL,
-  "invoiceId" TEXT,
-  "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  CONSTRAINT "CustomerAdvance_pkey" PRIMARY KEY ("id"),
-  CONSTRAINT "CustomerAdvance_receiptId_fkey" FOREIGN KEY ("receiptId") REFERENCES "PaymentReceipt"("id") ON DELETE RESTRICT ON UPDATE CASCADE,
-  CONSTRAINT "CustomerAdvance_customerId_fkey" FOREIGN KEY ("customerId") REFERENCES "Customer"("id") ON DELETE RESTRICT ON UPDATE CASCADE,
-  CONSTRAINT "CustomerAdvance_billingCaseId_fkey" FOREIGN KEY ("billingCaseId") REFERENCES "BillingCase"("id") ON DELETE RESTRICT ON UPDATE CASCADE,
-  CONSTRAINT "CustomerAdvance_invoiceId_fkey" FOREIGN KEY ("invoiceId") REFERENCES "Invoice"("id") ON DELETE RESTRICT ON UPDATE CASCADE
-);
-INSERT INTO "new_CustomerAdvance" ("id", "receiptId", "customerId", "billingCaseId", "invoiceId", "createdAt")
-SELECT ca."id", ca."receiptId", ca."customerId", bc."id", NULL, ca."createdAt"
-FROM "CustomerAdvance" ca
-JOIN "BillingCase" bc ON bc."invoiceId" = ca."invoiceId";
-DROP TABLE "CustomerAdvance";
-ALTER TABLE "new_CustomerAdvance" RENAME TO "CustomerAdvance";
 CREATE UNIQUE INDEX "CustomerAdvance_receiptId_key" ON "CustomerAdvance"("receiptId");
 CREATE INDEX "CustomerAdvance_customerId_createdAt_idx" ON "CustomerAdvance"("customerId", "createdAt");
 CREATE INDEX "CustomerAdvance_billingCaseId_createdAt_idx" ON "CustomerAdvance"("billingCaseId", "createdAt");
 CREATE INDEX "CustomerAdvance_invoiceId_createdAt_idx" ON "CustomerAdvance"("invoiceId", "createdAt");
+
+CREATE UNIQUE INDEX "InvoicePaymentApplication_idempotencyKey_key" ON "InvoicePaymentApplication"("idempotencyKey");
+CREATE INDEX "InvoicePaymentApplication_receiptId_createdAt_idx" ON "InvoicePaymentApplication"("receiptId", "createdAt");
+CREATE INDEX "InvoicePaymentApplication_invoiceId_createdAt_idx" ON "InvoicePaymentApplication"("invoiceId", "createdAt");
+
+CREATE UNIQUE INDEX "AdvanceApplication_idempotencyKey_key" ON "AdvanceApplication"("idempotencyKey");
+CREATE INDEX "AdvanceApplication_advanceId_createdAt_idx" ON "AdvanceApplication"("advanceId", "createdAt");
+CREATE INDEX "AdvanceApplication_invoiceId_createdAt_idx" ON "AdvanceApplication"("invoiceId", "createdAt");
+
+CREATE UNIQUE INDEX "AdvanceRefund_provider_providerRefundId_key" ON "AdvanceRefund"("provider", "providerRefundId");
+CREATE UNIQUE INDEX "AdvanceRefund_idempotencyKey_key" ON "AdvanceRefund"("idempotencyKey");
+CREATE INDEX "AdvanceRefund_advanceId_confirmedAt_idx" ON "AdvanceRefund"("advanceId", "confirmedAt");
