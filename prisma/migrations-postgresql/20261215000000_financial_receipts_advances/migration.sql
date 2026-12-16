@@ -78,6 +78,7 @@ CREATE TABLE "AdvanceRefund" (
   "id" TEXT NOT NULL,
   "advanceId" TEXT NOT NULL,
   "amountIrr" BIGINT NOT NULL,
+  "provider" TEXT,
   "providerRefundId" TEXT,
   "idempotencyKey" TEXT NOT NULL,
   "confirmationEvidenceHash" TEXT NOT NULL,
@@ -85,8 +86,9 @@ CREATE TABLE "AdvanceRefund" (
   "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT "AdvanceRefund_pkey" PRIMARY KEY ("id"),
   CONSTRAINT "AdvanceRefund_amountIrr_check" CHECK ("amountIrr" > 0 AND "amountIrr" <= 9007199254740991),
+  CONSTRAINT "AdvanceRefund_provider_identity_check" CHECK (("provider" IS NULL AND "providerRefundId" IS NULL) OR ("provider" IS NOT NULL AND length(btrim("provider")) > 0 AND "providerRefundId" IS NOT NULL AND length(btrim("providerRefundId")) > 0)),
   CONSTRAINT "AdvanceRefund_advanceId_fkey" FOREIGN KEY ("advanceId") REFERENCES "CustomerAdvance"("id") ON DELETE RESTRICT ON UPDATE CASCADE
 );
-CREATE UNIQUE INDEX "AdvanceRefund_providerRefundId_key" ON "AdvanceRefund"("providerRefundId");
+CREATE UNIQUE INDEX "AdvanceRefund_provider_providerRefundId_key" ON "AdvanceRefund"("provider", "providerRefundId");
 CREATE UNIQUE INDEX "AdvanceRefund_idempotencyKey_key" ON "AdvanceRefund"("idempotencyKey");
 CREATE INDEX "AdvanceRefund_advanceId_confirmedAt_idx" ON "AdvanceRefund"("advanceId", "confirmedAt");
