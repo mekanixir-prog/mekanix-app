@@ -51,8 +51,7 @@ BEGIN
       'CustomerAdvance',
       'InvoicePaymentApplication',
       'AdvanceApplication',
-      'AdvanceRefund',
-      'BillingCase'
+      'AdvanceRefund'
     );
   IF v_foreign_keys <> 16 THEN
     RAISE EXCEPTION 'FINANCIAL_SCHEMA_FOREIGN_KEYS: expected 16, got %', v_foreign_keys;
