@@ -65,11 +65,11 @@ $billing_case_validation$;
 
 ALTER TABLE "CustomerAdvance" ADD COLUMN "billingCaseId" TEXT;
 UPDATE "CustomerAdvance" ca
-SET "billingCaseId" = pr."billingCaseId",
-    "invoiceId" = NULL
+SET "billingCaseId" = pr."billingCaseId"
 FROM "PaymentReceipt" pr
 WHERE pr."id" = ca."receiptId";
 ALTER TABLE "CustomerAdvance" ALTER COLUMN "billingCaseId" SET NOT NULL;
+ALTER TABLE "CustomerAdvance" DROP COLUMN "invoiceId";
 ALTER TABLE "CustomerAdvance" ALTER COLUMN "invoiceId" DROP NOT NULL;
 ALTER TABLE "CustomerAdvance" ADD CONSTRAINT "CustomerAdvance_billingCaseId_fkey"
   FOREIGN KEY ("billingCaseId") REFERENCES "BillingCase"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
