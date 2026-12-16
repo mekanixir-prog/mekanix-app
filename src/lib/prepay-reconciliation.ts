@@ -190,19 +190,33 @@ export async function findLegacyPrepayEvidenceJobIds(
     keyToJobId.set(`prepay:${jobId}:LEDGER_HOLD`, jobId);
     keyToJobId.set(`prepay:${jobId}:LEDGER_COMMISSION`, jobId);
   }
-  const keys = [...keyToJobId.keys()];
-  const [transactions, ledgers] = await Promise.all([
-    db.walletTransaction.findMany({
-      where: { idempotencyKey: { in: keys } },
-      select: { idempotencyKey: true },
-    }),
-    db.walletLedger.findMany({
-      where: { idempotencyKey: { in: keys } },
-      select: { idempotencyKey: true },
-    }),
-  ]);
+  // D1's bound-parameter budget is lower than a typical PostgreSQL limit.
+  // Keep each batch below 100 exact idempotency keys (20 jobs × 4 keys).
+  const batches: string[][] = [];
+  for (let index = 0; index < jobIds.length; index += 20) {
+    const batchJobIds = jobIds.slice(index, index + 20);
+    batches.push(batchJobIds.flatMap((jobId) => [
+      `prepay:${jobId}:PREPAY`,
+      `prepay:${jobId}:COMMISSION`,
+      `prepay:${jobId}:LEDGER_HOLD`,
+      `prepay:${jobId}:LEDGER_COMMISSION`,
+    ]));
+  }
+  const results = await Promise.all(batches.map(async (keys) => {
+    const [transactions, ledgers] = await Promise.all([
+      db.walletTransaction.findMany({
+        where: { idempotencyKey: { in: keys } },
+        select: { idempotencyKey: true },
+      }),
+      db.walletLedger.findMany({
+        where: { idempotencyKey: { in: keys } },
+        select: { idempotencyKey: true },
+      }),
+    ]);
+    return [...transactions, ...ledgers];
+  }));
 
-  for (const row of [...transactions, ...ledgers]) {
+  for (const row of results.flat()) {
     if (typeof row.idempotencyKey === "string") {
       const jobId = keyToJobId.get(row.idempotencyKey);
       if (jobId) evidenceJobIds.add(jobId);
