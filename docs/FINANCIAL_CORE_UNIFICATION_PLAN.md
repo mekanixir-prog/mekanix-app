@@ -107,7 +107,7 @@ Implementation phases:
 - [x] Add additive SQLite/D1 and PostgreSQL migrations with restrictive foreign keys, unique identities/idempotency keys, IRR-only receipt currency, positive safe-integer checks and provider-purpose constraints.
 - [x] Add an isolated Wrangler local-D1 migration/constraint probe and wire it into Cloudflare Build CI; PostgreSQL CI applies the full PostgreSQL migration track to its ephemeral database.
 - [x] Add PostgreSQL negative behavioral tests for receipt/advance amount, safe-integer, currency, enum, uniqueness and all foreign-key constraints on the ephemeral CI database.
-- [ ] Review exact-head CI results on the final integrated branch.
+- [x] Review exact-head CI results on the final integrated branch (`c49ce460d9f5d8efc1656af8683d70c6cbac333b`): CI, Production Readiness, PostgreSQL CI, Cloudflare Build, Docker E2E, CodeQL and Secret Scan all succeeded.
 - [ ] Implement server-side provider verification and transactional receipt classification/application services; the new tables are not yet wired to API routes.
 
 ### Phase C — Receipt and advance services
