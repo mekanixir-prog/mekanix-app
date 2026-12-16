@@ -59,7 +59,7 @@ RESULT="$(curl --silent --show-error --fail-with-body -X POST "http://127.0.0.1:
 grep -q '"ok":true' <<<"$RESULT"
 grep -q '"maximumSafeIrrRoundTrip":"9007199254740991"' <<<"$RESULT"
 grep -q '"sqliteStorageType":"integer"' <<<"$RESULT"
-for check in duplicateReceiptRejected duplicateApplicationRejected duplicateAdvanceRejected duplicateSourceEventRejected duplicateGatewayLogRejected duplicateRefundRejected refundProviderPairConstraintRejected duplicateInvoicePaymentApplicationRejected nonPositiveRejected unsafeIntegerRejected wrongCurrencyRejected invalidPurposeRejected foreignKeyRejected; do
+for check in preInvoiceAdvanceStored legacyBackfillPreserved duplicateReceiptRejected duplicateApplicationRejected duplicateAdvanceRejected duplicateSourceEventRejected duplicateGatewayLogRejected duplicateRefundRejected refundProviderPairConstraintRejected duplicateInvoicePaymentApplicationRejected nonPositiveRejected unsafeIntegerRejected wrongCurrencyRejected invalidPurposeRejected foreignKeyRejected; do
   grep -q "\"$check\":true" <<<"$RESULT"
 done
 
