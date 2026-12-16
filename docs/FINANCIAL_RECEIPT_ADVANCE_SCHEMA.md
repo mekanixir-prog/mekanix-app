@@ -79,7 +79,7 @@ The migration `20261216000000_financial_billing_cases` addresses the timing defe
 - A Job has a stable, unique BillingCase identity independent of Invoice issuance.
 - A BillingCase is owned by the Customer who owns the Job's ServiceRequest.
 - BillingCase.invoiceId is nullable and unique; it is populated only when the final Invoice is issued.
-- A pre-invoice advance receipt and CustomerAdvance reference BillingCase and keep invoiceId NULL.
+- A pre-invoice advance receipt references BillingCase and keeps invoiceId NULL. CustomerAdvance has no invoiceId column; its BillingCase is the sole invoice association.
 - An invoice-payment receipt requires an invoice and is tied to the same BillingCase.
 - Existing invoice-linked receipt/advance rows are backfilled to a BillingCase using the existing Invoice → Job → ServiceRequest → Customer chain. Existing advance receipt/advance invoiceId values are cleared after that association is preserved by BillingCase.invoiceId.
 - The D1 test fixture verifies both forward migration of legacy evidence and the pre-invoice advance → later invoice sequence. PostgreSQL CI verifies the same runtime lifecycle on its ephemeral database.
