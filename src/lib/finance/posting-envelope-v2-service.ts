@@ -11,6 +11,7 @@
  */
 import {
   canonicalizePostingEnvelopeV2,
+  derivePostingKeyV2,
   type PostingEnvelopeV2,
   type PostingEnvelopeV2ErrorCode,
   type PostingLineV2,
@@ -102,7 +103,8 @@ export type PostingAdapterResult =
         | "SOURCE_EVENT_CONFLICT"
         | "PERSISTED_INVARIANT_VIOLATION"
         | "UNSUPPORTED_STORAGE_CAPABILITY"
-        | "GUARD_PROOF_STALE";
+        | "GUARD_PROOF_STALE"
+        | "INVALID_POSTING_KEY";
     };
 
 export type PostingEnvelopeV2Adapter = {
@@ -211,6 +213,9 @@ export async function postPostingEnvelopeV2(
   const envelope = JSON.parse(canonicalized.canonical) as PostingEnvelopeV2;
   const { guards, adapter } = dependencies;
   const posting = envelope.posting;
+  if (posting.postingKey !== derivePostingKeyV2(posting.sourceEventKey)) {
+    return { ok: false, code: "INVALID_POSTING_KEY" };
+  }
   const proofs: PostingGuardProof[] = [];
 
   const eventResult = await guards.validateEventType({
