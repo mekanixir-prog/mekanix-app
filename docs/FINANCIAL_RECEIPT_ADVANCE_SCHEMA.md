@@ -18,7 +18,7 @@
 |---|---|---|
 | `BillingCase` | Stable billing identity for one Job, created before an Invoice exists | Unique Job; customer ownership; optional unique link to the final Invoice |
 | `PaymentReceipt` | Normalized verified receipt tied to one customer and BillingCase | Provider + provider receipt ID unique; source event key unique; optional gateway attempt unique; positive safe-integer IRR; currency fixed to IRR; invoice optional only for pre-invoice advances |
-| `CustomerAdvance` | Customer liability created from one advance-purpose receipt | One advance per receipt; required BillingCase; invoice remains null until needed and is not the advance's identity |
+| `CustomerAdvance` | Customer liability created from one advance-purpose receipt | One advance per receipt; required BillingCase; no duplicate invoiceId field (BillingCase owns the eventual invoice link) |
 | `InvoicePaymentApplication` | Apply an invoice-payment receipt, including partial application | Integer IRR amount; idempotency key unique; multiple rows/receipts per invoice allowed |
 | `AdvanceApplication` | Apply advance against an invoice | Integer IRR amount; idempotency key unique; multiple applications retained independently |
 | `AdvanceRefund` | Confirmed refund evidence only | Integer IRR amount; idempotency key unique; optional provider + provider refund ID are unique within that provider namespace; the two identity fields must either both be present or both be null; confirmation evidence hash and timestamp required |
