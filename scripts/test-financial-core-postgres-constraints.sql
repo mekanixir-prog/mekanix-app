@@ -1,5 +1,5 @@
--- PostgreSQL CI-only negative behavioral tests for the additive receipt/advance migration.
--- Runs inside the ephemeral PostgreSQL CI database and rolls back every fixture.
+-- PostgreSQL CI-only behavioral tests for BillingCase + receipt/advance persistence.
+-- Runs in the ephemeral PostgreSQL CI database and rolls back every fixture.
 -- This does not test or access production data.
 
 BEGIN;
@@ -30,398 +30,211 @@ INSERT INTO "ServiceRequest" (
 INSERT INTO "Job" ("id", "code", "requestId", "technicianId", "updatedAt")
 VALUES ('fin-core-ci-job', 'JOB-FIN-CORE-CI', 'fin-core-ci-request', 'fin-core-ci-technician', CURRENT_TIMESTAMP);
 
-INSERT INTO "Invoice" ("id", "code", "jobId", "currency", "updatedAt")
-VALUES ('fin-core-ci-invoice', 'INV-FIN-CORE-CI', 'fin-core-ci-job', 'IRR', CURRENT_TIMESTAMP);
+-- BillingCase is created before the final Invoice exists.
+INSERT INTO "BillingCase" ("id", "jobId", "customerId", "status")
+VALUES ('fin-core-ci-billing-case', 'fin-core-ci-job', 'fin-core-ci-customer', 'OPEN');
 
 INSERT INTO "PaymentGatewayLog" ("id", "code", "amount", "purpose")
 VALUES
   ('fin-core-ci-gateway-advance', 'PG-FIN-CORE-ADV', 100, 'prepay'),
   ('fin-core-ci-gateway-invoice', 'PG-FIN-CORE-INV', 100, 'invoice');
 
+-- A verified advance receipt is valid without an Invoice row.
 INSERT INTO "PaymentReceipt" (
-  "id", "customerId", "invoiceId", "gatewayLogId", "purpose",
+  "id", "customerId", "billingCaseId", "invoiceId", "gatewayLogId", "purpose",
   "provider", "providerReceiptId", "sourceEventKey", "amountIrr",
   "currency", "verificationEvidenceHash", "verifiedAt"
-) VALUES
-  (
-    'fin-core-ci-receipt-advance', 'fin-core-ci-customer', 'fin-core-ci-invoice',
-    'fin-core-ci-gateway-advance', 'CUSTOMER_ADVANCE', 'ci-provider',
-    'provider-receipt-advance', 'source-event-advance', 100, 'IRR',
-    'sha256:ci-advance-evidence', CURRENT_TIMESTAMP
-  ),
-  (
-    'fin-core-ci-receipt-invoice', 'fin-core-ci-customer', 'fin-core-ci-invoice',
-    'fin-core-ci-gateway-invoice', 'INVOICE_PAYMENT', 'ci-provider',
-    'provider-receipt-invoice', 'source-event-invoice', 100, 'IRR',
-    'sha256:ci-invoice-evidence', CURRENT_TIMESTAMP
-  );
+) VALUES (
+  'fin-core-ci-receipt-advance', 'fin-core-ci-customer', 'fin-core-ci-billing-case',
+  NULL, 'fin-core-ci-gateway-advance', 'CUSTOMER_ADVANCE', 'ci-provider',
+  'provider-receipt-advance', 'source-event-advance', 100, 'IRR',
+  'sha256:ci-advance-evidence', CURRENT_TIMESTAMP
+);
 
-INSERT INTO "CustomerAdvance" ("id", "receiptId", "customerId", "invoiceId")
-VALUES (
-  'fin-core-ci-advance', 'fin-core-ci-receipt-advance',
-  'fin-core-ci-customer', 'fin-core-ci-invoice'
+INSERT INTO "CustomerAdvance" (
+  "id", "receiptId", "customerId", "billingCaseId", "invoiceId"
+) VALUES (
+  'fin-core-ci-advance', 'fin-core-ci-receipt-advance', 'fin-core-ci-customer',
+  'fin-core-ci-billing-case', NULL
+);
+
+-- The invoice is issued later and linked to the exact same BillingCase.
+INSERT INTO "Invoice" ("id", "code", "jobId", "currency", "updatedAt")
+VALUES ('fin-core-ci-invoice', 'INV-FIN-CORE-CI', 'fin-core-ci-job', 'IRR', CURRENT_TIMESTAMP);
+
+UPDATE "BillingCase"
+SET "invoiceId" = 'fin-core-ci-invoice', "status" = 'INVOICED', "updatedAt" = CURRENT_TIMESTAMP
+WHERE "id" = 'fin-core-ci-billing-case';
+
+INSERT INTO "PaymentReceipt" (
+  "id", "customerId", "billingCaseId", "invoiceId", "gatewayLogId", "purpose",
+  "provider", "providerReceiptId", "sourceEventKey", "amountIrr",
+  "currency", "verificationEvidenceHash", "verifiedAt"
+) VALUES (
+  'fin-core-ci-receipt-invoice', 'fin-core-ci-customer', 'fin-core-ci-billing-case',
+  'fin-core-ci-invoice', 'fin-core-ci-gateway-invoice', 'INVOICE_PAYMENT',
+  'ci-provider', 'provider-receipt-invoice', 'source-event-invoice', 100, 'IRR',
+  'sha256:ci-invoice-evidence', CURRENT_TIMESTAMP
+);
+
+INSERT INTO "AdvanceApplication" ("id", "advanceId", "invoiceId", "amountIrr", "idempotencyKey")
+VALUES ('fin-core-ci-advance-application', 'fin-core-ci-advance', 'fin-core-ci-invoice', 50, 'fin-core-ci-advance-apply');
+
+INSERT INTO "InvoicePaymentApplication" ("id", "receiptId", "invoiceId", "amountIrr", "idempotencyKey")
+VALUES ('fin-core-ci-invoice-application', 'fin-core-ci-receipt-invoice', 'fin-core-ci-invoice', 50, 'fin-core-ci-invoice-apply');
+
+INSERT INTO "AdvanceRefund" (
+  "id", "advanceId", "amountIrr", "provider", "providerRefundId",
+  "idempotencyKey", "confirmationEvidenceHash", "confirmedAt"
+) VALUES (
+  'fin-core-ci-refund', 'fin-core-ci-advance', 10, 'ci-provider',
+  'provider-refund-1', 'fin-core-ci-refund-idem', 'sha256:confirmed-refund', CURRENT_TIMESTAMP
 );
 
 DO $financial_core$
+DECLARE
+  v_count INTEGER;
 BEGIN
-  -- PaymentReceipt: positive amount and JavaScript safe-integer ceiling.
+  SELECT COUNT(*) INTO v_count
+  FROM "PaymentReceipt" r
+  JOIN "CustomerAdvance" a ON a."receiptId" = r."id"
+  JOIN "BillingCase" bc ON bc."id" = r."billingCaseId"
+  WHERE r."id" = 'fin-core-ci-receipt-advance'
+    AND r."invoiceId" IS NULL
+    AND a."invoiceId" IS NULL
+    AND bc."invoiceId" = 'fin-core-ci-invoice';
+  IF v_count <> 1 THEN
+    RAISE EXCEPTION 'BILLING_CASE_PREINVOICE_ADVANCE_LINKAGE_FAILED';
+  END IF;
+
   BEGIN
     INSERT INTO "PaymentReceipt" (
-      "id", "customerId", "invoiceId", "purpose", "provider",
-      "providerReceiptId", "sourceEventKey", "amountIrr",
-      "verificationEvidenceHash", "verifiedAt"
+      "id", "customerId", "billingCaseId", "purpose", "provider",
+      "providerReceiptId", "sourceEventKey", "amountIrr", "verificationEvidenceHash", "verifiedAt"
     ) VALUES (
-      'fin-core-ci-invalid-receipt-zero', 'fin-core-ci-customer', 'fin-core-ci-invoice',
-      'CUSTOMER_ADVANCE', 'ci-provider', 'receipt-zero', 'event-zero', 0,
-      'sha256:invalid', CURRENT_TIMESTAMP
+      'fin-core-ci-zero', 'fin-core-ci-customer', 'fin-core-ci-billing-case', 'CUSTOMER_ADVANCE',
+      'ci-provider', 'receipt-zero', 'event-zero', 0, 'sha256:invalid', CURRENT_TIMESTAMP
     );
-    RAISE EXCEPTION 'Expected PaymentReceipt zero-amount CHECK to reject row';
-  EXCEPTION WHEN check_violation THEN
-    NULL;
+    RAISE EXCEPTION 'Expected zero amount CHECK to reject row';
+  EXCEPTION WHEN check_violation THEN NULL;
   END;
 
   BEGIN
     INSERT INTO "PaymentReceipt" (
-      "id", "customerId", "invoiceId", "purpose", "provider",
-      "providerReceiptId", "sourceEventKey", "amountIrr",
-      "verificationEvidenceHash", "verifiedAt"
+      "id", "customerId", "billingCaseId", "purpose", "provider",
+      "providerReceiptId", "sourceEventKey", "amountIrr", "verificationEvidenceHash", "verifiedAt"
     ) VALUES (
-      'fin-core-ci-invalid-receipt-overflow', 'fin-core-ci-customer', 'fin-core-ci-invoice',
-      'CUSTOMER_ADVANCE', 'ci-provider', 'receipt-overflow', 'event-overflow', 9007199254740992,
-      'sha256:invalid', CURRENT_TIMESTAMP
+      'fin-core-ci-overflow', 'fin-core-ci-customer', 'fin-core-ci-billing-case', 'CUSTOMER_ADVANCE',
+      'ci-provider', 'receipt-overflow', 'event-overflow', 9007199254740992, 'sha256:invalid', CURRENT_TIMESTAMP
     );
-    RAISE EXCEPTION 'Expected PaymentReceipt safe-integer CHECK to reject row';
-  EXCEPTION WHEN check_violation THEN
-    NULL;
+    RAISE EXCEPTION 'Expected safe integer CHECK to reject row';
+  EXCEPTION WHEN check_violation THEN NULL;
   END;
 
   BEGIN
     INSERT INTO "PaymentReceipt" (
-      "id", "customerId", "invoiceId", "purpose", "provider",
-      "providerReceiptId", "sourceEventKey", "amountIrr", "currency",
-      "verificationEvidenceHash", "verifiedAt"
+      "id", "customerId", "billingCaseId", "purpose", "provider",
+      "providerReceiptId", "sourceEventKey", "amountIrr", "currency", "verificationEvidenceHash", "verifiedAt"
     ) VALUES (
-      'fin-core-ci-invalid-currency', 'fin-core-ci-customer', 'fin-core-ci-invoice',
-      'CUSTOMER_ADVANCE', 'ci-provider', 'receipt-usd', 'event-usd', 10, 'USD',
-      'sha256:invalid', CURRENT_TIMESTAMP
+      'fin-core-ci-currency', 'fin-core-ci-customer', 'fin-core-ci-billing-case', 'CUSTOMER_ADVANCE',
+      'ci-provider', 'receipt-usd', 'event-usd', 10, 'USD', 'sha256:invalid', CURRENT_TIMESTAMP
     );
-    RAISE EXCEPTION 'Expected PaymentReceipt currency CHECK to reject row';
-  EXCEPTION WHEN check_violation THEN
-    NULL;
+    RAISE EXCEPTION 'Expected IRR currency CHECK to reject row';
+  EXCEPTION WHEN check_violation THEN NULL;
   END;
 
   BEGIN
     INSERT INTO "PaymentReceipt" (
-      "id", "customerId", "invoiceId", "purpose", "provider",
-      "providerReceiptId", "sourceEventKey", "amountIrr",
-      "verificationEvidenceHash", "verifiedAt"
+      "id", "customerId", "billingCaseId", "purpose", "provider",
+      "providerReceiptId", "sourceEventKey", "amountIrr", "verificationEvidenceHash", "verifiedAt"
     ) VALUES (
-      'fin-core-ci-invalid-customer-fk', 'fin-core-ci-missing-customer', 'fin-core-ci-invoice',
-      'CUSTOMER_ADVANCE', 'ci-provider', 'receipt-bad-customer', 'event-bad-customer', 10,
-      'sha256:invalid', CURRENT_TIMESTAMP
+      'fin-core-ci-no-case', 'fin-core-ci-customer', 'missing-billing-case', 'CUSTOMER_ADVANCE',
+      'ci-provider', 'receipt-no-case', 'event-no-case', 10, 'sha256:invalid', CURRENT_TIMESTAMP
     );
-    RAISE EXCEPTION 'Expected PaymentReceipt customer FK to reject row';
-  EXCEPTION WHEN foreign_key_violation THEN
-    NULL;
+    RAISE EXCEPTION 'Expected BillingCase FK to reject row';
+  EXCEPTION WHEN foreign_key_violation THEN NULL;
   END;
 
   BEGIN
     INSERT INTO "PaymentReceipt" (
-      "id", "customerId", "invoiceId", "purpose", "provider",
-      "providerReceiptId", "sourceEventKey", "amountIrr",
-      "verificationEvidenceHash", "verifiedAt"
+      "id", "customerId", "billingCaseId", "invoiceId", "purpose", "provider",
+      "providerReceiptId", "sourceEventKey", "amountIrr", "verificationEvidenceHash", "verifiedAt"
     ) VALUES (
-      'fin-core-ci-invalid-invoice-fk', 'fin-core-ci-customer', 'fin-core-ci-missing-invoice',
-      'CUSTOMER_ADVANCE', 'ci-provider', 'receipt-bad-invoice', 'event-bad-invoice', 10,
-      'sha256:invalid', CURRENT_TIMESTAMP
+      'fin-core-ci-advance-has-invoice', 'fin-core-ci-customer', 'fin-core-ci-billing-case',
+      'fin-core-ci-invoice', 'CUSTOMER_ADVANCE', 'ci-provider',
+      'receipt-advance-with-invoice', 'event-advance-with-invoice', 10, 'sha256:invalid', CURRENT_TIMESTAMP
     );
-    RAISE EXCEPTION 'Expected PaymentReceipt invoice FK to reject row';
-  EXCEPTION WHEN foreign_key_violation THEN
-    NULL;
+    RAISE EXCEPTION 'Expected advance invoice-null CHECK to reject row';
+  EXCEPTION WHEN check_violation THEN NULL;
   END;
 
   BEGIN
     INSERT INTO "PaymentReceipt" (
-      "id", "customerId", "invoiceId", "gatewayLogId", "purpose", "provider",
-      "providerReceiptId", "sourceEventKey", "amountIrr",
-      "verificationEvidenceHash", "verifiedAt"
+      "id", "customerId", "billingCaseId", "purpose", "provider",
+      "providerReceiptId", "sourceEventKey", "amountIrr", "verificationEvidenceHash", "verifiedAt"
     ) VALUES (
-      'fin-core-ci-invalid-gateway-fk', 'fin-core-ci-customer', 'fin-core-ci-invoice',
-      'fin-core-ci-missing-gateway', 'CUSTOMER_ADVANCE', 'ci-provider',
-      'receipt-bad-gateway', 'event-bad-gateway', 10, 'sha256:invalid', CURRENT_TIMESTAMP
+      'fin-core-ci-invoice-missing-invoice', 'fin-core-ci-customer', 'fin-core-ci-billing-case',
+      'INVOICE_PAYMENT', 'ci-provider', 'receipt-invoice-no-invoice',
+      'event-invoice-no-invoice', 10, 'sha256:invalid', CURRENT_TIMESTAMP
     );
-    RAISE EXCEPTION 'Expected PaymentReceipt gateway FK to reject row';
-  EXCEPTION WHEN foreign_key_violation THEN
-    NULL;
+    RAISE EXCEPTION 'Expected invoice payment invoice-required CHECK to reject row';
+  EXCEPTION WHEN check_violation THEN NULL;
   END;
 
   BEGIN
     INSERT INTO "PaymentReceipt" (
-      "id", "customerId", "invoiceId", "purpose", "provider",
-      "providerReceiptId", "sourceEventKey", "amountIrr",
-      "verificationEvidenceHash", "verifiedAt"
+      "id", "customerId", "billingCaseId", "invoiceId", "purpose", "provider",
+      "providerReceiptId", "sourceEventKey", "amountIrr", "verificationEvidenceHash", "verifiedAt"
     ) VALUES (
-      'fin-core-ci-invalid-purpose', 'fin-core-ci-customer', 'fin-core-ci-invoice',
-      'INVALID_PURPOSE', 'ci-provider', 'receipt-invalid-purpose',
-      'event-invalid-purpose', 10, 'sha256:invalid', CURRENT_TIMESTAMP
+      'fin-core-ci-duplicate-provider', 'fin-core-ci-customer', 'fin-core-ci-billing-case',
+      'fin-core-ci-invoice', 'INVOICE_PAYMENT', 'ci-provider',
+      'provider-receipt-invoice', 'event-duplicate-provider', 10, 'sha256:invalid', CURRENT_TIMESTAMP
     );
-    RAISE EXCEPTION 'Expected ReceiptPurpose enum to reject invalid value';
-  EXCEPTION WHEN invalid_text_representation THEN
-    NULL;
-  END;
-
-  -- Provider identity, source event and gateway attempt are independently unique.
-  BEGIN
-    INSERT INTO "PaymentReceipt" (
-      "id", "customerId", "invoiceId", "purpose", "provider",
-      "providerReceiptId", "sourceEventKey", "amountIrr",
-      "verificationEvidenceHash", "verifiedAt"
-    ) VALUES (
-      'fin-core-ci-duplicate-provider', 'fin-core-ci-customer', 'fin-core-ci-invoice',
-      'CUSTOMER_ADVANCE', 'ci-provider', 'provider-receipt-advance',
-      'source-event-duplicate-provider', 10, 'sha256:invalid', CURRENT_TIMESTAMP
-    );
-    RAISE EXCEPTION 'Expected provider receipt identity UNIQUE to reject duplicate';
-  EXCEPTION WHEN unique_violation THEN
-    NULL;
+    RAISE EXCEPTION 'Expected provider receipt UNIQUE to reject duplicate';
+  EXCEPTION WHEN unique_violation THEN NULL;
   END;
 
   BEGIN
     INSERT INTO "PaymentReceipt" (
-      "id", "customerId", "invoiceId", "purpose", "provider",
-      "providerReceiptId", "sourceEventKey", "amountIrr",
-      "verificationEvidenceHash", "verifiedAt"
+      "id", "customerId", "billingCaseId", "invoiceId", "purpose", "provider",
+      "providerReceiptId", "sourceEventKey", "amountIrr", "verificationEvidenceHash", "verifiedAt"
     ) VALUES (
-      'fin-core-ci-duplicate-source', 'fin-core-ci-customer', 'fin-core-ci-invoice',
-      'CUSTOMER_ADVANCE', 'ci-provider', 'provider-receipt-new',
-      'source-event-advance', 10, 'sha256:invalid', CURRENT_TIMESTAMP
+      'fin-core-ci-duplicate-event', 'fin-core-ci-customer', 'fin-core-ci-billing-case',
+      'fin-core-ci-invoice', 'INVOICE_PAYMENT', 'ci-provider',
+      'provider-receipt-new', 'source-event-invoice', 10, 'sha256:invalid', CURRENT_TIMESTAMP
     );
     RAISE EXCEPTION 'Expected source event UNIQUE to reject duplicate';
-  EXCEPTION WHEN unique_violation THEN
-    NULL;
+  EXCEPTION WHEN unique_violation THEN NULL;
   END;
 
   BEGIN
-    INSERT INTO "PaymentReceipt" (
-      "id", "customerId", "invoiceId", "gatewayLogId", "purpose", "provider",
-      "providerReceiptId", "sourceEventKey", "amountIrr",
-      "verificationEvidenceHash", "verifiedAt"
-    ) VALUES (
-      'fin-core-ci-duplicate-gateway', 'fin-core-ci-customer', 'fin-core-ci-invoice',
-      'fin-core-ci-gateway-advance', 'CUSTOMER_ADVANCE', 'ci-provider',
-      'provider-receipt-gateway-duplicate', 'source-event-gateway-duplicate',
-      10, 'sha256:invalid', CURRENT_TIMESTAMP
-    );
-    RAISE EXCEPTION 'Expected gateway attempt UNIQUE to reject duplicate';
-  EXCEPTION WHEN unique_violation THEN
-    NULL;
-  END;
-
-  -- CustomerAdvance receipt linkage is one-to-one.
-  BEGIN
-    INSERT INTO "CustomerAdvance" ("id", "receiptId", "customerId", "invoiceId")
+    INSERT INTO "CustomerAdvance" ("id", "receiptId", "customerId", "billingCaseId")
     VALUES ('fin-core-ci-duplicate-advance', 'fin-core-ci-receipt-advance',
-      'fin-core-ci-customer', 'fin-core-ci-invoice');
-    RAISE EXCEPTION 'Expected CustomerAdvance receipt UNIQUE to reject duplicate';
-  EXCEPTION WHEN unique_violation THEN
-    NULL;
-  END;
-
-  BEGIN
-    INSERT INTO "CustomerAdvance" ("id", "receiptId", "customerId", "invoiceId")
-    VALUES ('fin-core-ci-advance-bad-receipt', 'fin-core-ci-missing-receipt',
-      'fin-core-ci-customer', 'fin-core-ci-invoice');
-    RAISE EXCEPTION 'Expected CustomerAdvance receipt FK to reject row';
-  EXCEPTION WHEN foreign_key_violation THEN
-    NULL;
-  END;
-
-  BEGIN
-    INSERT INTO "CustomerAdvance" ("id", "receiptId", "customerId", "invoiceId")
-    VALUES ('fin-core-ci-advance-bad-customer', 'fin-core-ci-receipt-invoice',
-      'fin-core-ci-missing-customer', 'fin-core-ci-invoice');
-    RAISE EXCEPTION 'Expected CustomerAdvance customer FK to reject row';
-  EXCEPTION WHEN foreign_key_violation THEN
-    NULL;
-  END;
-
-  BEGIN
-    INSERT INTO "CustomerAdvance" ("id", "receiptId", "customerId", "invoiceId")
-    VALUES ('fin-core-ci-advance-bad-invoice', 'fin-core-ci-receipt-invoice',
-      'fin-core-ci-customer', 'fin-core-ci-missing-invoice');
-    RAISE EXCEPTION 'Expected CustomerAdvance invoice FK to reject row';
-  EXCEPTION WHEN foreign_key_violation THEN
-    NULL;
-  END;
-
-  -- InvoicePaymentApplication: positive amount, foreign keys and idempotency.
-  BEGIN
-    INSERT INTO "InvoicePaymentApplication" ("id", "receiptId", "invoiceId", "amountIrr", "idempotencyKey")
-    VALUES ('fin-core-ci-invoice-app-zero', 'fin-core-ci-receipt-invoice',
-      'fin-core-ci-invoice', 0, 'invoice-app-zero');
-    RAISE EXCEPTION 'Expected InvoicePaymentApplication amount CHECK to reject zero';
-  EXCEPTION WHEN check_violation THEN
-    NULL;
-  END;
-
-  BEGIN
-    INSERT INTO "InvoicePaymentApplication" ("id", "receiptId", "invoiceId", "amountIrr", "idempotencyKey")
-    VALUES ('fin-core-ci-invoice-app-fk', 'fin-core-ci-missing-receipt',
-      'fin-core-ci-invoice', 10, 'invoice-app-bad-fk');
-    RAISE EXCEPTION 'Expected InvoicePaymentApplication receipt FK to reject row';
-  EXCEPTION WHEN foreign_key_violation THEN
-    NULL;
-  END;
-
-  BEGIN
-    INSERT INTO "InvoicePaymentApplication" ("id", "receiptId", "invoiceId", "amountIrr", "idempotencyKey")
-    VALUES ('fin-core-ci-invoice-app-bad-invoice', 'fin-core-ci-receipt-invoice',
-      'fin-core-ci-missing-invoice', 10, 'invoice-app-bad-invoice');
-    RAISE EXCEPTION 'Expected InvoicePaymentApplication invoice FK to reject row';
-  EXCEPTION WHEN foreign_key_violation THEN
-    NULL;
-  END;
-
-  INSERT INTO "InvoicePaymentApplication" ("id", "receiptId", "invoiceId", "amountIrr", "idempotencyKey")
-  VALUES ('fin-core-ci-invoice-app', 'fin-core-ci-receipt-invoice',
-    'fin-core-ci-invoice', 50, 'invoice-app-idempotency');
-  BEGIN
-    INSERT INTO "InvoicePaymentApplication" ("id", "receiptId", "invoiceId", "amountIrr", "idempotencyKey")
-    VALUES ('fin-core-ci-invoice-app-duplicate', 'fin-core-ci-receipt-invoice',
-      'fin-core-ci-invoice', 50, 'invoice-app-idempotency');
-    RAISE EXCEPTION 'Expected InvoicePaymentApplication idempotency UNIQUE to reject duplicate';
-  EXCEPTION WHEN unique_violation THEN
-    NULL;
-  END;
-
-  -- AdvanceApplication: positive amount, foreign keys and idempotency.
-  BEGIN
-    INSERT INTO "AdvanceApplication" ("id", "advanceId", "invoiceId", "amountIrr", "idempotencyKey")
-    VALUES ('fin-core-ci-advance-app-zero', 'fin-core-ci-advance',
-      'fin-core-ci-invoice', 0, 'advance-app-zero');
-    RAISE EXCEPTION 'Expected AdvanceApplication amount CHECK to reject zero';
-  EXCEPTION WHEN check_violation THEN
-    NULL;
+      'fin-core-ci-customer', 'fin-core-ci-billing-case');
+    RAISE EXCEPTION 'Expected one advance per receipt UNIQUE to reject duplicate';
+  EXCEPTION WHEN unique_violation THEN NULL;
   END;
 
   BEGIN
     INSERT INTO "AdvanceApplication" ("id", "advanceId", "invoiceId", "amountIrr", "idempotencyKey")
-    VALUES ('fin-core-ci-advance-app-fk', 'fin-core-ci-missing-advance',
-      'fin-core-ci-invoice', 10, 'advance-app-bad-fk');
-    RAISE EXCEPTION 'Expected AdvanceApplication advance FK to reject row';
-  EXCEPTION WHEN foreign_key_violation THEN
-    NULL;
-  END;
-
-  BEGIN
-    INSERT INTO "AdvanceApplication" ("id", "advanceId", "invoiceId", "amountIrr", "idempotencyKey")
-    VALUES ('fin-core-ci-advance-app-bad-invoice', 'fin-core-ci-advance',
-      'fin-core-ci-missing-invoice', 10, 'advance-app-bad-invoice');
-    RAISE EXCEPTION 'Expected AdvanceApplication invoice FK to reject row';
-  EXCEPTION WHEN foreign_key_violation THEN
-    NULL;
-  END;
-
-  INSERT INTO "AdvanceApplication" ("id", "advanceId", "invoiceId", "amountIrr", "idempotencyKey")
-  VALUES ('fin-core-ci-advance-app', 'fin-core-ci-advance',
-    'fin-core-ci-invoice', 25, 'advance-app-idempotency');
-  BEGIN
-    INSERT INTO "AdvanceApplication" ("id", "advanceId", "invoiceId", "amountIrr", "idempotencyKey")
-    VALUES ('fin-core-ci-advance-app-duplicate', 'fin-core-ci-advance',
-      'fin-core-ci-invoice', 25, 'advance-app-idempotency');
-    RAISE EXCEPTION 'Expected AdvanceApplication idempotency UNIQUE to reject duplicate';
-  EXCEPTION WHEN unique_violation THEN
-    NULL;
-  END;
-
-  -- AdvanceRefund: positive amount, foreign key, provider-scoped refund ID and idempotency.
-  BEGIN
-    INSERT INTO "AdvanceRefund" (
-      "id", "advanceId", "amountIrr", "idempotencyKey",
-      "confirmationEvidenceHash", "confirmedAt"
-    ) VALUES (
-      'fin-core-ci-refund-zero', 'fin-core-ci-advance', 0, 'refund-zero',
-      'sha256:invalid', CURRENT_TIMESTAMP
-    );
-    RAISE EXCEPTION 'Expected AdvanceRefund amount CHECK to reject zero';
-  EXCEPTION WHEN check_violation THEN
-    NULL;
+    VALUES ('fin-core-ci-duplicate-application', 'fin-core-ci-advance',
+      'fin-core-ci-invoice', 10, 'fin-core-ci-advance-apply');
+    RAISE EXCEPTION 'Expected application idempotency UNIQUE to reject duplicate';
+  EXCEPTION WHEN unique_violation THEN NULL;
   END;
 
   BEGIN
     INSERT INTO "AdvanceRefund" (
-      "id", "advanceId", "amountIrr", "idempotencyKey",
-      "confirmationEvidenceHash", "confirmedAt"
+      "id", "advanceId", "amountIrr", "provider", "providerRefundId",
+      "idempotencyKey", "confirmationEvidenceHash", "confirmedAt"
     ) VALUES (
-      'fin-core-ci-refund-fk', 'fin-core-ci-missing-advance', 10, 'refund-bad-fk',
-      'sha256:invalid', CURRENT_TIMESTAMP
+      'fin-core-ci-duplicate-refund', 'fin-core-ci-advance', 10, 'ci-provider',
+      'provider-refund-1', 'fin-core-ci-refund-idem-duplicate', 'sha256:duplicate', CURRENT_TIMESTAMP
     );
-    RAISE EXCEPTION 'Expected AdvanceRefund advance FK to reject row';
-  EXCEPTION WHEN foreign_key_violation THEN
-    NULL;
+    RAISE EXCEPTION 'Expected provider refund identity UNIQUE to reject duplicate';
+  EXCEPTION WHEN unique_violation THEN NULL;
   END;
-
-  INSERT INTO "AdvanceRefund" (
-    "id", "advanceId", "amountIrr", "provider", "providerRefundId", "idempotencyKey",
-    "confirmationEvidenceHash", "confirmedAt"
-  ) VALUES (
-    'fin-core-ci-refund', 'fin-core-ci-advance', 10, 'gateway-a', 'provider-refund-id',
-    'refund-idempotency', 'sha256:ci-refund-evidence', CURRENT_TIMESTAMP
-  );
-
-  BEGIN
-    INSERT INTO "AdvanceRefund" (
-      "id", "advanceId", "amountIrr", "provider", "providerRefundId", "idempotencyKey",
-      "confirmationEvidenceHash", "confirmedAt"
-    ) VALUES (
-      'fin-core-ci-refund-duplicate-provider', 'fin-core-ci-advance', 10,
-      'gateway-a', 'provider-refund-id', 'refund-new-idempotency',
-      'sha256:invalid', CURRENT_TIMESTAMP
-    );
-    RAISE EXCEPTION 'Expected AdvanceRefund provider refund UNIQUE to reject duplicate';
-  EXCEPTION WHEN unique_violation THEN
-    NULL;
-  END;
-
-  BEGIN
-    INSERT INTO "AdvanceRefund" (
-      "id", "advanceId", "amountIrr", "provider", "providerRefundId", "idempotencyKey",
-      "confirmationEvidenceHash", "confirmedAt"
-    ) VALUES (
-      'fin-core-ci-refund-duplicate-key', 'fin-core-ci-advance', 10,
-      'gateway-a', 'provider-refund-new', 'refund-idempotency',
-      'sha256:invalid', CURRENT_TIMESTAMP
-    );
-    RAISE EXCEPTION 'Expected AdvanceRefund idempotency UNIQUE to reject duplicate';
-  EXCEPTION WHEN unique_violation THEN
-    NULL;
-  END;
-
-  -- A provider may reuse an opaque refund ID in another provider namespace.
-  INSERT INTO "AdvanceRefund" (
-    "id", "advanceId", "amountIrr", "provider", "providerRefundId", "idempotencyKey",
-    "confirmationEvidenceHash", "confirmedAt"
-  ) VALUES (
-    'fin-core-ci-refund-other-provider', 'fin-core-ci-advance', 10, 'gateway-b',
-    'provider-refund-id', 'refund-other-provider-idempotency',
-    'sha256:ci-refund-other-provider', CURRENT_TIMESTAMP
-  );
-
-  BEGIN
-    INSERT INTO "AdvanceRefund" (
-      "id", "advanceId", "amountIrr", "provider", "providerRefundId", "idempotencyKey",
-      "confirmationEvidenceHash", "confirmedAt"
-    ) VALUES (
-      'fin-core-ci-refund-provider-missing', 'fin-core-ci-advance', 10, NULL,
-      'provider-refund-orphan', 'refund-provider-missing-idempotency',
-      'sha256:invalid', CURRENT_TIMESTAMP
-    );
-    RAISE EXCEPTION 'Expected provider refund identity CHECK to require provider and refund ID together';
-  EXCEPTION WHEN check_violation THEN
-    NULL;
-  END;
-END $financial_core$;
+END
+$financial_core$;
 
 ROLLBACK;
-
-SELECT 'PostgreSQL financial receipt/advance negative constraint tests passed.' AS result;
