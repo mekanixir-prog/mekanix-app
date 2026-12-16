@@ -4,34 +4,34 @@
 
 BEGIN;
 
-INSERT INTO "User" ("id", "name")
+INSERT INTO "User" ("id", "name", "updatedAt")
 VALUES
-  ('fin-core-ci-customer-user', 'Financial Core CI Customer'),
-  ('fin-core-ci-technician-user', 'Financial Core CI Technician');
+  ('fin-core-ci-customer-user', 'Financial Core CI Customer', CURRENT_TIMESTAMP),
+  ('fin-core-ci-technician-user', 'Financial Core CI Technician', CURRENT_TIMESTAMP);
 
 INSERT INTO "Customer" ("id", "userId")
 VALUES ('fin-core-ci-customer', 'fin-core-ci-customer-user');
 
-INSERT INTO "Technician" ("id", "userId")
-VALUES ('fin-core-ci-technician', 'fin-core-ci-technician-user');
+INSERT INTO "Technician" ("id", "userId", "updatedAt")
+VALUES ('fin-core-ci-technician', 'fin-core-ci-technician-user', CURRENT_TIMESTAMP);
 
 INSERT INTO "Vehicle" ("id", "customerId", "type", "make", "model", "year")
 VALUES ('fin-core-ci-vehicle', 'fin-core-ci-customer', 'CAR', 'CI', 'Fixture', 2026);
 
 INSERT INTO "ServiceRequest" (
   "id", "code", "customerId", "vehicleId", "category", "title",
-  "description", "mediaUrls", "address", "lat", "lng"
+  "description", "mediaUrls", "address", "lat", "lng", "updatedAt"
 ) VALUES (
   'fin-core-ci-request', 'SR-FIN-CORE-CI', 'fin-core-ci-customer',
   'fin-core-ci-vehicle', 'diagnostic', 'Financial core CI fixture',
-  'Synthetic PostgreSQL constraint test only', '[]', 'CI fixture address', 35.7, 51.4
+  'Synthetic PostgreSQL constraint test only', '[]', 'CI fixture address', 35.7, 51.4, CURRENT_TIMESTAMP
 );
 
-INSERT INTO "Job" ("id", "code", "requestId", "technicianId")
-VALUES ('fin-core-ci-job', 'JOB-FIN-CORE-CI', 'fin-core-ci-request', 'fin-core-ci-technician');
+INSERT INTO "Job" ("id", "code", "requestId", "technicianId", "updatedAt")
+VALUES ('fin-core-ci-job', 'JOB-FIN-CORE-CI', 'fin-core-ci-request', 'fin-core-ci-technician', CURRENT_TIMESTAMP);
 
-INSERT INTO "Invoice" ("id", "code", "jobId", "currency")
-VALUES ('fin-core-ci-invoice', 'INV-FIN-CORE-CI', 'fin-core-ci-job', 'IRR');
+INSERT INTO "Invoice" ("id", "code", "jobId", "currency", "updatedAt")
+VALUES ('fin-core-ci-invoice', 'INV-FIN-CORE-CI', 'fin-core-ci-job', 'IRR', CURRENT_TIMESTAMP);
 
 INSERT INTO "PaymentGatewayLog" ("id", "code", "amount", "purpose")
 VALUES
