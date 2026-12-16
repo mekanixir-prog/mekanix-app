@@ -199,7 +199,7 @@ export default {
         String(stored?.amountIrr) === "9007199254740991" &&
         stored?.storageType === "integer" &&
         Number(stored?.applicationCount) === 1 &&
-        Number(stored?.refundCount) === 1 &&
+        Number(stored?.refundCount) === 2 &&
         Number(stored?.paymentApplicationCount) === 3 &&
         Number(stored?.invoicePaymentReceiptCount) === 2 &&
         duplicateReceiptRejected && duplicateApplicationRejected && duplicateAdvanceRejected &&
