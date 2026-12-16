@@ -196,7 +196,7 @@ SELECT CASE WHEN EXISTS (
   SELECT 1
   FROM "CustomerAdvance" ca
   JOIN "PaymentReceipt" pr ON pr."id" = ca."receiptId"
-  JOIN "BillingCase" bc ON bc."id" = pr."billingCaseId"
+  JOIN "BillingCase" bc ON bc."invoiceId" = pr."invoiceId"
   WHERE ca."customerId" <> pr."customerId"
      OR ca."invoiceId" <> bc."invoiceId"
      OR bc."customerId" <> ca."customerId"
