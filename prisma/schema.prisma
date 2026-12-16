@@ -120,7 +120,8 @@ model Customer {
   vehicles        Vehicle[]
   serviceRequests ServiceRequest[]
   paymentReceipts PaymentReceipt[]
-    billingCases BillingCase[]
+  customerAdvances CustomerAdvance[]
+  billingCases BillingCase[]
 }
 
 // ───────────────────────── Technician ─────────────────────────
@@ -412,7 +413,6 @@ model Invoice {
   billingCase BillingCase?
   paymentReceipts PaymentReceipt[]
   invoicePaymentApplications InvoicePaymentApplication[]
-  customerAdvances CustomerAdvance[]
   advanceApplications AdvanceApplication[]
 }
 
@@ -958,16 +958,13 @@ model CustomerAdvance {
   customer     Customer      @relation(fields: [customerId], references: [id], onDelete: Restrict)
   billingCaseId String
   billingCase  BillingCase   @relation(fields: [billingCaseId], references: [id], onDelete: Restrict)
-  invoiceId    String?
-  invoice      Invoice?      @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
-  createdAt  DateTime      @default(now())
+  createdAt    DateTime      @default(now())
 
   applications AdvanceApplication[]
   refunds      AdvanceRefund[]
 
   @@index([customerId, createdAt])
   @@index([billingCaseId, createdAt])
-  @@index([invoiceId, createdAt])
 }
 
 model InvoicePaymentApplication {
