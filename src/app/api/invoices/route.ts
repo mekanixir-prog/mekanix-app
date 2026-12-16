@@ -102,7 +102,21 @@ export async function POST(req: Request) {
     where: { jobId },
     include: FULL_INCLUDE,
   });
-  if (existingInvoice) return NextResponse.json(maskInvoiceMoney(existingInvoice));
+  if (existingInvoice) {
+    const prepayEvidence = await inspectLegacyPrepayEvidence(
+      db,
+      existingInvoice.jobId,
+      existingInvoice.job?.prepayPaid === true,
+    );
+    if (prepayEvidence.required) {
+      return NextResponse.json({
+        error: "سابقه پیش‌پرداخت قدیمی باید پیش از نمایش یا استفاده از فاکتور با رسید و اعتبار مشتری تطبیق داده شود",
+        code: "PREPAY_RECONCILIATION_REQUIRED",
+        reason: prepayEvidence.reason,
+      }, { status: 409 });
+    }
+    return NextResponse.json(maskInvoiceMoney(existingInvoice));
+  }
 
   const job = await db.job.findUnique({
     where: { id: jobId },
@@ -247,7 +261,21 @@ export async function POST(req: Request) {
       where: { jobId },
       include: FULL_INCLUDE,
     }).catch(() => null);
-    if (racedInvoice) return NextResponse.json(maskInvoiceMoney(racedInvoice));
+    if (racedInvoice) {
+      const prepayEvidence = await inspectLegacyPrepayEvidence(
+        db,
+        racedInvoice.jobId,
+        racedInvoice.job?.prepayPaid === true,
+      );
+      if (prepayEvidence.required) {
+        return NextResponse.json({
+          error: "سابقه پیش‌پرداخت قدیمی باید پیش از نمایش یا استفاده از فاکتور با رسید و اعتبار مشتری تطبیق داده شود",
+          code: "PREPAY_RECONCILIATION_REQUIRED",
+          reason: prepayEvidence.reason,
+        }, { status: 409 });
+      }
+      return NextResponse.json(maskInvoiceMoney(racedInvoice));
+    }
     throw error;
   }
 
