@@ -1,7 +1,7 @@
 # MEKANIX — Financial Core Unification Plan
 
 **Status:** Integrated financial-core branch on `feat/financial-core-unification-final`.
-**Baseline:** `fix/prepay-receipt-credit-safety-gate` at `34d33a1f44f30ce8cfa6ea70b9243d7d1585f25d` (latest verified PR #288 head). The integrated branch compares 46 commits ahead / 0 behind this baseline.
+**Baseline:** `fix/prepay-receipt-credit-safety-gate` at `34d33a1f44f30ce8cfa6ea70b9243d7d1585f25d` (latest verified PR #288 head). The integrated branch is 0 commits behind this baseline and carries 42 changed files.
 **Scope:** Unify the financial source of truth and implementation sequence across the current PR stack. This document does not authorize production operations, a production migration, historical backfill, provider activation, payout, refund, money movement, merge or deployment.
 
 ## 1. Canonical branch strategy
