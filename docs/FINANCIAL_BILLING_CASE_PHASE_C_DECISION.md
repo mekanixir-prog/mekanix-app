@@ -17,13 +17,13 @@ Use a `BillingCase` as the durable billing aggregate for one `Job`. It exists in
 Proposed relationships:
 
 - `Job` has zero or one `BillingCase` during rollout; the application creates or obtains it idempotently before any payment attempt.
-- `BillingCase.jobId` is unique. The case records customer ownership and lifecycle status; it is not itself an invoice and does not contain guessed totals.
-- `Invoice.billingCaseId` is unique and required for newly issued invoices. The existing `Invoice.jobId` unique constraint remains during this phase to preserve compatibility.
-- `PaymentReceipt.billingCaseId` is required. `PaymentReceipt.invoiceId` becomes nullable:
+- `BillingCase.jobId` is unique and `BillingCase.customerId` is required. The case is created before payment and records the owning customer; it is not itself an invoice and contains no guessed totals.
+- `BillingCase.invoiceId` is nullable and unique. It links the BillingCase to the final invoice once that invoice is issued. This direction avoids rebuilding the legacy Invoice table and keeps the invoice's existing `jobId` unique constraint intact.
+- `PaymentReceipt.billingCaseId` is required. `PaymentReceipt.invoiceId` is nullable:
   - `CUSTOMER_ADVANCE`: invoiceId is null at collection time; receipt belongs to the BillingCase.
-  - `INVOICE_PAYMENT`: invoiceId is required and must point to the invoice belonging to the same BillingCase.
-- `CustomerAdvance.billingCaseId` is required. It no longer requires an invoiceId at creation. Its source receipt must be a verified `CUSTOMER_ADVANCE` receipt for the same customer and BillingCase.
-- `AdvanceApplication.invoiceId` remains required. Every application must prove that the target invoice belongs to the same BillingCase as the advance.
+  - `INVOICE_PAYMENT`: invoiceId is required and must point to the invoice linked by that BillingCase.
+- `CustomerAdvance.billingCaseId` is required. `CustomerAdvance.invoiceId` is nullable and remains null at advance creation. Its source receipt must be a verified `CUSTOMER_ADVANCE` receipt for the same customer and BillingCase.
+- `AdvanceApplication.invoiceId` remains required. Every application must prove that the target invoice equals the invoice linked by the advance's BillingCase.
 - A BillingCase may have at most one final invoice in the current one-job/one-invoice commercial model.
 
 This makes the Job/BillingCase identity stable before diagnosis and invoice issuance, while retaining the final Invoice as the immutable commercial demand document.
@@ -43,7 +43,7 @@ This makes the Job/BillingCase identity stable before diagnosis and invoice issu
 
 - Add `BillingCase` and the required foreign keys/indexes to Prisma schema.
 - Add equivalent migrations for SQLite/D1 and PostgreSQL; do not assume one dialect's SQL is portable to the other.
-- Since the receipt/advance tables are newly introduced on this branch and not yet a production contract, revise their initial migration consistently rather than layering a misleading compatibility migration on top. If any shared database has already applied it, stop and produce a forward-only migration instead.
+- The forward migration `20261216000000_financial_billing_cases` preserves prior receipt/advance evidence, creates BillingCase records for existing invoice-linked rows, and makes receipt/advance invoice links nullable while requiring BillingCase identity. It does not create fake invoices.
 - Add constraints for IRR-only positive integer amounts and provider identity uniqueness in both dialects.
 - Add a migration test that creates a Job/BillingCase, records a pre-invoice advance receipt, creates the final invoice later, and applies the advance to that invoice.
 - Add negative tests for a different customer, different BillingCase/job, missing provider verification, duplicate provider receipt, duplicate idempotency key, over-application, and concurrent duplicate application.
@@ -72,3 +72,13 @@ H. Cross-route, UI, reporting, concurrency, and end-to-end acceptance.
 ## 7. Release gate
 
 This decision document is not implementation completion. The branch remains non-releasable until schema/migration parity, provider verification, idempotency/concurrency, advance application, settlement journal balance, refund/reconciliation, and all affected API/UI/E2E paths are implemented and independently reviewed on the exact final commit.
+
+
+## 8. Implementation progress
+
+- [x] Added the Prisma BillingCase model with a unique Job identity and optional unique link to the eventual Invoice.
+- [x] Added required BillingCase foreign keys to PaymentReceipt and CustomerAdvance; invoice links are nullable for pre-invoice advances.
+- [x] Added separate SQLite/D1 and PostgreSQL forward migrations, including legacy row association through Invoice → Job → ServiceRequest → Customer.
+- [ ] Validate Prisma schema and both migration tracks on exact branch head.
+- [ ] Extend D1 and PostgreSQL integration tests for pre-invoice receipt creation, later invoice linkage, same-case application, and legacy backfill.
+- [ ] Implement transactional BillingCase resolution and verified receipt ingestion; keep prepay endpoint disabled until end-to-end gates pass.
