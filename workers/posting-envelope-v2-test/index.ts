@@ -3,6 +3,7 @@
 // Never imported by the application and never deployed.
 import {
   canonicalizePostingEnvelopeV2,
+  derivePostingKeyV2,
   type PostingEnvelopeV2,
 } from "../../src/lib/finance/posting-envelope-v2";
 
@@ -54,9 +55,15 @@ export default {
       const canonicalized = canonicalizePostingEnvelopeV2(body.envelope);
       if (!canonicalized.ok) return json({ error: canonicalized.code, path: canonicalized.path }, 400);
       const envelope = JSON.parse(canonicalized.canonical) as PostingEnvelopeV2;
+      if (envelope.posting.postingKey !== derivePostingKeyV2(envelope.posting.sourceEventKey)) {
+        return json({ error: "INVALID_POSTING_KEY" }, 400);
+      }
       const fingerprint = canonicalized.canonical;
-      const postingToken = crypto.randomUUID();
       const journalId = "journal:" + encodeURIComponent(envelope.posting.postingKey);
+      if (envelope.posting.reversalOfJournalId === journalId) {
+        return json({ error: "JOURNAL_ID_CONFLICT" }, 409);
+      }
+      const postingToken = crypto.randomUUID();
       const lines = envelope.journal.lines;
       const events = envelope.outbox;
 
@@ -145,21 +152,48 @@ export default {
       }
 
       const persistedLines = await env.DB.prepare(
-        'SELECT COUNT(*) AS "count", COALESCE(SUM(CASE WHEN "side"=\'DEBIT\' THEN CAST("amountIrr" AS INTEGER) ELSE 0 END),0) AS "debit", COALESCE(SUM(CASE WHEN "side"=\'CREDIT\' THEN CAST("amountIrr" AS INTEGER) ELSE 0 END),0) AS "credit" FROM "PostingTestLine" WHERE "journalId"=?'
-      ).bind(journalId).first<{ count: number; debit: number; credit: number }>();
+        'SELECT "ordinal","accountCode","side","amountIrr","sourceRecordType","sourceRecordId" FROM "PostingTestLine" WHERE "journalId"=? ORDER BY "ordinal"'
+      ).bind(journalId).all<{
+        ordinal: number; accountCode: string; side: string; amountIrr: string;
+        sourceRecordType: string; sourceRecordId: string;
+      }>();
       const persistedOutbox = await env.DB.prepare(
-        'SELECT COUNT(*) AS "count" FROM "PostingTestOutbox" WHERE "journalId"=?'
-      ).bind(journalId).first<{ count: number }>();
+        'SELECT "eventOrdinal","eventKey","eventType","eventSchemaVersion","aggregateType","aggregateId","payloadJson" FROM "PostingTestOutbox" WHERE "journalId"=? ORDER BY "eventOrdinal"'
+      ).bind(journalId).all<{
+        eventOrdinal: number; eventKey: string; eventType: string; eventSchemaVersion: number;
+        aggregateType: string; aggregateId: string; payloadJson: string;
+      }>();
+
+      const linesMatch = persistedLines.results.length === lines.length &&
+        persistedLines.results.every((row, index) => {
+          const expected = lines[index];
+          return row.ordinal === index &&
+            row.accountCode === expected.accountCode &&
+            row.side === expected.side &&
+            BigInt(row.amountIrr).toString() === BigInt(expected.amountIrr).toString() &&
+            row.sourceRecordType === expected.sourceRecordType &&
+            row.sourceRecordId === expected.sourceRecordId;
+        });
+      const outboxMatches = persistedOutbox.results.length === events.length &&
+        persistedOutbox.results.every((row, index) => {
+          const expected = events[index];
+          return row.eventOrdinal === index &&
+            row.eventKey === expected.eventKey &&
+            row.eventType === expected.eventType &&
+            row.eventSchemaVersion === expected.eventSchemaVersion &&
+            row.aggregateType === expected.aggregateType &&
+            row.aggregateId === expected.aggregateId &&
+            row.payloadJson === JSON.stringify(expected.payload);
+        });
 
       if (
-        !persistedLines || !persistedOutbox ||
-        persistedLines.count !== lines.length ||
-        persistedOutbox.count !== events.length ||
-        BigInt(persistedLines.debit).toString() !== totals.debit.toString() ||
-        BigInt(persistedLines.credit).toString() !== totals.credit.toString() ||
+        header.id !== journalId ||
+        header.sourceEventKey !== envelope.posting.sourceEventKey ||
         header.debitTotal !== totals.debit.toString() ||
         header.creditTotal !== totals.credit.toString() ||
-        header.status !== "POSTED"
+        header.status !== "POSTED" ||
+        !linesMatch ||
+        !outboxMatches
       ) {
         return json({ error: "PERSISTED_ENVELOPE_INVARIANT_VIOLATION" }, 500);
       }
@@ -168,8 +202,8 @@ export default {
         ok: true,
         created,
         status: header.status,
-        lineCount: persistedLines.count,
-        outboxCount: persistedOutbox.count,
+        lineCount: persistedLines.results.length,
+        outboxCount: persistedOutbox.results.length,
         debitTotalIrr: totals.debit.toString(),
         creditTotalIrr: totals.credit.toString(),
       });
