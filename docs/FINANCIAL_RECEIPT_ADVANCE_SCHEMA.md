@@ -31,7 +31,7 @@ The database schema provides foreign keys, restrictive deletion, unique identiti
 
 1. `BillingCase` is resolved/created idempotently for the authorized Job before any attempt or receipt is recorded. Its customer must match the Job's ServiceRequest owner.
 2. `PaymentReceipt` is created only after server-to-server verification. Its provider, provider receipt identity, amount, BillingCase, customer, evidence digest and verified timestamp come from trusted server-side evidence, never a client callback.
-3. `CUSTOMER_ADVANCE` receipts create exactly one `CustomerAdvance`; they must not also be recorded as invoice-payment applications. The receipt and advance have null invoiceId at collection time.
+3. `CUSTOMER_ADVANCE` receipts create exactly one `CustomerAdvance`; they must not also be recorded as invoice-payment applications. The receipt has null invoiceId at collection time; CustomerAdvance has no invoiceId column.
 4. `INVOICE_PAYMENT` receipts may be applied only through `InvoicePaymentApplication`; they must not create a `CustomerAdvance`, and they require the final invoice.
 5. The receipt's BillingCase and customer must match the Job → ServiceRequest ownership chain. Once the invoice exists, it must be the invoice linked to that BillingCase.
 6. Every `AdvanceApplication.invoiceId` must equal the invoice linked to the advance's BillingCase. An advance cannot be transferred to another Job or BillingCase.
