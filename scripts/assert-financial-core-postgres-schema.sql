@@ -13,14 +13,15 @@ BEGIN
   FROM information_schema.tables
   WHERE table_schema = 'public'
     AND table_name IN (
+      'BillingCase',
       'PaymentReceipt',
       'CustomerAdvance',
       'InvoicePaymentApplication',
       'AdvanceApplication',
       'AdvanceRefund'
     );
-  IF v_tables <> 5 THEN
-    RAISE EXCEPTION 'FINANCIAL_SCHEMA_TABLE_COUNT: expected 5, got %', v_tables;
+  IF v_tables <> 6 THEN
+    RAISE EXCEPTION 'FINANCIAL_SCHEMA_TABLE_COUNT: expected 6, got %', v_tables;
   END IF;
 
   SELECT COUNT(*) INTO v_bigint_columns
@@ -45,14 +46,15 @@ BEGIN
   WHERE n.nspname = 'public'
     AND c.contype = 'f'
     AND t.relname IN (
+      'BillingCase',
       'PaymentReceipt',
       'CustomerAdvance',
       'InvoicePaymentApplication',
       'AdvanceApplication',
       'AdvanceRefund'
     );
-  IF v_foreign_keys <> 11 THEN
-    RAISE EXCEPTION 'FINANCIAL_SCHEMA_FOREIGN_KEYS: expected 11, got %', v_foreign_keys;
+  IF v_foreign_keys <> 15 THEN
+    RAISE EXCEPTION 'FINANCIAL_SCHEMA_FOREIGN_KEYS: expected 15, got %', v_foreign_keys;
   END IF;
 
   SELECT COUNT(*) INTO v_check_constraints
@@ -67,8 +69,8 @@ BEGIN
       'AdvanceApplication',
       'AdvanceRefund'
     );
-  IF v_check_constraints <> 6 THEN
-    RAISE EXCEPTION 'FINANCIAL_SCHEMA_CHECK_CONSTRAINTS: expected 5, got %', v_check_constraints;
+  IF v_check_constraints <> 7 THEN
+    RAISE EXCEPTION 'FINANCIAL_SCHEMA_CHECK_CONSTRAINTS: expected 7, got %', v_check_constraints;
   END IF;
 
   SELECT COUNT(*) INTO v_unique_indexes
@@ -82,10 +84,12 @@ BEGIN
       'InvoicePaymentApplication_idempotencyKey_key',
       'AdvanceApplication_idempotencyKey_key',
       'AdvanceRefund_provider_providerRefundId_key',
-      'AdvanceRefund_idempotencyKey_key'
+      'AdvanceRefund_idempotencyKey_key',
+      'BillingCase_jobId_key',
+      'BillingCase_invoiceId_key'
     );
-  IF v_unique_indexes <> 8 THEN
-    RAISE EXCEPTION 'FINANCIAL_SCHEMA_UNIQUE_INDEXES: expected 8, got %', v_unique_indexes;
+  IF v_unique_indexes <> 10 THEN
+    RAISE EXCEPTION 'FINANCIAL_SCHEMA_UNIQUE_INDEXES: expected 10, got %', v_unique_indexes;
   END IF;
 
   SELECT COUNT(*) INTO v_receipt_purpose_values

@@ -49,6 +49,9 @@ jobs:
           test -f /tmp/mekanix-build/prisma/migrations/20261107010000_gateway_initiation_idempotency/migration.sql
           test -f /tmp/mekanix-build/prisma/migrations/20261107020000_payment_verification_outbox/migration.sql
           test -f /tmp/mekanix-build/prisma/migrations/20261108000000_vip_gateway_duration_snapshot/migration.sql
+          test -f /tmp/mekanix-build/prisma/migrations/20261129010000_commercial_policy_invoice_snapshot/migration.sql
+          test -f /tmp/mekanix-build/prisma/migrations/20261215000000_financial_receipts_advances/migration.sql
+          test -f /tmp/mekanix-build/prisma/migrations/20261216000000_financial_billing_cases/migration.sql
           test -f /tmp/mekanix-build/prisma/migrations/migration_lock.toml
           
           sed -i 's/provider = "sqlite"/provider = "postgresql"/' \

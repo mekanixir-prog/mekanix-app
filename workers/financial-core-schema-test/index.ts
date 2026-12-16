@@ -33,9 +33,9 @@ export default {
     const url = new URL(request.url);
     if (url.pathname === "/health" && request.method === "GET") {
       const row = await env.DB.prepare(
-        'SELECT COUNT(*) AS "count" FROM sqlite_master WHERE type = \'table\' AND name IN (\'PaymentReceipt\',\'CustomerAdvance\',\'InvoicePaymentApplication\',\'AdvanceApplication\',\'AdvanceRefund\')',
+        'SELECT COUNT(*) AS "count" FROM sqlite_master WHERE type = \'table\' AND name IN (\'BillingCase\',\'PaymentReceipt\',\'CustomerAdvance\',\'InvoicePaymentApplication\',\'AdvanceApplication\',\'AdvanceRefund\')',
       ).first<{ count: number }>();
-      return json({ ok: Number(row?.count ?? 0) === 5 });
+      return json({ ok: Number(row?.count ?? 0) === 6 });
     }
 
     if (url.pathname !== "/exercise" || request.method !== "POST") {
@@ -44,24 +44,32 @@ export default {
 
     const db = env.DB;
     await run(db, 'INSERT INTO "Customer" ("id") VALUES (?)', "finance-test-customer");
-    await run(db, 'INSERT INTO "Invoice" ("id") VALUES (?)', "finance-test-invoice");
+    await run(db, 'INSERT INTO "ServiceRequest" ("id","customerId") VALUES (?,?)', "finance-test-request", "finance-test-customer");
+    await run(db, 'INSERT INTO "Job" ("id","requestId") VALUES (?,?)', "finance-test-job", "finance-test-request");
+    await run(db, 'INSERT INTO "BillingCase" ("id","jobId","customerId","status") VALUES (?,?,?,?)',
+      "finance-test-billing-case", "finance-test-job", "finance-test-customer", "OPEN");
     await run(db, 'INSERT INTO "PaymentGatewayLog" ("id") VALUES (?)', "finance-test-gateway-log");
 
     const receiptSql = `INSERT INTO "PaymentReceipt"
-      ("id","customerId","invoiceId","gatewayLogId","purpose","provider","providerReceiptId","sourceEventKey","amountIrr","currency","verificationEvidenceHash","verifiedAt")
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP)`;
+      ("id","customerId","billingCaseId","invoiceId","gatewayLogId","purpose","provider","providerReceiptId","sourceEventKey","amountIrr","currency","verificationEvidenceHash","verifiedAt")
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP)`;
     await run(
       db, receiptSql,
-      "finance-test-advance-receipt", "finance-test-customer", "finance-test-invoice",
+      "finance-test-advance-receipt", "finance-test-customer", "finance-test-billing-case", null,
       "finance-test-gateway-log", "CUSTOMER_ADVANCE", "test-provider",
       "provider-receipt-advance-1", "source-event-advance-1",
       Number(BigInt("9007199254740991")), "IRR", "sha256:test-verified-receipt",
     );
     await run(
       db,
-      'INSERT INTO "CustomerAdvance" ("id","receiptId","customerId","invoiceId") VALUES (?,?,?,?)',
-      "finance-test-advance", "finance-test-advance-receipt", "finance-test-customer", "finance-test-invoice",
+      'INSERT INTO "CustomerAdvance" ("id","receiptId","customerId","billingCaseId") VALUES (?,?,?,?)',
+      "finance-test-advance", "finance-test-advance-receipt", "finance-test-customer", "finance-test-billing-case",
     );
+    // The advance exists before the final invoice. Link the same BillingCase
+    // only after the invoice is actually issued.
+    await run(db, 'INSERT INTO "Invoice" ("id","jobId") VALUES (?,?)', "finance-test-invoice", "finance-test-job");
+    await run(db, 'UPDATE "BillingCase" SET "invoiceId" = ?, "status" = ? WHERE "id" = ?',
+      "finance-test-invoice", "INVOICED", "finance-test-billing-case");
     await run(
       db,
       'INSERT INTO "AdvanceApplication" ("id","advanceId","invoiceId","amountIrr","idempotencyKey") VALUES (?,?,?,?,?)',
@@ -77,7 +85,7 @@ export default {
 
     await run(
       db, receiptSql,
-      "finance-test-payment-receipt", "finance-test-customer", "finance-test-invoice",
+      "finance-test-payment-receipt", "finance-test-customer", "finance-test-billing-case", "finance-test-invoice",
       null, "INVOICE_PAYMENT", "test-provider", "provider-receipt-payment-1",
       "source-event-payment-1", 3000, "IRR", "sha256:test-invoice-payment",
     );
@@ -95,7 +103,7 @@ export default {
     );
     await run(
       db, receiptSql,
-      "finance-test-payment-receipt-2", "finance-test-customer", "finance-test-invoice",
+      "finance-test-payment-receipt-2", "finance-test-customer", "finance-test-billing-case", "finance-test-invoice",
       null, "INVOICE_PAYMENT", "test-provider", "provider-receipt-payment-2",
       "source-event-payment-2", 1500, "IRR", "sha256:test-invoice-payment-2",
     );
@@ -107,12 +115,30 @@ export default {
     );
 
     const stored = await db.prepare(
-      'SELECT r."amountIrr", typeof(r."amountIrr") AS "storageType", (SELECT COUNT(*) FROM "AdvanceApplication" WHERE "advanceId"=a."id") AS "applicationCount", (SELECT COUNT(*) FROM "AdvanceRefund" WHERE "advanceId"=a."id") AS "refundCount", (SELECT COUNT(*) FROM "InvoicePaymentApplication" WHERE "invoiceId"=r."invoiceId") AS "paymentApplicationCount", (SELECT COUNT(*) FROM "PaymentReceipt" WHERE "invoiceId"=r."invoiceId" AND "purpose"=\'INVOICE_PAYMENT\') AS "invoicePaymentReceiptCount" FROM "PaymentReceipt" r JOIN "CustomerAdvance" a ON a."receiptId"=r."id" WHERE r."id"=\'finance-test-advance-receipt\'',
-    ).first<{ amountIrr: number; storageType: string; applicationCount: number; refundCount: number; paymentApplicationCount: number; invoicePaymentReceiptCount: number }>();
+      `SELECT r."amountIrr", typeof(r."amountIrr") AS "storageType",
+        (SELECT COUNT(*) FROM "AdvanceApplication" WHERE "advanceId"=a."id") AS "applicationCount",
+        (SELECT COUNT(*) FROM "AdvanceRefund" WHERE "advanceId"=a."id") AS "refundCount",
+        (SELECT COUNT(*) FROM "InvoicePaymentApplication" WHERE "invoiceId"=bc."invoiceId") AS "paymentApplicationCount",
+        (SELECT COUNT(*) FROM "PaymentReceipt" WHERE "invoiceId"=bc."invoiceId" AND "purpose"='INVOICE_PAYMENT') AS "invoicePaymentReceiptCount",
+        r."invoiceId" AS "receiptInvoiceId", 
+        bc."invoiceId" AS "billingCaseInvoiceId"
+       FROM "PaymentReceipt" r
+       JOIN "CustomerAdvance" a ON a."receiptId"=r."id"
+       JOIN "BillingCase" bc ON bc."id"=r."billingCaseId"
+       WHERE r."id"='finance-test-advance-receipt'`,
+    ).first<{ amountIrr: number; storageType: string; applicationCount: number; refundCount: number; paymentApplicationCount: number; invoicePaymentReceiptCount: number; receiptInvoiceId: string | null; billingCaseInvoiceId: string | null }>();
+    const legacyBackfill = await db.prepare(
+      `SELECT r."billingCaseId", r."invoiceId", a."billingCaseId" AS "advanceBillingCaseId",
+         bc."invoiceId" AS "caseInvoiceId"
+       FROM "PaymentReceipt" r
+       JOIN "CustomerAdvance" a ON a."receiptId"=r."id"
+       JOIN "BillingCase" bc ON bc."id"=r."billingCaseId"
+       WHERE r."id"='fin-core-backfill-receipt'`,
+    ).first<{ billingCaseId: string; invoiceId: string | null; advanceBillingCaseId: string; caseInvoiceId: string }>();
 
     const duplicateReceiptRejected = await rejects(
       db, receiptSql,
-      "finance-test-duplicate-receipt", "finance-test-customer", "finance-test-invoice",
+      "finance-test-duplicate-receipt", "finance-test-customer", "finance-test-billing-case", "finance-test-invoice",
       null, "INVOICE_PAYMENT", "test-provider", "provider-receipt-advance-1",
       "source-event-duplicate", 100, "IRR", "sha256:duplicate",
     );
@@ -124,18 +150,18 @@ export default {
     );
     const duplicateAdvanceRejected = await rejects(
       db,
-      'INSERT INTO "CustomerAdvance" ("id","receiptId","customerId","invoiceId") VALUES (?,?,?,?)',
-      "finance-test-duplicate-advance", "finance-test-advance-receipt", "finance-test-customer", "finance-test-invoice",
+      'INSERT INTO "CustomerAdvance" ("id","receiptId","customerId","billingCaseId") VALUES (?,?,?,?)',
+      "finance-test-duplicate-advance", "finance-test-advance-receipt", "finance-test-customer", "finance-test-billing-case",
     );
     const duplicateSourceEventRejected = await rejects(
       db, receiptSql,
-      "finance-test-duplicate-source-event", "finance-test-customer", "finance-test-invoice",
+      "finance-test-duplicate-source-event", "finance-test-customer", "finance-test-billing-case", "finance-test-invoice",
       null, "INVOICE_PAYMENT", "test-provider", "provider-receipt-new",
       "source-event-advance-1", 100, "IRR", "sha256:duplicate-source-event",
     );
     const duplicateGatewayLogRejected = await rejects(
       db, receiptSql,
-      "finance-test-duplicate-gateway-log", "finance-test-customer", "finance-test-invoice",
+      "finance-test-duplicate-gateway-log", "finance-test-customer", "finance-test-billing-case", "finance-test-invoice",
       "finance-test-gateway-log", "INVOICE_PAYMENT", "test-provider", "provider-receipt-new-2",
       "source-event-new-2", 100, "IRR", "sha256:duplicate-gateway-log",
     );
@@ -165,31 +191,31 @@ export default {
     );
     const nonPositiveRejected = await rejects(
       db, receiptSql,
-      "finance-test-zero-receipt", "finance-test-customer", "finance-test-invoice",
+      "finance-test-zero-receipt", "finance-test-customer", "finance-test-billing-case", "finance-test-invoice",
       null, "INVOICE_PAYMENT", "test-provider", "provider-receipt-zero",
       "source-event-zero", 0, "IRR", "sha256:zero",
     );
     const unsafeIntegerRejected = await rejects(
       db, receiptSql,
-      "finance-test-unsafe-receipt", "finance-test-customer", "finance-test-invoice",
+      "finance-test-unsafe-receipt", "finance-test-customer", "finance-test-billing-case", "finance-test-invoice",
       null, "INVOICE_PAYMENT", "test-provider", "provider-receipt-unsafe",
       "source-event-unsafe", 9007199254740992, "IRR", "sha256:unsafe",
     );
     const wrongCurrencyRejected = await rejects(
       db, receiptSql,
-      "finance-test-wrong-currency", "finance-test-customer", "finance-test-invoice",
+      "finance-test-wrong-currency", "finance-test-customer", "finance-test-billing-case", "finance-test-invoice",
       null, "INVOICE_PAYMENT", "test-provider", "provider-receipt-usd",
       "source-event-usd", 100, "USD", "sha256:wrong-currency",
     );
     const invalidPurposeRejected = await rejects(
       db, receiptSql,
-      "finance-test-invalid-purpose", "finance-test-customer", "finance-test-invoice",
+      "finance-test-invalid-purpose", "finance-test-customer", "finance-test-billing-case", "finance-test-invoice",
       null, "OTHER", "test-provider", "provider-receipt-purpose",
       "source-event-purpose", 100, "IRR", "sha256:invalid-purpose",
     );
     const foreignKeyRejected = await rejects(
       db, receiptSql,
-      "finance-test-orphan-receipt", "missing-customer", "finance-test-invoice",
+      "finance-test-orphan-receipt", "missing-customer", "finance-test-billing-case", "finance-test-invoice",
       null, "INVOICE_PAYMENT", "test-provider", "provider-receipt-orphan",
       "source-event-orphan", 100, "IRR", "sha256:orphan",
     );
@@ -202,6 +228,12 @@ export default {
         Number(stored?.refundCount) === 1 &&
         Number(stored?.paymentApplicationCount) === 3 &&
         Number(stored?.invoicePaymentReceiptCount) === 2 &&
+        stored?.receiptInvoiceId === null &&
+        stored?.billingCaseInvoiceId === "finance-test-invoice" &&
+        Boolean(legacyBackfill) &&
+        legacyBackfill?.billingCaseId === legacyBackfill?.advanceBillingCaseId &&
+        legacyBackfill?.invoiceId === null &&
+        legacyBackfill?.caseInvoiceId === "fin-core-backfill-invoice" &&
         duplicateReceiptRejected && duplicateApplicationRejected && duplicateAdvanceRejected &&
         duplicateSourceEventRejected && duplicateGatewayLogRejected && duplicateRefundRejected &&
         refundProviderPairConstraintRejected &&
@@ -210,6 +242,11 @@ export default {
       maximumSafeIrrRoundTrip: String(stored?.amountIrr),
       sqliteStorageType: stored?.storageType,
       invoicePaymentReceiptCount: stored?.invoicePaymentReceiptCount,
+      receiptInvoiceId: stored?.receiptInvoiceId ?? "UNDEFINED",
+      billingCaseInvoiceId: stored?.billingCaseInvoiceId ?? "UNDEFINED",
+      preInvoiceAdvanceStored: stored?.receiptInvoiceId === null,
+      legacyBackfill: legacyBackfill ?? null,
+      legacyBackfillPreserved: Boolean(legacyBackfill) && legacyBackfill?.caseInvoiceId === "fin-core-backfill-invoice",
       paymentApplicationCount: stored?.paymentApplicationCount,
       duplicateReceiptRejected,
       duplicateApplicationRejected,
