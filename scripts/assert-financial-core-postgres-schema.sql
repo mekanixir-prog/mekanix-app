@@ -67,7 +67,7 @@ BEGIN
       'AdvanceApplication',
       'AdvanceRefund'
     );
-  IF v_check_constraints <> 5 THEN
+  IF v_check_constraints <> 6 THEN
     RAISE EXCEPTION 'FINANCIAL_SCHEMA_CHECK_CONSTRAINTS: expected 5, got %', v_check_constraints;
   END IF;
 
@@ -81,7 +81,7 @@ BEGIN
       'CustomerAdvance_receiptId_key',
       'InvoicePaymentApplication_idempotencyKey_key',
       'AdvanceApplication_idempotencyKey_key',
-      'AdvanceRefund_providerRefundId_key',
+      'AdvanceRefund_provider_providerRefundId_key',
       'AdvanceRefund_idempotencyKey_key'
     );
   IF v_unique_indexes <> 8 THEN
