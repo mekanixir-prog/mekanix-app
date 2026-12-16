@@ -239,8 +239,18 @@ describe("atomic job status writer", () => {
       notes: "Fixed-fee rate card rate-card-2; service periodic. Warranty terms follow the approved service agreement.",
     };
     const tx = {
-      job: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+      job: {
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+        findUnique: vi.fn().mockResolvedValue({ request: { customerId: "customer-1" } }),
+      },
       invoice: { create: vi.fn().mockResolvedValue(invoice) },
+      billingCase: {
+        findUnique: vi.fn().mockResolvedValue(null),
+        upsert: vi.fn().mockResolvedValue({
+          id: "billing-case-1", jobId: input.jobId, customerId: "customer-1",
+          invoiceId: invoice.id, status: "INVOICED",
+        }),
+      },
       serviceRequest: { updateMany: vi.fn() },
       technician: { updateMany: vi.fn() },
     };
@@ -257,6 +267,11 @@ describe("atomic job status writer", () => {
       data: { status: "WAITING_APPROVAL", customerApproved: false },
     });
     expect(tx.invoice.create).toHaveBeenCalledWith({ data: invoice });
+    expect(tx.billingCase.upsert).toHaveBeenCalledWith({
+      where: { jobId: input.jobId },
+      create: { jobId: input.jobId, customerId: "customer-1", invoiceId: invoice.id, status: "INVOICED" },
+      update: { invoiceId: invoice.id, status: "INVOICED" },
+    });
     expect(invoice).toMatchObject({ inspectionFee: 6_000_000, emergencyFee: 0, financialUnitStatus: "VERIFIED_IRR" });
   });
 
@@ -583,19 +598,23 @@ describe("atomic job status writer", () => {
       invoice,
     })).resolves.toBeUndefined();
 
-    expect(d1.batch.mock.calls[0][0]).toHaveLength(4);
+    expect(d1.batch.mock.calls[0][0]).toHaveLength(8);
     expect(statements[0].sql).toContain('"customerApproved" = ?');
     expect(statements[0].values).toContain(0);
-    expect(statements[2].sql).toContain('INSERT INTO "Invoice"');
-    expect(statements[2].sql).toContain('"inspectionFee"');
-    expect(statements[2].sql).toContain('"emergencyFee"');
-    expect(statements[2].sql).toContain('"financialUnitStatus"');
-    expect(statements[2].values).toHaveLength(27);
-    expect(statements[2].values).toContain("invoice-1");
-    expect(statements[2].values).toContain(6_000_000);
-    expect(statements[2].values).toContain("VERIFIED_IRR");
-    expect(statements[2].values).toContain("rate-card-2");
+    expect(statements[2].sql).toContain('INSERT INTO "BillingCase"');
     expect(statements[3].sql).toContain("json_extract");
+    expect(statements[4].sql).toContain('INSERT INTO "Invoice"');
+    expect(statements[4].sql).toContain('"inspectionFee"');
+    expect(statements[4].sql).toContain('"emergencyFee"');
+    expect(statements[4].sql).toContain('"financialUnitStatus"');
+    expect(statements[4].values).toHaveLength(27);
+    expect(statements[4].values).toContain("invoice-1");
+    expect(statements[4].values).toContain(6_000_000);
+    expect(statements[4].values).toContain("VERIFIED_IRR");
+    expect(statements[4].values).toContain("rate-card-2");
+    expect(statements[5].sql).toContain("json_extract");
+    expect(statements[6].sql).toContain('UPDATE "BillingCase"');
+    expect(statements[7].sql).toContain("json_extract");
   });
 
   it("does not release a technician for non-terminal status changes", async () => {
