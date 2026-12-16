@@ -126,6 +126,21 @@ describe("POST /api/invoices lifecycle", () => {
     expect(mocks.invoiceCreate).not.toHaveBeenCalled();
   });
 
+  it("does not return an existing invoice when its job has a legacy prepayment marker", async () => {
+    mocks.invoiceFindUnique.mockResolvedValueOnce({
+      ...existingInvoice,
+      job: { prepayPaid: true },
+    });
+
+    const response = await createInvoice(postRequest({ jobId: "job-1" }));
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({
+      code: "PREPAY_RECONCILIATION_REQUIRED",
+      reason: "JOB_PREPAY_MARKER_PRESENT",
+    });
+    expect(mocks.invoiceCreate).not.toHaveBeenCalled();
+  });
+
   it("returns the winning invoice when concurrent issuance loses the unique jobId race", async () => {
     mocks.invoiceFindUnique
       .mockResolvedValueOnce(null)
@@ -140,6 +155,23 @@ describe("POST /api/invoices lifecycle", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual(existingInvoice);
     expect(mocks.invoiceCreate).toHaveBeenCalledTimes(1);
+    expect(mocks.notificationCreate).not.toHaveBeenCalled();
+  });
+
+  it("does not return a raced invoice when its job has a legacy prepayment marker", async () => {
+    mocks.invoiceFindUnique
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ ...existingInvoice, job: { prepayPaid: true } });
+    mocks.jobFindUnique.mockResolvedValueOnce(pricingJob);
+    const uniqueError = Object.assign(new Error("unique constraint"), { code: "P2002" });
+    mocks.invoiceCreate.mockRejectedValueOnce(uniqueError);
+
+    const response = await createInvoice(postRequest({ jobId: "job-1" }));
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({
+      code: "PREPAY_RECONCILIATION_REQUIRED",
+      reason: "JOB_PREPAY_MARKER_PRESENT",
+    });
     expect(mocks.notificationCreate).not.toHaveBeenCalled();
   });
 
@@ -313,6 +345,31 @@ describe("PATCH /api/invoices/[id] status transitions", () => {
       updates: { customerApproved: true },
     });
     expect(mocks.jobUpdateMany).not.toHaveBeenCalled();
+  });
+
+  it("blocks customer approval when the job has legacy prepayment evidence", async () => {
+    mocks.auth.mockResolvedValue({ userId: "customer-1", role: "CUSTOMER" });
+    mocks.invoiceFindUnique.mockResolvedValueOnce({
+      ...existingInvoice,
+      job: {
+        prepayPaid: true,
+        status: "WAITING_APPROVAL",
+        customerApproved: false,
+        updatedAt: new Date("2026-11-07T10:00:00.000Z"),
+        technicianId: "tech-1",
+        requestId: "request-1",
+      },
+    });
+
+    const response = await patchInvoice(patchRequest({ customerApproved: true }), {
+      params: Promise.resolve({ id: "inv-1" }),
+    });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({
+      code: "PREPAY_RECONCILIATION_REQUIRED",
+      reason: "JOB_PREPAY_MARKER_PRESENT",
+    });
+    expect(mocks.transition).not.toHaveBeenCalled();
   });
 
   it("rejects customer approval for an unverified invoice without writing the job", async () => {
