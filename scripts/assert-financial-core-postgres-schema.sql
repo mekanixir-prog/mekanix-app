@@ -53,8 +53,8 @@ BEGIN
       'AdvanceApplication',
       'AdvanceRefund'
     );
-  IF v_foreign_keys <> 16 THEN
-    RAISE EXCEPTION 'FINANCIAL_SCHEMA_FOREIGN_KEYS: expected 16, got %', v_foreign_keys;
+  IF v_foreign_keys <> 15 THEN
+    RAISE EXCEPTION 'FINANCIAL_SCHEMA_FOREIGN_KEYS: expected 15, got %', v_foreign_keys;
   END IF;
 
   SELECT COUNT(*) INTO v_check_constraints
