@@ -1,0 +1,175 @@
+# MEKANIX — Financial Core Unification Plan
+
+**Status:** Integrated financial-core branch on `feat/financial-core-unification-final`.
+**Baseline:** `fix/prepay-receipt-credit-safety-gate` at `34d33a1f44f30ce8cfa6ea70b9243d7d1585f25d` (latest verified PR #288 head). The integrated branch is 0 commits behind this baseline and carries 42 changed files.
+**Scope:** Unify the financial source of truth and implementation sequence across the current PR stack. This document does not authorize production operations, a production migration, historical backfill, provider activation, payout, refund, money movement, merge or deployment.
+
+## 1. Canonical branch strategy
+
+The selected implementation baseline is the most complete current financial/security chain:
+
+```
+PR #186  fix/financial-release-candidate-2026-11-14
+   └─ PR #246  fix/financial-display-irr-only
+       └─ PR #259  security/admin-sensitive-mutations-audit-irr
+           └─ PR #288  fix/prepay-receipt-credit-safety-gate
+               └─ feat/financial-core-unification-final  (this integrated work)
+```
+
+Why this baseline:
+- #246 establishes integer IRR-only monetary inputs and display.
+- #259 adds the commercial-policy invoice snapshot and sensitive-mutation audit/security work.
+- #288 is based directly on #259 and contains fail-closed containment for the unsafe legacy prepayment and wallet-release paths.
+- This is a more complete application branch than the isolated journal test branches, but it is not a completed financial system.
+
+### Related branches to audit and selectively integrate
+
+| PR | Branch | Current role | Integration decision |
+|---|---|---|---|
+| #268 | `docs/invoice-settlement-refund-contract` | Owner rules, settlement/refund, portability and V2 contracts | Documentation reconciled into this branch; superseded |
+| #277 | `fix/prisma-d1-bigint-typescript` | V1 journal prototype plus isolated BigInt probes | BigInt probes retained; V1 journal code intentionally not carried forward because V2 supersedes it |
+| #280 | `feat/posting-envelope-v2-pure-main` | V2 pure envelope and isolated D1/PostgreSQL harness | V2 source, D1 harness and tests integrated and hardened; superseded |
+| #282 | `feat/posting-envelope-v2-orchestration-boundary` | V2 orchestration and test-only PostgreSQL proof-revision locking | Orchestration and test-only adapter integrated and hardened; superseded |
+| #283 | `security/main-transitive-dependency-refresh` | Dependency overrides/lock refresh | Overrides already present in the selected base; lockfile regenerated with Bun and audited; superseded |
+| #288 | `fix/prepay-receipt-credit-safety-gate` | Selected application baseline and legacy prepayment containment | Parent of this integrated branch |
+
+The related branches were reconciled by file content, not blindly merged. Their selected changes are now in this branch. PR #277's older V1 journal implementation is intentionally excluded: it is an isolated prototype, not used by application routes, and V2 is the selected contract. Its Prisma BigInt compatibility probes are retained. #283's override values are already present in the #288 base; its old lockfile was not copied. Bun regenerated the selected lockfile with `bun audit fix`, and the moderate-level audit passed. PR #289 was 19 commits behind its base; this branch was rebuilt directly from the latest #288 head, preserving a clean 42-ahead / 0-behind comparison. No force-push or merge was used.
+
+## 2. One financial source of truth
+
+These rules govern every API, calculation, persistence model, UI, report, worker and test:
+
+1. Currency and denomination: integer IRR only. Never infer a conversion from a label, never multiply/divide by 10, and never mix Toman values into an IRR contract.
+2. Invoice settlement: the full gross amount of the immutable invoice snapshot enters settlement clearing first. The gross invoice is not technician income.
+3. Prepayment: only a provider-verified receipt can create a customer-advance liability. It is an advance against the same invoice snapshot, not an early commission or technician earning.
+4. Advance application: consume an advance only through a separately persisted, idempotent application against the same invoice snapshot; reduce the customer's remaining payable and never collect the applied amount again.
+5. Excess advance: preserve the remainder as customer liability/credit until an owner-approved refund or carry-forward policy exists. Do not allocate it to the platform or technician.
+6. Allocations: separate traceable accounting events, bound to an immutable approved policy version and digest where policy is involved. No invented commission, beneficiary split, tax, cancellation fee, refund SLA or release timing.
+7. Ledger: the technician Wallet/WalletTransaction/WalletLedger remain a technician wallet subledger. They are not the customer-advance ledger or the platform general ledger.
+8. Immutability: receipts, applications, invoice snapshots, settlements, journal entries and refund confirmations are append-only evidence. Corrections use linked compensating records, not mutation/deletion.
+9. Idempotency and concurrency: critical uniqueness is enforced in the database; no read-then-write-only protection for receipt ingestion, advance application, settlement, refund or journal posting.
+10. Provenance: amount, currency, source record, provider confirmation, invoice snapshot and policy version must remain independently traceable.
+
+## 3. Verified source reality and current blockers
+
+The selected application baseline still has the following source-level limitations:
+
+- Existing `Payment.invoiceId` is unique; it does not support multiple independent receipts or partial payments for one invoice.
+- Existing `Invoice.jobId` is unique; the current logical invoice lifecycle is one invoice per job and lacks a complete immutable version/void-reissue chain.
+- `PaymentGatewayLog` is generic attempt/callback metadata, not a normalized provider-verified receipt.
+- `Wallet`, `WalletTransaction` and `WalletLedger` are technician-scoped. They cannot represent customer advance liabilities or the platform general ledger.
+- Current application financial fields are Prisma `Decimal`, not `BigInt`. The BigInt contracts in the design docs are a candidate for new financial persistence, not a description of current schema.
+- The legacy prepayment writer has been removed/blocked by #288. The prepayment endpoint is fail-closed; old status evidence is reconciliation-required, not receipt proof.
+- #288's `calculateAdvanceApplication` is pure arithmetic only. It does not verify a receipt, persist an application, lock a balance or provide concurrency control.
+- The invoice writer still issues the gross invoice. The payment route has a non-production simulator and is not a real provider verification flow.
+- The V1/V2 journal branches provide isolated validation/adapter evidence, not a production application writer or a live chart of accounts.
+- The current V2 PostgreSQL adapter in #282 is test-only and uses a test-owned guard-revision table. It is not a production registry or adapter.
+
+No live database, production row, real provider receipt, bank statement or operational wallet balance has been inspected.
+
+## 4. Target lifecycle and implementation order
+
+The target flow is intentionally staged so no endpoint can report financial success before its evidence is persisted:
+
+```
+PaymentAttempt
+    ↓ provider verification (outside DB transaction)
+PaymentReceipt (immutable, unique provider identity)
+    ↓
+CustomerAdvance (liability root; verified IRR)
+    ↓ explicit, idempotent application to same invoice snapshot
+AdvanceApplication
+    ↓
+InvoiceSnapshot (immutable version)
+    ↓ gross-first settlement
+Settlement → SettlementAllocation(s) → LedgerJournal + Outbox
+    ↓
+Provider-confirmed collection/refund evidence as separate events
+    ↓
+RefundAttempt → RefundConfirmation → compensating journal (when confirmed)
+```
+
+Implementation phases:
+
+### Phase A — Domain and API contracts (before schema)
+- Integrated the schema-neutral Posting Envelope V2 validator/canonicalizer, orchestration boundary, unit tests, isolated Wrangler local-D1 harness, test-owned PostgreSQL atomicity/concurrency test and V2 contract notes from #280/#282. The posting key is checked against the deterministic `posting-v2:${encodeURIComponent(sourceEventKey)}` derivation; payload JSON numbers are safe integers only, while money remains decimal-string IRR. Test adapters reject self-reversal against the adapter-generated journal ID and verify exact persisted journal-line and outbox payload contents on replay. The harnesses remain test-only and are not connected to application routes or production registries.
+- Imported #277's isolated Prisma BigInt compatibility probes (generated PrismaD1 client on Wrangler local D1 and a generated PostgreSQL test client). CI now generates the test-only PostgreSQL client; Cloudflare Build runs the real PrismaD1 local-D1 round-trip probe. These do not change the application Prisma schema or prove production data compatibility.
+- Freeze shared types, state transitions, error taxonomy, identity rules and idempotency namespaces.
+- Define provider adapter ports without activating a provider.
+- Define immutable invoice snapshot identity and the exact relationship between attempt, receipt, advance, application and settlement.
+- Define what constitutes server-side provider verification; never trust a client callback or a local payment status.
+- Keep all money values in checked integer IRR and serialize BigInt safely at API boundaries.
+- Added `src/lib/finance/advance-application.ts`: pure BigInt/string calculation for maximum or partial application, verified payment totals, active prior applications, provider-confirmed refunds, remaining invoice due and excess customer credit. It is not connected to persistence or API routes and does not provide concurrency control.
+
+### Phase B — Additive persistence design (owner authorization received 2026-12-15)
+- [x] Add provider-portable Prisma models for verified receipts, customer advances, invoice-payment applications, advance applications and confirmed advance refunds.
+- [x] Preserve all legacy Decimal columns and rows; no Decimal-to-BigInt cast or historical backfill.
+- [x] Add additive SQLite/D1 and PostgreSQL migrations with restrictive foreign keys, unique identities/idempotency keys, IRR-only receipt currency, positive safe-integer checks and provider-purpose constraints.
+- [x] Add an isolated Wrangler local-D1 migration/constraint probe and wire it into Cloudflare Build CI; PostgreSQL CI applies the full PostgreSQL migration track to its ephemeral database.
+- [x] Add PostgreSQL negative behavioral tests for receipt/advance amount, safe-integer, currency, enum, uniqueness and all foreign-key constraints on the ephemeral CI database.
+- [x] Review exact-head CI results on the final integrated branch (`c49ce460d9f5d8efc1656af8683d70c6cbac333b`): CI, Production Readiness, PostgreSQL CI, Cloudflare Build, Docker E2E, CodeQL and Secret Scan all succeeded.
+- [ ] Implement server-side provider verification and transactional receipt classification/application services; the new tables are not yet wired to API routes.
+
+### Phase C — Receipt and advance services
+- Verify provider receipts server-to-server through a provider adapter port.
+- Ingest a verified receipt idempotently; bind provider identity, amount, IRR provenance, payer and source attempt.
+- Create one customer-advance liability per accepted advance receipt.
+- Reject duplicates, amount/currency mismatches, unverified states and conflicting provider identities.
+- No commission or technician wallet allocation at this stage.
+
+### Phase D — Invoice snapshot and advance application
+- Persist immutable invoice versions; reissues create a new version and preserve the old one.
+- Apply only verified available advance to the same invoice snapshot.
+- Atomically enforce available balance and invoice due amount under concurrency.
+- Keep excess as customer liability; do not choose refund/carry-forward behavior without owner policy.
+- Ensure final collection amount is the remaining due after verified payments and applications.
+
+### Phase E — Gross-first settlement and journal
+- Record the entire gross invoice amount into settlement clearing first.
+- Record each allocation as a separate traceable event using only an approved policy version.
+- Build a production chart-of-accounts registry and account resolver; do not accept client-supplied accounts.
+- Integrate the V2 envelope with a real D1 batch adapter and a real PostgreSQL transaction adapter only after their contracts and schema are approved.
+- Persist journal and outbox atomically; prove replay, conflicting payload, rollback, stale policy/source/account proofs and concurrent updates.
+
+### Phase F — Cancellation and refund
+- Separate refund request/attempt from provider-confirmed refund.
+- A failed/pending attempt does not reduce confirmed-refund totals.
+- Confirmed refunds create immutable evidence and linked compensating journals.
+- Cancellation behavior depends on lifecycle state and approved policy; do not invent fees or deadlines.
+
+### Phase G — Legacy reconciliation and cutover
+- Keep the existing SQL report read-only.
+- Classify legacy prepayment markers, wallet rows and aggregates as verified, contradictory, orphaned or unresolved using row-level source evidence.
+- Never treat old wallet rows as a payment receipt.
+- Do not rewrite, delete, release or backfill legacy balances without a separately approved reconciliation result and explicit authorization.
+
+### Phase H — Application integration and acceptance
+- Replace the simulator with a provider adapter only when explicitly configured for a non-production test environment; production activation remains a separate release decision.
+- Update invoice, payment, customer history, technician earnings and admin reconciliation views to consume the same canonical records.
+- Add Persian UI copy, IRR-only API/UI contract tests, authorization tests and full customer/technician/admin E2E.
+- Run CI, PostgreSQL CI, Wrangler local D1, Docker E2E, security checks, failure injection, duplicate/concurrency and rollback tests on the exact final commit.
+
+## 5. Acceptance checklist
+
+- [ ] One shared integer-IRR contract across API, storage, calculations, Persian UI, reports and exports.
+- [ ] Provider-verified immutable receipt model and server-side verification port.
+- [ ] Customer advance liability and idempotent receipt-to-advance linkage.
+- [ ] Immutable invoice snapshot/version chain.
+- [ ] Atomic advance application against the same invoice snapshot.
+- [ ] Correct remaining-payable calculation after verified receipts/applications.
+- [ ] Gross-first settlement clearing.
+- [ ] Policy-version-bound allocations without invented commercial rates.
+- [ ] Production chart of accounts and account resolver.
+- [ ] Production D1 and PostgreSQL journal/outbox adapters with parity tests.
+- [ ] Immutable refund attempts/confirmations and compensating journal.
+- [ ] Read-only legacy reconciliation and separately approved cutover.
+- [ ] Complete API/UI/E2E acceptance on exact final head.
+- [ ] Independent review and release gates.
+
+## 6. Authorization and safety gates
+
+This plan branch may contain source audits, pure domain contracts, tests, documentation and non-production test harnesses within the already approved scope.
+
+The owner explicitly authorized additive Prisma schema and non-production SQLite/D1 + PostgreSQL migration implementation on 2026-12-15. This authorization does not permit applying migrations to production or shared databases. Historical data conversion/backfill requires separate authorization. Production migrations, production data access, provider activation, payout, refund, money movement, merge and deployment are separate actions and are not authorized by this plan.
+
+**Current implementation state:** Additive receipt/advance schema and D1/PostgreSQL test migrations are integrated. Legacy prepayment bypasses are contained across invoice idempotency/race returns, invoice PATCH, job status and nested Job/Service Request read models. Posting V2 is a pure validator/orchestration boundary with test-only D1/PostgreSQL adapters; no production receipt, advance, settlement, journal or refund service/API is connected. **Current release decision:** OPEN / DRAFT / NO-GO. Green CI is test evidence, not production verification or merge approval.

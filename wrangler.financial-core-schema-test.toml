@@ -1,0 +1,9 @@
+name = "mekanix-financial-core-schema-test"
+main = "workers/financial-core-schema-test/index.ts"
+compatibility_date = "2026-10-30"
+compatibility_flags = ["nodejs_compat"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "mekanix-financial-core-schema-test"
+database_id = "00000000-0000-0000-0000-000000000289"

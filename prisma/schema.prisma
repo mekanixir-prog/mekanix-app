@@ -119,6 +119,8 @@ model Customer {
 
   vehicles        Vehicle[]
   serviceRequests ServiceRequest[]
+  paymentReceipts PaymentReceipt[]
+  customerAdvances CustomerAdvance[]
 }
 
 // ───────────────────────── Technician ─────────────────────────
@@ -406,6 +408,10 @@ model Invoice {
   updatedAt  DateTime      @updatedAt
 
   payment Payment?
+  paymentReceipts PaymentReceipt[]
+  invoicePaymentApplications InvoicePaymentApplication[]
+  customerAdvances CustomerAdvance[]
+  advanceApplications AdvanceApplication[]
 }
 
 enum InvoiceStatus {
@@ -439,6 +445,11 @@ enum PaymentStatus {
   SUCCEEDED
   FAILED
   REFUNDED
+}
+
+enum ReceiptPurpose {
+  INVOICE_PAYMENT
+  CUSTOMER_ADVANCE
 }
 
 // ───────────────────────── Reviews ─────────────────────────
@@ -880,6 +891,101 @@ model PaymentGatewayLog {
 
   @@index([userId, status])
   @@index([status])
+
+  receipt PaymentReceipt?
+}
+
+// ───────────────────────── Verified receipts & customer advances ─────────────────────────
+// Only provider-verified receipts are persisted here. Failed/pending attempts
+// remain in PaymentGatewayLog; callback payloads are not stored as receipt proof.
+// Amounts are integer IRR. Applications/refunds are append-only business records;
+// balances are derived from their sums, never trusted from a mutable cached field.
+
+model PaymentReceipt {
+  id                       String        @id @default(cuid())
+  customerId               String
+  customer                 Customer      @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  invoiceId                String
+  invoice                  Invoice       @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  gatewayLogId             String?       @unique
+  gatewayLog               PaymentGatewayLog? @relation(fields: [gatewayLogId], references: [id], onDelete: Restrict)
+  purpose                  ReceiptPurpose
+  provider                 String
+  providerReceiptId        String
+  sourceEventKey           String        @unique
+  amountIrr                BigInt
+  currency                 String        @default("IRR")
+  verificationEvidenceHash String
+  verifiedAt               DateTime
+  createdAt                DateTime      @default(now())
+
+  customerAdvance          CustomerAdvance?
+  invoiceApplications      InvoicePaymentApplication[]
+
+  @@unique([provider, providerReceiptId])
+  @@index([customerId, createdAt])
+  @@index([invoiceId, purpose, createdAt])
+}
+
+model CustomerAdvance {
+  id         String        @id @default(cuid())
+  receiptId  String        @unique
+  receipt    PaymentReceipt @relation(fields: [receiptId], references: [id], onDelete: Restrict)
+  customerId String
+  customer   Customer      @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  invoiceId  String
+  invoice    Invoice       @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  createdAt  DateTime      @default(now())
+
+  applications AdvanceApplication[]
+  refunds      AdvanceRefund[]
+
+  @@index([customerId, createdAt])
+  @@index([invoiceId, createdAt])
+}
+
+model InvoicePaymentApplication {
+  id             String        @id @default(cuid())
+  receiptId      String
+  receipt        PaymentReceipt @relation(fields: [receiptId], references: [id], onDelete: Restrict)
+  invoiceId      String
+  invoice        Invoice       @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  amountIrr      BigInt
+  idempotencyKey String        @unique
+  createdAt      DateTime      @default(now())
+
+  @@index([receiptId, createdAt])
+  @@index([invoiceId, createdAt])
+}
+
+model AdvanceApplication {
+  id             String        @id @default(cuid())
+  advanceId      String
+  advance        CustomerAdvance @relation(fields: [advanceId], references: [id], onDelete: Restrict)
+  invoiceId      String
+  invoice        Invoice       @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  amountIrr      BigInt
+  idempotencyKey String        @unique
+  createdAt      DateTime      @default(now())
+
+  @@index([advanceId, createdAt])
+  @@index([invoiceId, createdAt])
+}
+
+model AdvanceRefund {
+  id                       String        @id @default(cuid())
+  advanceId                String
+  advance                  CustomerAdvance @relation(fields: [advanceId], references: [id], onDelete: Restrict)
+  amountIrr                BigInt
+  provider                 String?
+  providerRefundId         String?
+  idempotencyKey           String        @unique
+  confirmationEvidenceHash String
+  confirmedAt              DateTime
+  createdAt                DateTime      @default(now())
+
+  @@unique([provider, providerRefundId])
+  @@index([advanceId, confirmedAt])
 }
 
 model PaymentOutboxEvent {
