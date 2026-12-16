@@ -155,6 +155,21 @@ BEGIN
     NULL;
   END;
 
+  BEGIN
+    INSERT INTO "PaymentReceipt" (
+      "id", "customerId", "invoiceId", "purpose", "provider",
+      "providerReceiptId", "sourceEventKey", "amountIrr",
+      "verificationEvidenceHash", "verifiedAt"
+    ) VALUES (
+      'fin-core-ci-invalid-purpose', 'fin-core-ci-customer', 'fin-core-ci-invoice',
+      'INVALID_PURPOSE', 'ci-provider', 'receipt-invalid-purpose',
+      'event-invalid-purpose', 10, 'sha256:invalid', CURRENT_TIMESTAMP
+    );
+    RAISE EXCEPTION 'Expected ReceiptPurpose enum to reject invalid value';
+  EXCEPTION WHEN invalid_text_representation THEN
+    NULL;
+  END;
+
   -- Provider identity, source event and gateway attempt are independently unique.
   BEGIN
     INSERT INTO "PaymentReceipt" (
@@ -212,6 +227,33 @@ BEGIN
     NULL;
   END;
 
+  BEGIN
+    INSERT INTO "CustomerAdvance" ("id", "receiptId", "customerId", "invoiceId")
+    VALUES ('fin-core-ci-advance-bad-receipt', 'fin-core-ci-missing-receipt',
+      'fin-core-ci-customer', 'fin-core-ci-invoice');
+    RAISE EXCEPTION 'Expected CustomerAdvance receipt FK to reject row';
+  EXCEPTION WHEN foreign_key_violation THEN
+    NULL;
+  END;
+
+  BEGIN
+    INSERT INTO "CustomerAdvance" ("id", "receiptId", "customerId", "invoiceId")
+    VALUES ('fin-core-ci-advance-bad-customer', 'fin-core-ci-receipt-invoice',
+      'fin-core-ci-missing-customer', 'fin-core-ci-invoice');
+    RAISE EXCEPTION 'Expected CustomerAdvance customer FK to reject row';
+  EXCEPTION WHEN foreign_key_violation THEN
+    NULL;
+  END;
+
+  BEGIN
+    INSERT INTO "CustomerAdvance" ("id", "receiptId", "customerId", "invoiceId")
+    VALUES ('fin-core-ci-advance-bad-invoice', 'fin-core-ci-receipt-invoice',
+      'fin-core-ci-customer', 'fin-core-ci-missing-invoice');
+    RAISE EXCEPTION 'Expected CustomerAdvance invoice FK to reject row';
+  EXCEPTION WHEN foreign_key_violation THEN
+    NULL;
+  END;
+
   -- InvoicePaymentApplication: positive amount, foreign keys and idempotency.
   BEGIN
     INSERT INTO "InvoicePaymentApplication" ("id", "receiptId", "invoiceId", "amountIrr", "idempotencyKey")
@@ -227,6 +269,15 @@ BEGIN
     VALUES ('fin-core-ci-invoice-app-fk', 'fin-core-ci-missing-receipt',
       'fin-core-ci-invoice', 10, 'invoice-app-bad-fk');
     RAISE EXCEPTION 'Expected InvoicePaymentApplication receipt FK to reject row';
+  EXCEPTION WHEN foreign_key_violation THEN
+    NULL;
+  END;
+
+  BEGIN
+    INSERT INTO "InvoicePaymentApplication" ("id", "receiptId", "invoiceId", "amountIrr", "idempotencyKey")
+    VALUES ('fin-core-ci-invoice-app-bad-invoice', 'fin-core-ci-receipt-invoice',
+      'fin-core-ci-missing-invoice', 10, 'invoice-app-bad-invoice');
+    RAISE EXCEPTION 'Expected InvoicePaymentApplication invoice FK to reject row';
   EXCEPTION WHEN foreign_key_violation THEN
     NULL;
   END;
@@ -258,6 +309,15 @@ BEGIN
     VALUES ('fin-core-ci-advance-app-fk', 'fin-core-ci-missing-advance',
       'fin-core-ci-invoice', 10, 'advance-app-bad-fk');
     RAISE EXCEPTION 'Expected AdvanceApplication advance FK to reject row';
+  EXCEPTION WHEN foreign_key_violation THEN
+    NULL;
+  END;
+
+  BEGIN
+    INSERT INTO "AdvanceApplication" ("id", "advanceId", "invoiceId", "amountIrr", "idempotencyKey")
+    VALUES ('fin-core-ci-advance-app-bad-invoice', 'fin-core-ci-advance',
+      'fin-core-ci-missing-invoice', 10, 'advance-app-bad-invoice');
+    RAISE EXCEPTION 'Expected AdvanceApplication invoice FK to reject row';
   EXCEPTION WHEN foreign_key_violation THEN
     NULL;
   END;
