@@ -10,6 +10,7 @@ import { estimateTravelDistanceKm, serviceCodeFromCategory } from "@/lib/job-inv
 import { maskInvoiceMoney } from "@/lib/money/read-provenance";
 import { assertAtomicInvoiceInput, type AtomicInvoiceInput } from "@/lib/job-status-atomic";
 import { inspectLegacyPrepayEvidence } from "@/lib/prepay-reconciliation";
+import { ensureBillingCaseForJob, linkBillingCaseToInvoice, BillingCaseConflictError } from "@/lib/finance/billing-case";
 
 const FULL_INCLUDE = {
   job: {
@@ -115,6 +116,14 @@ export async function POST(req: Request) {
         reason: prepayEvidence.reason,
       }, { status: 409 });
     }
+    try {
+      await linkBillingCaseToInvoice(db, jobId, existingInvoice.id);
+    } catch (error) {
+      if (error instanceof BillingCaseConflictError) {
+        return NextResponse.json({ error: "اتصال پرونده مالی به فاکتور ناسازگار است", code: "BILLING_CASE_INVOICE_CONFLICT" }, { status: 409 });
+      }
+      throw error;
+    }
     return NextResponse.json(maskInvoiceMoney(existingInvoice));
   }
 
@@ -128,6 +137,14 @@ export async function POST(req: Request) {
     },
   });
   if (!job) return NextResponse.json({ error: "کار یافت نشد" }, { status: 404 });
+  try {
+    await ensureBillingCaseForJob(db, job.id);
+  } catch (error) {
+    if (error instanceof BillingCaseConflictError) {
+      return NextResponse.json({ error: "پرونده مالی معتبر برای این کار قابل ایجاد نیست", code: "BILLING_CASE_OWNERSHIP_CONFLICT" }, { status: 409 });
+    }
+    throw error;
+  }
   const prepayEvidence = await inspectLegacyPrepayEvidence(db, job.id, job.prepayPaid === true);
   if (prepayEvidence.required) {
     return NextResponse.json({
@@ -274,7 +291,24 @@ export async function POST(req: Request) {
           reason: prepayEvidence.reason,
         }, { status: 409 });
       }
+      try {
+        await linkBillingCaseToInvoice(db, jobId, racedInvoice.id);
+      } catch (linkError) {
+        if (linkError instanceof BillingCaseConflictError) {
+          return NextResponse.json({ error: "اتصال پرونده مالی به فاکتور ناسازگار است", code: "BILLING_CASE_INVOICE_CONFLICT" }, { status: 409 });
+        }
+        throw linkError;
+      }
       return NextResponse.json(maskInvoiceMoney(racedInvoice));
+    }
+    throw error;
+  }
+
+  try {
+    await linkBillingCaseToInvoice(db, jobId, invoice.id);
+  } catch (error) {
+    if (error instanceof BillingCaseConflictError) {
+      return NextResponse.json({ error: "اتصال پرونده مالی به فاکتور ناسازگار است", code: "BILLING_CASE_INVOICE_CONFLICT", invoiceId: invoice.id }, { status: 409 });
     }
     throw error;
   }
