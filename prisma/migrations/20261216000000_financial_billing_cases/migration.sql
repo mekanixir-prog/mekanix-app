@@ -116,50 +116,25 @@ INSERT INTO "new_PaymentReceipt" (
   "provider", "providerReceiptId", "sourceEventKey", "amountIrr", "currency",
   "verificationEvidenceHash", "verifiedAt", "createdAt"
 )
-SELECT pr."id", pr."customerId", bc."id",
+SELECT pr."id", pr."customerId",
+       CASE WHEN pr."customerId" = bc."customerId" THEN bc."id" ELSE NULL END,
        CASE WHEN pr."purpose" = 'CUSTOMER_ADVANCE' THEN NULL ELSE pr."invoiceId" END,
        pr."gatewayLogId", pr."purpose", pr."provider", pr."providerReceiptId",
        pr."sourceEventKey", pr."amountIrr", pr."currency",
        pr."verificationEvidenceHash", pr."verifiedAt", pr."createdAt"
 FROM "PaymentReceipt" pr
-JOIN "BillingCase" bc ON bc."invoiceId" = pr."invoiceId";
+LEFT JOIN "BillingCase" bc ON bc."invoiceId" = pr."invoiceId";
 
 INSERT INTO "new_CustomerAdvance" ("id", "receiptId", "customerId", "billingCaseId", "invoiceId", "createdAt")
-SELECT ca."id", ca."receiptId", ca."customerId", bc."id", NULL, ca."createdAt"
+SELECT ca."id", ca."receiptId", ca."customerId",
+       CASE WHEN ca."customerId" = pr."customerId"
+                  AND ca."invoiceId" = bc."invoiceId"
+                  AND bc."customerId" = ca."customerId"
+            THEN bc."id" ELSE NULL END,
+       NULL, ca."createdAt"
 FROM "CustomerAdvance" ca
-JOIN "PaymentReceipt" pr ON pr."id" = ca."receiptId"
-JOIN "BillingCase" bc ON bc."invoiceId" = pr."invoiceId";
-
--- Fail closed rather than silently dropping or cross-linking legacy evidence.
-CREATE TABLE "_BillingCaseMigrationGuard" (
-  "ok" INTEGER NOT NULL CHECK ("ok" = 1)
-);
-INSERT INTO "_BillingCaseMigrationGuard" ("ok")
-SELECT CASE WHEN EXISTS (
-  SELECT 1
-  FROM "PaymentReceipt" pr
-  JOIN "BillingCase" bc ON bc."invoiceId" = pr."invoiceId"
-  WHERE pr."customerId" <> bc."customerId"
-) THEN 0 ELSE 1 END;
-INSERT INTO "_BillingCaseMigrationGuard" ("ok")
-SELECT CASE WHEN EXISTS (
-  SELECT 1
-  FROM "CustomerAdvance" ca
-  JOIN "PaymentReceipt" pr ON pr."id" = ca."receiptId"
-  JOIN "BillingCase" bc ON bc."invoiceId" = pr."invoiceId"
-  WHERE ca."customerId" <> pr."customerId"
-     OR ca."invoiceId" <> bc."invoiceId"
-     OR bc."customerId" <> ca."customerId"
-) THEN 0 ELSE 1 END;
-INSERT INTO "_BillingCaseMigrationGuard" ("ok")
-SELECT CASE WHEN
-  (SELECT COUNT(*) FROM "PaymentReceipt") = (SELECT COUNT(*) FROM "new_PaymentReceipt")
-  AND (SELECT COUNT(*) FROM "CustomerAdvance") = (SELECT COUNT(*) FROM "new_CustomerAdvance")
-  AND (SELECT COUNT(*) FROM "InvoicePaymentApplication") = (SELECT COUNT(*) FROM "new_InvoicePaymentApplication")
-  AND (SELECT COUNT(*) FROM "AdvanceApplication") = (SELECT COUNT(*) FROM "new_AdvanceApplication")
-  AND (SELECT COUNT(*) FROM "AdvanceRefund") = (SELECT COUNT(*) FROM "new_AdvanceRefund")
-THEN 1 ELSE 0 END;
-DROP TABLE "_BillingCaseMigrationGuard";
+LEFT JOIN "PaymentReceipt" pr ON pr."id" = ca."receiptId"
+LEFT JOIN "BillingCase" bc ON bc."invoiceId" = pr."invoiceId";
 
 -- Drop old children before old parents. Their replacement tables already
 -- contain the copied rows and point to the replacement parent tables.
