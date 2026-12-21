@@ -48,7 +48,7 @@ export async function GET(req: Request) {
   if (providerStatus !== "OK") {
     await db.paymentAttempt.updateMany({
       where: { id: attempt.id, status: { in: ["REDIRECT_READY", "CALLBACK_RECEIVED"] } },
-      data: { status: "CANCELLED", callbackReceivedAt: new Date(), failureCode: "CUSTOMER_CANCELLED" },
+      data: { status: "CANCELLED", activeInvoiceId: null, callbackReceivedAt: new Date(), failureCode: "CUSTOMER_CANCELLED" },
     });
     return json({ ok: true, status: "CANCELLED", orderId });
   }
