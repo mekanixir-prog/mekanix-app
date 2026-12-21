@@ -245,6 +245,11 @@ export default {
       'INSERT INTO "BillingCase" ("id","jobId","customerId","status") VALUES (?,?,?,?)',
       "finance-test-wrong-owner-case", "finance-test-job", "other-customer", "OPEN",
     );
+    const billingCaseWrongInvoiceRejected = await rejects(
+      db,
+      'INSERT INTO "BillingCase" ("id","jobId","customerId","invoiceId","status") VALUES (?,?,?,?,?)',
+      "finance-test-wrong-invoice-case", "finance-test-job", "finance-test-customer", "finance-test-invoice-2", "INVOICED",
+    );
     const advanceFromInvoiceReceiptRejected = await rejects(
       db,
       'INSERT INTO "CustomerAdvance" ("id","receiptId","customerId","billingCaseId") VALUES (?,?,?,?)',
@@ -308,7 +313,7 @@ export default {
         duplicateInvoicePaymentApplicationRejected && nonPositiveRejected && unsafeIntegerRejected && wrongCurrencyRejected &&
         invalidPurposeRejected && foreignKeyRejected &&
         receiptWrongCaseRejected && receiptWrongOwnerRejected && billingCaseWrongOwnerRejected &&
-        advanceFromInvoiceReceiptRejected && invoiceApplicationFromAdvanceRejected &&
+        billingCaseWrongInvoiceRejected && advanceFromInvoiceReceiptRejected && invoiceApplicationFromAdvanceRejected &&
         advanceApplicationCrossCaseRejected && receiptImmutableRejected &&
         advanceImmutableRejected && applicationImmutableRejected && refundImmutableRejected && billingCaseInvoiceImmutableRejected,
       maximumSafeIrrRoundTrip: String(stored?.amountIrr),
@@ -336,6 +341,7 @@ export default {
       receiptWrongCaseRejected,
       receiptWrongOwnerRejected,
       billingCaseWrongOwnerRejected,
+      billingCaseWrongInvoiceRejected,
       advanceFromInvoiceReceiptRejected,
       invoiceApplicationFromAdvanceRejected,
       advanceApplicationCrossCaseRejected,
