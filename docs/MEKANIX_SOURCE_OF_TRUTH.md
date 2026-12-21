@@ -254,7 +254,7 @@ Issue باز [#293](https://github.com/mekanixir-prog/mekanix-app/issues/293) ا
 
 ### 5.3 وضعیت PaymentAttempt و زرین‌پال — به‌روزرسانی 2026-12-21
 
-در شاخه `feat/zarinpal-payment-attempt-foundation` و PR Draft #297 با SHA فعلی `6cee4a19cfc25631b5b7d7df63089fe77130423a`، پیاده‌سازی اولیه زیر اضافه شده است. Secret Scan، CodeQL و Cloudflare Build روی همین SHA موفق‌اند؛ CI، PostgreSQL CI و Docker E2E هنوز در صف اجرا هستند و بازبینی مستقل نیز باقی است. وضعیت: **Implemented / Partially validated; not release-ready**:
+در شاخه `feat/zarinpal-payment-attempt-foundation` و PR Draft #297، پیاده‌سازی کد روی SHA `6cee4a19cfc25631b5b7d7df63089fe77130423a` انجام شده و تغییرات بعدی این سند فقط وضعیت اعتبارسنجی را ثبت می‌کنند. Secret Scan، CodeQL و Cloudflare Build روی SHA کد موفق شدند؛ CI، PostgreSQL CI و Docker E2E در snapshot آن زمان در صف اجرا بودند. وضعیت: **Implemented / Partially validated; not release-ready**:
 
 - مدل مستقل `PaymentAttempt` با `orderId`، `idempotencyKey`، Fingerprint، پرداخت‌کننده، BillingCase، فاکتور، Purpose، مبلغ BigInt ریال، Authority، Reference، وضعیت و زمان انقضا.
 - Migration افزایشی و هم‌ارز SQLite/D1 و PostgreSQL؛ بدون تبدیل یا Backfill داده‌های `PaymentGatewayLog` قدیمی.
