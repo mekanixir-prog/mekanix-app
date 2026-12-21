@@ -83,6 +83,7 @@ export async function linkBillingCaseToInvoice(
 export async function createInvoiceAndLinkBillingCaseAtomically(
   db: PrismaClient,
   invoice: import("@/lib/job-status-atomic").AtomicInvoiceInput,
+  expectedJob: { technicianId: string; updatedAt: Date },
 ): Promise<void> {
   const d1 = await (await import("@/lib/idempotency")).getD1Binding();
   if (d1) {
@@ -95,11 +96,12 @@ export async function createInvoiceAndLinkBillingCaseAtomically(
         'INSERT INTO "BillingCase" ("id", "jobId", "customerId", "status", "createdAt", "updatedAt")' +
         ' SELECT ?, j."id", sr."customerId", \'OPEN\', ?, ? FROM "Job" j' +
         ' JOIN "ServiceRequest" sr ON sr."id" = j."requestId"' +
-        ' WHERE j."id" = ?' +
+        ' WHERE j."id" = ? AND j."status" IN (\'WAITING_APPROVAL\', \'COMPLETED\')' +
+        ' AND j."technicianId" = ? AND j."updatedAt" = ?' +
         ' ON CONFLICT("jobId") DO UPDATE SET "updatedAt" = excluded."updatedAt"' +
         ' WHERE "BillingCase"."customerId" = excluded."customerId"' +
         ' AND ("BillingCase"."invoiceId" IS NULL OR "BillingCase"."invoiceId" = ?)'
-      ).bind(crypto.randomUUID(), now, now, invoice.jobId, invoice.id),
+      ).bind(crypto.randomUUID(), now, now, invoice.jobId, expectedJob.technicianId, expectedJob.updatedAt.toISOString(), invoice.id),
       assertOneChange(),
       d1.prepare(
         'INSERT INTO "Invoice"' +
@@ -107,14 +109,17 @@ export async function createInvoiceAndLinkBillingCaseAtomically(
         ' "travelFee", "inspectionFee", "emergencyFee", "subtotal", "taxRate", "taxTotal", "discount", "total", "currency",' +
         ' "pricingVersion", "commercialPolicyVersion", "commercialPolicySnapshot", "financialUnitStatus", "status", "notes", "createdAt", "updatedAt")' +
         ' SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?' +
-        ' WHERE NOT EXISTS (SELECT 1 FROM "Invoice" i WHERE i."jobId" = ?)'
+        ' WHERE EXISTS (SELECT 1 FROM "Job" j WHERE j."id" = ? AND j."status" IN (\'WAITING_APPROVAL\', \'COMPLETED\')' +
+        ' AND j."technicianId" = ? AND j."updatedAt" = ?)' +
+        ' AND NOT EXISTS (SELECT 1 FROM "Invoice" i WHERE i."jobId" = ?)'
       ).bind(
         invoice.id, invoice.code, invoice.jobId, invoice.laborHours, invoice.laborRate,
         invoice.laborTotal, invoice.partsTotal, invoice.travelFee, invoice.inspectionFee,
         invoice.emergencyFee, invoice.subtotal, invoice.taxRate, invoice.taxTotal,
         invoice.discount, invoice.total, invoice.currency, invoice.pricingVersion,
         invoice.commercialPolicyVersion ?? null, invoice.commercialPolicySnapshot ?? null,
-        invoice.financialUnitStatus, invoice.status, invoice.notes, now, now, invoice.jobId,
+        invoice.financialUnitStatus, invoice.status, invoice.notes, now, now,
+        invoice.jobId, expectedJob.technicianId, expectedJob.updatedAt.toISOString(), invoice.jobId,
       ),
       assertOneChange(),
       d1.prepare(
@@ -139,9 +144,16 @@ export async function createInvoiceAndLinkBillingCaseAtomically(
   await db.$transaction(async (tx) => {
     const job = await tx.job.findUnique({
       where: { id: invoice.jobId },
-      select: { id: true, request: { select: { customerId: true } } },
+      select: { id: true, status: true, technicianId: true, updatedAt: true, request: { select: { customerId: true } } },
     });
     if (!job) throw new BillingCaseConflictError("Job does not exist");
+    if (
+      !["WAITING_APPROVAL", "COMPLETED"].includes(job.status) ||
+      job.technicianId !== expectedJob.technicianId ||
+      job.updatedAt.getTime() !== expectedJob.updatedAt.getTime()
+    ) {
+      throw new BillingCaseConflictError("Job changed after invoice pricing was calculated");
+    }
 
     const existing = await tx.billingCase.findUnique({ where: { jobId: invoice.jobId } });
     if (existing && (
