@@ -101,6 +101,38 @@ INSERT INTO "PaymentReceipt" (
   'sha256:ci-invoice-evidence', CURRENT_TIMESTAMP
 );
 
+-- Persist an immutable Zarinpal attempt before provider I/O, then bind the
+-- server-verified receipt to that exact attempt.
+INSERT INTO "PaymentAttempt" (
+  "id", "orderId", "idempotencyKey", "requestFingerprint", "payerUserId",
+  "billingCaseId", "invoiceId", "purpose", "provider", "status", "amountIrr",
+  "currency", "financialUnitStatus", "providerAuthority", "expiresAt", "updatedAt"
+) VALUES (
+  'fin-core-ci-payment-attempt', 'fin-core-order-001', 'fin-core-idem-001',
+  concat('sha256:', repeat('a', 64)), 'fin-core-ci-customer-user',
+  'fin-core-ci-billing-case', 'fin-core-ci-invoice', 'INVOICE_PAYMENT',
+  'ZARINPAL', 'REDIRECT_READY', 100, 'IRR', 'VERIFIED_IRR',
+  'zarinpal-authority-ci', CURRENT_TIMESTAMP + INTERVAL '30 minutes', CURRENT_TIMESTAMP
+);
+UPDATE "PaymentAttempt"
+SET "status" = 'VERIFIED',
+    "providerReferenceId" = 'zarinpal-ref-ci-001',
+    "verificationEvidenceHash" = concat('sha256:', repeat('b', 64)),
+    "verifiedAt" = CURRENT_TIMESTAMP,
+    "callbackReceivedAt" = CURRENT_TIMESTAMP
+WHERE "id" = 'fin-core-ci-payment-attempt';
+
+INSERT INTO "PaymentReceipt" (
+  "id", "customerId", "billingCaseId", "invoiceId", "paymentAttemptId", "purpose",
+  "provider", "providerReceiptId", "sourceEventKey", "amountIrr", "currency",
+  "verificationEvidenceHash", "verifiedAt"
+) VALUES (
+  'fin-core-ci-zarinpal-receipt', 'fin-core-ci-customer', 'fin-core-ci-billing-case',
+  'fin-core-ci-invoice', 'fin-core-ci-payment-attempt', 'INVOICE_PAYMENT',
+  'ZARINPAL', 'zarinpal-ref-ci-001', 'zarinpal:zarinpal-ref-ci-001', 100, 'IRR',
+  concat('sha256:', repeat('b', 64)), CURRENT_TIMESTAMP
+);
+
 INSERT INTO "AdvanceApplication" ("id", "advanceId", "invoiceId", "amountIrr", "idempotencyKey")
 VALUES ('fin-core-ci-advance-application', 'fin-core-ci-advance', 'fin-core-ci-invoice', 50, 'fin-core-ci-advance-apply');
 
@@ -128,6 +160,19 @@ BEGIN
     AND bc."invoiceId" = 'fin-core-ci-invoice';
   IF v_count <> 1 THEN
     RAISE EXCEPTION 'BILLING_CASE_PREINVOICE_ADVANCE_LINKAGE_FAILED';
+  END IF;
+
+  SELECT COUNT(*) INTO v_count
+  FROM "PaymentAttempt" a
+  JOIN "PaymentReceipt" r ON r."paymentAttemptId" = a."id"
+  WHERE a."id" = 'fin-core-ci-payment-attempt'
+    AND a."status" = 'VERIFIED'
+    AND a."amountIrr" = r."amountIrr"
+    AND a."providerReferenceId" = r."providerReceiptId"
+    AND r."provider" = 'ZARINPAL'
+    AND r."currency" = 'IRR';
+  IF v_count <> 1 THEN
+    RAISE EXCEPTION 'ZARINPAL_PAYMENT_ATTEMPT_RECEIPT_LINK_FAILED';
   END IF;
 
   BEGIN
@@ -332,6 +377,29 @@ BEGIN
     RAISE EXCEPTION 'Expected verified receipt immutability trigger to reject update';
   EXCEPTION WHEN raise_exception THEN
     IF SQLERRM <> 'PaymentReceipt is immutable' THEN RAISE; END IF;
+  END;
+
+  BEGIN
+    UPDATE "PaymentAttempt" SET "amountIrr" = 200
+    WHERE "id" = 'fin-core-ci-payment-attempt';
+    RAISE EXCEPTION 'Expected PaymentAttempt identity trigger to reject amount mutation';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM <> 'PAYMENT_ATTEMPT_IDENTITY_IMMUTABLE' THEN RAISE; END IF;
+  END;
+
+  BEGIN
+    INSERT INTO "PaymentAttempt" (
+      "id", "orderId", "idempotencyKey", "requestFingerprint", "payerUserId",
+      "billingCaseId", "invoiceId", "purpose", "provider", "amountIrr", "expiresAt", "updatedAt"
+    ) VALUES (
+      'fin-core-ci-wrong-owner-attempt', 'fin-core-order-wrong-owner', 'fin-core-idem-wrong-owner',
+      concat('sha256:', repeat('c', 64)), 'fin-core-ci-other-customer-user',
+      'fin-core-ci-billing-case', 'fin-core-ci-invoice', 'INVOICE_PAYMENT',
+      'ZARINPAL', 100, CURRENT_TIMESTAMP + INTERVAL '30 minutes', CURRENT_TIMESTAMP
+    );
+    RAISE EXCEPTION 'Expected PaymentAttempt BillingCase owner trigger to reject payer mismatch';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM <> 'PAYMENT_ATTEMPT_BILLING_CASE_MISMATCH' THEN RAISE; END IF;
   END;
 
   BEGIN
