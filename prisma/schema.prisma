@@ -55,6 +55,7 @@ model User {
   mechanicApplication MechanicApplication?
   vipSubscriptions    UserVipSubscription[]
   gatewayLogs         PaymentGatewayLog[]
+  paymentAttempts     PaymentAttempt[]
   supportTickets      SupportTicket[]
   referralsMade       Referral[]            @relation("referralsMade")
   referralsReceived   Referral[]            @relation("referralsReceived")
@@ -412,6 +413,7 @@ model Invoice {
   payment Payment?
   billingCase BillingCase?
   paymentReceipts PaymentReceipt[]
+  paymentAttempts PaymentAttempt[]
   invoicePaymentApplications InvoicePaymentApplication[]
   advanceApplications AdvanceApplication[]
 }
@@ -429,6 +431,7 @@ model BillingCase {
   updatedAt   DateTime  @default(now()) @updatedAt
 
   paymentReceipts  PaymentReceipt[]
+  paymentAttempts  PaymentAttempt[]
   customerAdvances CustomerAdvance[]
 
   @@index([customerId, status, createdAt])
@@ -921,6 +924,40 @@ model PaymentGatewayLog {
 // Amounts are integer IRR. Applications/refunds are append-only business records;
 // balances are derived from their sums, never trusted from a mutable cached field.
 
+model PaymentAttempt {
+  id                       String   @id @default(cuid())
+  orderId                  String   @unique
+  idempotencyKey           String   @unique
+  requestFingerprint       String
+  payerUserId              String
+  payer                    User     @relation(fields: [payerUserId], references: [id], onDelete: Restrict)
+  billingCaseId            String
+  billingCase              BillingCase @relation(fields: [billingCaseId], references: [id], onDelete: Restrict)
+  invoiceId                String?
+  invoice                  Invoice? @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  purpose                  ReceiptPurpose
+  provider                 String   @default("ZARINPAL")
+  status                   String   @default("CREATED")
+  amountIrr                BigInt
+  currency                 String   @default("IRR")
+  financialUnitStatus      String   @default("VERIFIED_IRR")
+  providerAuthority        String?  @unique
+  providerReferenceId      String?
+  verificationEvidenceHash String?
+  expiresAt                DateTime
+  callbackReceivedAt      DateTime?
+  verifiedAt               DateTime?
+  failureCode              String?
+  createdAt                DateTime @default(now())
+  updatedAt                DateTime @updatedAt
+  receipt                  PaymentReceipt?
+
+  @@unique([provider, providerReferenceId])
+  @@index([payerUserId, status, createdAt])
+  @@index([billingCaseId, createdAt])
+  @@index([invoiceId, status, createdAt])
+}
+
 model PaymentReceipt {
   id                       String        @id @default(cuid())
   customerId               String
@@ -931,6 +968,8 @@ model PaymentReceipt {
   invoice                  Invoice?      @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
   gatewayLogId             String?       @unique
   gatewayLog               PaymentGatewayLog? @relation(fields: [gatewayLogId], references: [id], onDelete: Restrict)
+  paymentAttemptId         String?       @unique
+  paymentAttempt           PaymentAttempt? @relation(fields: [paymentAttemptId], references: [id], onDelete: Restrict)
   purpose                  ReceiptPurpose
   provider                 String
   providerReceiptId        String
