@@ -150,12 +150,17 @@ describe("createSession — DB record creation", () => {
     expect(mockSessionCreate.mock.calls[0][0].data.ip).toBe("198.51.100.9");
   });
 
-  it("falls back to x-real-ip when x-forwarded-for is absent", async () => {
-    const req = new Request("https://mekanix.test", {
-      headers: { "x-real-ip": "198.51.100.42" },
-    });
-    await createSession(PAYLOAD, req);
-    expect(mockSessionCreate.mock.calls[0][0].data.ip).toBe("198.51.100.42");
+  it("does not trust X-Real-IP when no trusted Cloudflare or development forwarding identity exists", async () => {
+    vi.stubEnv("NODE_ENV", "test");
+    try {
+      const req = new Request("https://mekanix.test", {
+        headers: { "x-real-ip": "198.51.100.42" },
+      });
+      await createSession(PAYLOAD, req);
+      expect(mockSessionCreate.mock.calls[0][0].data.ip).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("sets expiresAt to ~30 days from now (matching JWT exp)", async () => {
