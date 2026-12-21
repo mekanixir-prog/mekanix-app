@@ -39,6 +39,7 @@ describe("requireAuth shared rate-limit failure behavior", () => {
     expect(response).toBeInstanceOf(Response);
     expect((response as Response).status).toBe(503);
     expect((response as Response).headers.get("Retry-After")).toBe("30");
+    expect((response as Response).headers.get("Cache-Control")).toBe("no-store");
     expect(mocks.getSessionFromRequest).not.toHaveBeenCalled();
   });
 
@@ -47,7 +48,15 @@ describe("requireAuth shared rate-limit failure behavior", () => {
     const response = await requireAuth(req);
     expect((response as Response).status).toBe(429);
     expect((response as Response).headers.get("Retry-After")).toBe("45");
+    expect((response as Response).headers.get("Cache-Control")).toBe("no-store");
     expect(mocks.getSessionFromRequest).not.toHaveBeenCalled();
+  });
+
+  it("marks unauthenticated responses as non-cacheable", async () => {
+    mocks.getSessionFromRequest.mockResolvedValue(null);
+    const response = await requireAuth(req);
+    expect((response as Response).status).toBe(401);
+    expect((response as Response).headers.get("Cache-Control")).toBe("no-store");
   });
 
   it("checks the session only after the shared rate-limit budget allows the request", async () => {
@@ -73,7 +82,10 @@ describe("validateBody bounded streaming parser", () => {
 
     const result = await validateBody(request, z.object({ status: z.string() }), 32);
     expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.response.status).toBe(413);
+    if (!result.ok) {
+      expect(result.response.status).toBe(413);
+      expect(result.response.headers.get("Cache-Control")).toBe("no-store");
+    }
     expect(cancelled).toBe(true);
   });
 
