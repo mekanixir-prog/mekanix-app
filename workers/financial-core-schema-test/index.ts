@@ -298,6 +298,55 @@ export default {
       "finance-test-billing-case",
     );
 
+    const blankProviderRejected = await rejects(
+      db, receiptSql,
+      "finance-test-blank-provider", "finance-test-customer", "finance-test-billing-case", null,
+      null, "CUSTOMER_ADVANCE", "   ", "provider-receipt-blank-provider",
+      "source-event-blank-provider", 100, "IRR", "sha256:blank-provider",
+    );
+    const blankProviderReceiptIdRejected = await rejects(
+      db, receiptSql,
+      "finance-test-blank-provider-receipt-id", "finance-test-customer", "finance-test-billing-case", null,
+      null, "CUSTOMER_ADVANCE", "test-provider", "   ",
+      "source-event-blank-provider-receipt-id", 100, "IRR", "sha256:blank-provider-receipt-id",
+    );
+    const blankSourceEventKeyRejected = await rejects(
+      db, receiptSql,
+      "finance-test-blank-source-event", "finance-test-customer", "finance-test-billing-case", null,
+      null, "CUSTOMER_ADVANCE", "test-provider", "provider-receipt-blank-source-event",
+      "   ", 100, "IRR", "sha256:blank-source-event",
+    );
+    const blankVerificationEvidenceHashRejected = await rejects(
+      db, receiptSql,
+      "finance-test-blank-evidence", "finance-test-customer", "finance-test-billing-case", null,
+      null, "CUSTOMER_ADVANCE", "test-provider", "provider-receipt-blank-evidence",
+      "source-event-blank-evidence", 100, "IRR", "   ",
+    );
+    const blankAdvanceApplicationIdempotencyRejected = await rejects(
+      db,
+      'INSERT INTO "AdvanceApplication" ("id","advanceId","invoiceId","amountIrr","idempotencyKey") VALUES (?,?,?,?,?)',
+      "finance-test-blank-advance-application-idem", "finance-test-advance", "finance-test-invoice",
+      100, "   ",
+    );
+    const blankInvoicePaymentIdempotencyRejected = await rejects(
+      db,
+      'INSERT INTO "InvoicePaymentApplication" ("id","receiptId","invoiceId","amountIrr","idempotencyKey") VALUES (?,?,?,?,?)',
+      "finance-test-blank-invoice-application-idem", "finance-test-payment-receipt",
+      "finance-test-invoice", 100, "   ",
+    );
+    const blankRefundIdempotencyRejected = await rejects(
+      db,
+      'INSERT INTO "AdvanceRefund" ("id","advanceId","amountIrr","provider","providerRefundId","idempotencyKey","confirmationEvidenceHash","confirmedAt") VALUES (?,?,?,?,?,?,?,CURRENT_TIMESTAMP)',
+      "finance-test-blank-refund-idem", "finance-test-advance", 100, null, null,
+      "   ", "sha256:blank-refund-idem",
+    );
+    const blankRefundEvidenceRejected = await rejects(
+      db,
+      'INSERT INTO "AdvanceRefund" ("id","advanceId","amountIrr","provider","providerRefundId","idempotencyKey","confirmationEvidenceHash","confirmedAt") VALUES (?,?,?,?,?,?,?,CURRENT_TIMESTAMP)',
+      "finance-test-blank-refund-evidence", "finance-test-advance", 100, null, null,
+      "finance-test-blank-refund-evidence-idem", "   ",
+    );
+
     const result = {
       ok: Boolean(stored) &&
         String(stored?.amountIrr) === "9007199254740991" &&
@@ -320,7 +369,10 @@ export default {
         receiptWrongCaseRejected && receiptWrongOwnerRejected && billingCaseWrongOwnerRejected &&
         billingCaseWrongInvoiceRejected && billingCaseDeleteRejected && advanceFromInvoiceReceiptRejected && invoiceApplicationFromAdvanceRejected &&
         advanceApplicationCrossCaseRejected && receiptImmutableRejected &&
-        advanceImmutableRejected && applicationImmutableRejected && refundImmutableRejected && billingCaseInvoiceImmutableRejected,
+        advanceImmutableRejected && applicationImmutableRejected && refundImmutableRejected && billingCaseInvoiceImmutableRejected &&
+        blankProviderRejected && blankProviderReceiptIdRejected && blankSourceEventKeyRejected &&
+        blankVerificationEvidenceHashRejected && blankAdvanceApplicationIdempotencyRejected &&
+        blankInvoicePaymentIdempotencyRejected && blankRefundIdempotencyRejected && blankRefundEvidenceRejected,
       maximumSafeIrrRoundTrip: String(stored?.amountIrr),
       sqliteStorageType: stored?.storageType,
       invoicePaymentReceiptCount: stored?.invoicePaymentReceiptCount,
@@ -356,6 +408,14 @@ export default {
       applicationImmutableRejected,
       refundImmutableRejected,
       billingCaseInvoiceImmutableRejected,
+      blankProviderRejected,
+      blankProviderReceiptIdRejected,
+      blankSourceEventKeyRejected,
+      blankVerificationEvidenceHashRejected,
+      blankAdvanceApplicationIdempotencyRejected,
+      blankInvoicePaymentIdempotencyRejected,
+      blankRefundIdempotencyRejected,
+      blankRefundEvidenceRejected,
     };
     return json(result, result.ok ? 200 : 500);
   },
