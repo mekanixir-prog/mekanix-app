@@ -35,7 +35,21 @@ function makeD1() {
       "customerId" TEXT NOT NULL,
       "status" TEXT NOT NULL,
       "matchedTechId" TEXT,
+      "vehicleId" TEXT,
+      "urgency" TEXT,
+      "category" TEXT,
       "updatedAt" TEXT
+    );
+    CREATE TABLE "Vehicle" (
+      "id" TEXT PRIMARY KEY NOT NULL,
+      "type" TEXT NOT NULL
+    );
+    CREATE TABLE "TrackingEvent" (
+      "id" TEXT PRIMARY KEY NOT NULL,
+      "jobId" TEXT NOT NULL,
+      "lat" REAL NOT NULL,
+      "lng" REAL NOT NULL,
+      "ts" TEXT NOT NULL
     );
     CREATE TABLE "Technician" (
       "id" TEXT PRIMARY KEY NOT NULL,
@@ -166,8 +180,9 @@ describe("job status D1 SQLite transaction", () => {
     sqlite.prepare('INSERT INTO "Job" ("id", "requestId", "technicianId", "status", "updatedAt") VALUES (?, ?, ?, ?, ?)')
       .run("job-1", "request-1", "tech-1", "REPAIRING", "2026-11-02T10:00:00.000Z");
     sqlite.prepare('INSERT INTO "Customer" ("id") VALUES (?)').run("customer-1");
-    sqlite.prepare('INSERT INTO "ServiceRequest" ("id", "customerId", "status", "matchedTechId") VALUES (?, ?, ?, ?)')
-      .run("request-1", "customer-1", "ASSIGNED", "tech-1");
+    sqlite.prepare('INSERT INTO "Vehicle" ("id", "type") VALUES (?, ?)').run("vehicle-1", "EXCAVATOR");
+    sqlite.prepare('INSERT INTO "ServiceRequest" ("id", "customerId", "status", "matchedTechId", "vehicleId", "urgency", "category", "updatedAt") VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .run("request-1", "customer-1", "ASSIGNED", "tech-1", "vehicle-1", "NORMAL", "diagnostic", "2026-11-02T10:00:00.000Z");
     sqlite.prepare('INSERT INTO "Technician" ("id", "status") VALUES (?, ?)')
       .run("tech-1", "ON_JOB");
     sqlite.prepare('INSERT INTO "WalletTransaction" ("id", "jobId", "status") VALUES (?, ?, ?)')
@@ -213,6 +228,9 @@ describe("job status D1 SQLite transaction", () => {
     await expect(createInvoiceAndLinkBillingCaseAtomically({} as any, invoice, {
       technicianId: "tech-1",
       updatedAt: baseInput.expectedUpdatedAt,
+      requestUpdatedAt: baseInput.expectedUpdatedAt,
+      vehicleType: "EXCAVATOR",
+      trackingOriginId: null,
     })).resolves.toBeUndefined();
 
     expect(sqlite.prepare('SELECT "id", "jobId", "customerId", "invoiceId", "status" FROM "BillingCase" WHERE "jobId" = ?').get("job-1"))
@@ -242,7 +260,54 @@ describe("job status D1 SQLite transaction", () => {
     await expect(createInvoiceAndLinkBillingCaseAtomically({} as any, invoice, {
       technicianId: "tech-1",
       updatedAt: baseInput.expectedUpdatedAt,
+      requestUpdatedAt: baseInput.expectedUpdatedAt,
+      vehicleType: "EXCAVATOR",
+      trackingOriginId: null,
     })).rejects.toThrow("FORCED_BILLING_CASE_LINK_FAILURE");
+
+    expect(sqlite.prepare('SELECT COUNT(*) AS count FROM "BillingCase" WHERE "jobId" = ?').get("job-1"))
+      .toEqual({ count: 0 });
+    expect(sqlite.prepare('SELECT COUNT(*) AS count FROM "Invoice" WHERE "jobId" = ?').get("job-1"))
+      .toEqual({ count: 0 });
+  });
+
+  it("rejects changed request, vehicle, or dispatch-origin inputs before direct invoice creation", async () => {
+    sqlite.prepare('UPDATE "Job" SET "status" = ? WHERE "id" = ?')
+      .run("WAITING_APPROVAL", "job-1");
+
+    sqlite.prepare('UPDATE "ServiceRequest" SET "updatedAt" = ? WHERE "id" = ?')
+      .run("2026-11-02T10:05:00.000Z", "request-1");
+    await expect(createInvoiceAndLinkBillingCaseAtomically({} as any, invoice, {
+      technicianId: "tech-1",
+      updatedAt: baseInput.expectedUpdatedAt,
+      requestUpdatedAt: baseInput.expectedUpdatedAt,
+      vehicleType: "EXCAVATOR",
+      trackingOriginId: null,
+    })).rejects.toThrow();
+
+    sqlite.prepare('UPDATE "ServiceRequest" SET "updatedAt" = ? WHERE "id" = ?')
+      .run("2026-11-02T10:00:00.000Z", "request-1");
+    sqlite.prepare('UPDATE "Vehicle" SET "type" = ? WHERE "id" = ?')
+      .run("LOADER", "vehicle-1");
+    await expect(createInvoiceAndLinkBillingCaseAtomically({} as any, invoice, {
+      technicianId: "tech-1",
+      updatedAt: baseInput.expectedUpdatedAt,
+      requestUpdatedAt: baseInput.expectedUpdatedAt,
+      vehicleType: "EXCAVATOR",
+      trackingOriginId: null,
+    })).rejects.toThrow();
+
+    sqlite.prepare('UPDATE "Vehicle" SET "type" = ? WHERE "id" = ?')
+      .run("EXCAVATOR", "vehicle-1");
+    sqlite.prepare('INSERT INTO "TrackingEvent" ("id", "jobId", "lat", "lng", "ts") VALUES (?, ?, ?, ?, ?)')
+      .run("tracking-1", "job-1", 35.7, 51.4, "2026-11-02T10:01:00.000Z");
+    await expect(createInvoiceAndLinkBillingCaseAtomically({} as any, invoice, {
+      technicianId: "tech-1",
+      updatedAt: baseInput.expectedUpdatedAt,
+      requestUpdatedAt: baseInput.expectedUpdatedAt,
+      vehicleType: "EXCAVATOR",
+      trackingOriginId: null,
+    })).rejects.toThrow();
 
     expect(sqlite.prepare('SELECT COUNT(*) AS count FROM "BillingCase" WHERE "jobId" = ?').get("job-1"))
       .toEqual({ count: 0 });
@@ -257,6 +322,9 @@ describe("job status D1 SQLite transaction", () => {
     await expect(createInvoiceAndLinkBillingCaseAtomically({} as any, invoice, {
       technicianId: "tech-1",
       updatedAt: baseInput.expectedUpdatedAt,
+      requestUpdatedAt: baseInput.expectedUpdatedAt,
+      vehicleType: "EXCAVATOR",
+      trackingOriginId: null,
     })).rejects.toThrow();
 
     expect(sqlite.prepare('SELECT COUNT(*) AS count FROM "BillingCase" WHERE "jobId" = ?').get("job-1"))
