@@ -174,7 +174,21 @@ BEGIN
       'fin-core-ci-no-case', 'fin-core-ci-customer', 'missing-billing-case', 'CUSTOMER_ADVANCE',
       'ci-provider', 'receipt-no-case', 'event-no-case', 10, 'sha256:invalid', CURRENT_TIMESTAMP
     );
-    RAISE EXCEPTION 'Expected BillingCase FK to reject row';
+    RAISE EXCEPTION 'Expected BillingCase ownership trigger to reject missing case';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM <> 'PAYMENT_RECEIPT_BILLING_CASE_MISMATCH' THEN RAISE; END IF;
+  END;
+
+  BEGIN
+    INSERT INTO "PaymentReceipt" (
+      "id", "customerId", "billingCaseId", "gatewayLogId", "purpose", "provider",
+      "providerReceiptId", "sourceEventKey", "amountIrr", "verificationEvidenceHash", "verifiedAt"
+    ) VALUES (
+      'fin-core-ci-missing-gateway', 'fin-core-ci-customer', 'fin-core-ci-billing-case',
+      'missing-gateway-log', 'CUSTOMER_ADVANCE', 'ci-provider',
+      'receipt-missing-gateway', 'event-missing-gateway', 10, 'sha256:invalid', CURRENT_TIMESTAMP
+    );
+    RAISE EXCEPTION 'Expected PaymentGatewayLog FK to reject row';
   EXCEPTION WHEN foreign_key_violation THEN NULL;
   END;
 
