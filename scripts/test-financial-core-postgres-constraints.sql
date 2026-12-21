@@ -135,6 +135,19 @@ BEGIN
   END;
 END
 $active_attempt_lock$;
+
+DO $active_slot_release$
+BEGIN
+  BEGIN
+    UPDATE "PaymentAttempt" SET "activeInvoiceId" = NULL
+    WHERE "id" = 'fin-core-ci-payment-attempt';
+    RAISE EXCEPTION 'Expected active invoice slot to remain reserved before terminal state';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM <> 'PAYMENT_ATTEMPT_ACTIVE_SLOT_LIFECYCLE' THEN RAISE; END IF;
+  END;
+END
+$active_slot_release$;
+
 UPDATE "PaymentAttempt"
 SET "status" = 'VERIFIED',
     "activeInvoiceId" = NULL,
