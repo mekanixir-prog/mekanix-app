@@ -107,6 +107,7 @@ const pricingJob = {
   tracking: [],
   request: {
     customerId: "customer-1",
+    updatedAt: new Date("2026-12-20T10:00:00.000Z"),
     customer: { user: { id: "customer-1", name: "Customer" } },
     category: "diagnostic", urgency: "NORMAL", lat: 35.7, lng: 51.4,
     vehicle: { type: "CAR" },
