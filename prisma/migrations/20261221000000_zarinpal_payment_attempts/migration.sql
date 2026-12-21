@@ -68,3 +68,16 @@ ON "PaymentAttempt"
 BEGIN
   SELECT RAISE(ABORT, 'PAYMENT_ATTEMPT_IDENTITY_IMMUTABLE');
 END;
+
+CREATE TRIGGER "PaymentAttempt_provider_evidence_immutable"
+BEFORE UPDATE OF "providerAuthority", "providerReferenceId", "verificationEvidenceHash", "verifiedAt", "status"
+ON "PaymentAttempt"
+WHEN
+  (OLD."providerAuthority" IS NOT NULL AND NEW."providerAuthority" IS NOT OLD."providerAuthority")
+  OR (OLD."providerReferenceId" IS NOT NULL AND NEW."providerReferenceId" IS NOT OLD."providerReferenceId")
+  OR (OLD."verificationEvidenceHash" IS NOT NULL AND NEW."verificationEvidenceHash" IS NOT OLD."verificationEvidenceHash")
+  OR (OLD."verifiedAt" IS NOT NULL AND NEW."verifiedAt" IS NOT OLD."verifiedAt")
+  OR (OLD."status" = 'VERIFIED' AND NEW."status" <> 'VERIFIED')
+BEGIN
+  SELECT RAISE(ABORT, 'PAYMENT_ATTEMPT_PROVIDER_EVIDENCE_IMMUTABLE');
+END;
