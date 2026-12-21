@@ -94,7 +94,9 @@ BEGIN
      OR (OLD."providerReferenceId" IS NOT NULL AND NEW."providerReferenceId" IS DISTINCT FROM OLD."providerReferenceId")
      OR (OLD."verificationEvidenceHash" IS NOT NULL AND NEW."verificationEvidenceHash" IS DISTINCT FROM OLD."verificationEvidenceHash")
      OR (OLD."verifiedAt" IS NOT NULL AND NEW."verifiedAt" IS DISTINCT FROM OLD."verifiedAt")
-     OR (OLD."status" = 'VERIFIED' AND NEW."status" <> 'VERIFIED') THEN
+     OR (OLD."status" = 'VERIFIED' AND NEW."status" <> 'VERIFIED')
+     OR (OLD."activeInvoiceId" IS NOT NULL AND NEW."activeInvoiceId" IS NULL AND NEW."status" NOT IN ('VERIFIED', 'INITIATION_FAILED', 'CANCELLED', 'EXPIRED'))
+     OR (OLD."status" = 'VERIFIED' AND NEW."activeInvoiceId" IS NOT NULL) THEN
     RAISE EXCEPTION 'PAYMENT_ATTEMPT_IDENTITY_IMMUTABLE';
   END IF;
   RETURN NEW;
