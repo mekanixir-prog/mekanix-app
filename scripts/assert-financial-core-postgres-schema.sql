@@ -74,8 +74,8 @@ BEGIN
       'AdvanceApplication',
       'AdvanceRefund'
     );
-  IF v_check_constraints <> 22 THEN
-    RAISE EXCEPTION 'FINANCIAL_SCHEMA_CHECK_CONSTRAINTS: expected 22, got %', v_check_constraints;
+  IF v_check_constraints <> 23 THEN
+    RAISE EXCEPTION 'FINANCIAL_SCHEMA_CHECK_CONSTRAINTS: expected 23, got %', v_check_constraints;
   END IF;
 
   SELECT COUNT(*) INTO v_unique_indexes
@@ -86,6 +86,7 @@ BEGIN
       'PaymentAttempt_idempotencyKey_key',
       'PaymentAttempt_providerAuthority_key',
       'PaymentAttempt_provider_providerReferenceId_key',
+      'PaymentAttempt_activeInvoiceId_key',
       'PaymentReceipt_paymentAttemptId_key',
       'PaymentReceipt_gatewayLogId_key',
       'PaymentReceipt_sourceEventKey_key',
@@ -98,8 +99,8 @@ BEGIN
       'BillingCase_jobId_key',
       'BillingCase_invoiceId_key'
     );
-  IF v_unique_indexes <> 15 THEN
-    RAISE EXCEPTION 'FINANCIAL_SCHEMA_UNIQUE_INDEXES: expected 15, got %', v_unique_indexes;
+  IF v_unique_indexes <> 16 THEN
+    RAISE EXCEPTION 'FINANCIAL_SCHEMA_UNIQUE_INDEXES: expected 16, got %', v_unique_indexes;
   END IF;
 
   SELECT COUNT(*) INTO v_receipt_purpose_values
