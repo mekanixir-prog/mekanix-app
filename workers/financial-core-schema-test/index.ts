@@ -240,6 +240,11 @@ export default {
       null, "CUSTOMER_ADVANCE", "test-provider", "provider-receipt-wrong-owner",
       "source-event-wrong-owner", 100, "IRR", "sha256:wrong-owner",
     );
+    const billingCaseWrongOwnerRejected = await rejects(
+      db,
+      'INSERT INTO "BillingCase" ("id","jobId","customerId","status") VALUES (?,?,?,?)',
+      "finance-test-wrong-owner-case", "finance-test-job", "other-customer", "OPEN",
+    );
     const advanceFromInvoiceReceiptRejected = await rejects(
       db,
       'INSERT INTO "CustomerAdvance" ("id","receiptId","customerId","billingCaseId") VALUES (?,?,?,?)',
@@ -302,7 +307,7 @@ export default {
         refundProviderPairConstraintRejected &&
         duplicateInvoicePaymentApplicationRejected && nonPositiveRejected && unsafeIntegerRejected && wrongCurrencyRejected &&
         invalidPurposeRejected && foreignKeyRejected &&
-        receiptWrongCaseRejected && receiptWrongOwnerRejected &&
+        receiptWrongCaseRejected && receiptWrongOwnerRejected && billingCaseWrongOwnerRejected &&
         advanceFromInvoiceReceiptRejected && invoiceApplicationFromAdvanceRejected &&
         advanceApplicationCrossCaseRejected && receiptImmutableRejected &&
         advanceImmutableRejected && applicationImmutableRejected && refundImmutableRejected && billingCaseInvoiceImmutableRejected,
@@ -330,6 +335,7 @@ export default {
       foreignKeyRejected,
       receiptWrongCaseRejected,
       receiptWrongOwnerRejected,
+      billingCaseWrongOwnerRejected,
       advanceFromInvoiceReceiptRejected,
       invoiceApplicationFromAdvanceRejected,
       advanceApplicationCrossCaseRejected,
