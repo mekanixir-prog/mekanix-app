@@ -213,7 +213,7 @@ The owner selected **Zarinpal** as the first provider to implement. The current 
 
 - Add a dedicated immutable integer-IRR `PaymentAttempt` record. It owns the internal order ID, idempotency key and request fingerprint, authenticated payer, BillingCase/invoice target, purpose, provider, amount/unit provenance, authority, reference, expiry and lifecycle state.
 - Add equivalent additive SQLite/D1 and PostgreSQL migrations. No legacy `PaymentGatewayLog` amount conversion, relabeling or backfill is performed.
-- Add database constraints for immutable attempt identity, ownership/case binding, positive safe-integer IRR, unique order/idempotency/authority/provider-reference identities and receipt-to-attempt uniqueness.
+- Add database constraints for immutable attempt identity, ownership/case binding, positive safe-integer IRR, unique order/idempotency/authority/provider-reference identities, one active attempt slot per invoice and receipt-to-attempt uniqueness. Provider authority/reference/evidence become immutable after first write.
 - Add authenticated Sandbox initiation. The client supplies only the invoice ID and Idempotency-Key. The server resolves payer, BillingCase, invoice amount and IRR provenance before persisting the attempt and contacting the provider.
 - Add a Zarinpal callback route that treats browser parameters as untrusted, calls the provider verification API server-to-server with the persisted authority and amount, and writes a normalized immutable `PaymentReceipt` only after successful verification.
 - Keep the callback response and initiation response no-store. Never persist raw callback payloads or card data.
