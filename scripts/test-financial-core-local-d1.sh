@@ -60,7 +60,7 @@ echo "D1 probe result: $RESULT"
 grep -q '"ok":true' <<<"$RESULT"
 grep -q '"maximumSafeIrrRoundTrip":"9007199254740991"' <<<"$RESULT"
 grep -q '"sqliteStorageType":"integer"' <<<"$RESULT"
-for check in preInvoiceAdvanceStored legacyBackfillPreserved duplicateReceiptRejected duplicateApplicationRejected duplicateAdvanceRejected duplicateSourceEventRejected duplicateGatewayLogRejected duplicateRefundRejected refundProviderPairConstraintRejected duplicateInvoicePaymentApplicationRejected nonPositiveRejected unsafeIntegerRejected wrongCurrencyRejected invalidPurposeRejected foreignKeyRejected; do
+for check in preInvoiceAdvanceStored legacyBackfillPreserved duplicateReceiptRejected duplicateApplicationRejected duplicateAdvanceRejected duplicateSourceEventRejected duplicateGatewayLogRejected duplicateRefundRejected refundProviderPairConstraintRejected duplicateInvoicePaymentApplicationRejected nonPositiveRejected unsafeIntegerRejected wrongCurrencyRejected invalidPurposeRejected foreignKeyRejected receiptWrongCaseRejected receiptWrongOwnerRejected advanceFromInvoiceReceiptRejected invoiceApplicationFromAdvanceRejected advanceApplicationCrossCaseRejected receiptImmutableRejected advanceImmutableRejected applicationImmutableRejected billingCaseInvoiceImmutableRejected; do
   grep -q "\"$check\":true" <<<"$RESULT"
 done
 
