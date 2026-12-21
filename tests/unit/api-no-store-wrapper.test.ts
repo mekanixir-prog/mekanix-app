@@ -11,7 +11,7 @@ describe("withNoStore", () => {
       ),
     );
 
-    const response = await handler(new Request("https://mekanix.test/api/private"));
+    const response = await handler();
     expect(response.status).toBe(201);
     expect(response.headers.get("Cache-Control")).toBe("no-store");
     expect(response.headers.get("X-Request-Id")).toBe("request-1");

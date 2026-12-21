@@ -508,3 +508,43 @@ Wallet / WalletTransaction / WalletLedger فعلی، زیر‌دفتر کیف پ
 ---
 
 **پایان سند مرجع MEKANIX — هر کار طراحی یا مالی جدید باید از بخش 0 آغاز شود.**
+
+---
+
+## پیوست وضعیت زنده — 2026-12-21 (شروع Issue #293)
+
+این پیوست، Snapshot قبلی بخش‌های 2 و 8 را برای کار امنیتی جدید به‌روزرسانی می‌کند. در هر نوبت کاری، وضعیت جاری GitHub و SHA واقعی باید دوباره خوانده شود.
+
+### تکمیل پوشش no-store
+
+- PR [#296](https://github.com/mekanixir-prog/mekanix-app/pull/296)، شاخه `security/private-api-no-store-followup`، بر پایه شاخه #292 ایجاد شد.
+- Commit اجرایی اولیه: `39c966c7bbe83b60bad3f303db92901869219677`؛ تغییر سند و تست‌ها پس از آن نیز نیازمند اجرای مجدد Workflow روی SHA جدید هستند.
+- Helper مشترک `withNoStore` به `src/lib/api-helpers.ts` اضافه شد. این Wrapper تمام Responseهای صریحاً بازگردانده‌شده از Handler را با `Cache-Control: no-store` علامت‌گذاری می‌کند و Status، Body و سایر Headerها را حفظ می‌کند.
+- این Wrapper روی 57 فایل Route خصوصی/مدیریتی اعمال شد: Admin auth/resource، CARE، Dashboard، Gateway، Insurance، Invoice، Job، Maintenance، Mechanic Application، Message، Notification، Payment، Prepay، Referral، Review، Service Request، Service، Support، Technician، Vehicle، VIP و Wallet.
+- دو تست اضافه شد: رفتار Runtime خود Wrapper برای پاسخ موفق و خطا؛ و کنترل ایستا برای اطمینان از اینکه هر 57 Route، تمام Methodهای Exportشده خود را با Wrapper ثبت کرده‌اند.
+- مسیرهای OTP/Session/Admin Login در #294 و مسیرهای منتخب CARE در #295 عمداً دوباره تغییر داده نشدند.
+- مسیر Certification که از قبل از `noStoreJson` استفاده می‌کرد، تغییر مجدد نداشت.
+- مسیر عمومی `/api/ready` خارج از دامنه خصوصی این پیگیری باقی ماند؛ پاسخ آن فقط وضعیت عمومی آمادگی را برمی‌گرداند و جزئیات داخلی Production را ماسک می‌کند.
+- مسیرهای Commercial Policy، Pricing، Onboarding و Mechanic Applications collection که از قبل no-store داشتند، دوباره Wrap نشدند.
+
+### وضعیت زنده Workflowها هنگام ثبت این پیوست
+
+| PR | SHA بررسی‌شده | وضعیت |
+|---|---|---|
+| #292 | `933bd4206a3144aa96ff148e170fc21688dc84cb` | 7 از 8 موفق؛ Docker E2E هنوز در حال اجرا |
+| #294 | `41f9f86ec5c6af043d97a4ff971fa6af8d90612d` | 7 از 7 موفق |
+| #295 | `c4e5c0273c4ff6efe58a95e92316a7667e98b20a` | 7 از 7 موفق |
+| #296 | `39c966c7bbe83b60bad3f303db92901869219677` | اجرای تازه آغاز شده؛ نتیجه نهایی هنوز مشخص نیست |
+
+نتیجه Workflowهای #294 و #295 فقط برای SHAهای جدول معتبر است. نتیجه‌های #292 نیز به SHA فعلی آن محدودند. تغییر سند یا کد، SHA را عوض می‌کند و نیازمند بررسی مجدد است.
+
+### تصمیم‌ها و کارهای باز
+
+1. #296 یک پیگیری امنیتی مستقل و وابسته به #292 است؛ نباید جداگانه به `main` Merge شود.
+2. تست‌های #296 باید روی SHA نهایی بعد از تغییرات سند اجرا و سبز شوند.
+3. Issue #293 تا بازبینی مستقل پوشش و تصمیم Redaction شناسه‌های تو‌در‌تو باز می‌ماند.
+4. تغییر no-store نباید مجوز دسترسی، مالکیت، بدنه پاسخ، idempotency، نرخ‌محدودسازی یا منطق مالی را تغییر دهد.
+5. این پیگیری هیچ تغییری در رفتار واقعی درگاه، پیش‌پرداخت، تسویه، کیف پول یا انتقال پول ایجاد نمی‌کند.
+6. بعد از تأیید #296، شاخه آن فقط طبق ترتیب وابستگی و با اجازه مالک در کاندید #292 ادغام می‌شود؛ سپس تمام Workflowها و آزمون بار کامل روی یک SHA نهایی اجرا خواهند شد.
+
+**وضعیت فعلی انتشار همچنان NO-GO و تمام PRها Draft هستند.**
