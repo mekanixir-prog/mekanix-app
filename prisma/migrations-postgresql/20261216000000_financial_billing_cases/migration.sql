@@ -242,6 +242,18 @@ BEGIN
     JOIN "ServiceRequest" sr ON sr."id" = j."requestId"
     WHERE j."id" = NEW."jobId"
       AND sr."customerId" = NEW."customerId"
+      AND (
+        NEW."invoiceId" IS NULL
+        OR EXISTS (
+          SELECT 1
+          FROM "Invoice" i
+          JOIN "Job" ij ON ij."id" = i."jobId"
+          JOIN "ServiceRequest" isr ON isr."id" = ij."requestId"
+          WHERE i."id" = NEW."invoiceId"
+            AND i."jobId" = NEW."jobId"
+            AND isr."customerId" = NEW."customerId"
+        )
+      )
   ) THEN
     RAISE EXCEPTION 'BILLING_CASE_JOB_OWNER_MISMATCH';
   END IF;
