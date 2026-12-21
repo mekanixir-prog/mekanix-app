@@ -103,11 +103,8 @@ export async function POST(req: Request) {
   });
   if (existingReceipt) return json({ error: "برای این فاکتور رسید پرداخت ثبت شده است و باید پیش از تلاش مجدد تطبیق شود", code: "INVOICE_RECEIPT_EXISTS" }, 409);
 
-  const activeAttempt = await db.paymentAttempt.findFirst({
-    where: {
-      invoiceId: invoice.id,
-      status: { in: ["INITIATION_PENDING", "REDIRECT_READY", "CALLBACK_RECEIVED", "VERIFYING", "REVIEW_REQUIRED"] },
-    },
+  const activeAttempt = await db.paymentAttempt.findUnique({
+    where: { activeInvoiceId: invoice.id },
     select: { orderId: true, status: true },
   });
   if (activeAttempt) {
@@ -116,28 +113,70 @@ export async function POST(req: Request) {
 
   const orderId = crypto.randomUUID();
   const now = new Date();
-  const attempt = await db.paymentAttempt.create({
-    data: {
-      id: crypto.randomUUID(),
-      orderId,
-      idempotencyKey,
-      requestFingerprint: fingerprint,
-      payerUserId: session.userId,
-      billingCaseId: billingCase.id,
-      invoiceId: invoice.id,
-      purpose: "INVOICE_PAYMENT",
-      provider: "ZARINPAL",
-      status: "INITIATION_PENDING",
-      amountIrr: BigInt(amount),
-      currency: "IRR",
-      financialUnitStatus: "VERIFIED_IRR",
-      expiresAt: new Date(now.getTime() + 30 * 60 * 1000),
-    },
-  });
+  let attempt: { id: string; orderId: string; expiresAt: Date };
+  try {
+    attempt = await db.paymentAttempt.create({
+      data: {
+        id: crypto.randomUUID(),
+        orderId,
+        idempotencyKey,
+        requestFingerprint: fingerprint,
+        payerUserId: session.userId,
+        billingCaseId: billingCase.id,
+        invoiceId: invoice.id,
+        activeInvoiceId: invoice.id,
+        purpose: "INVOICE_PAYMENT",
+        provider: "ZARINPAL",
+        status: "INITIATION_PENDING",
+        amountIrr: BigInt(amount),
+        currency: "IRR",
+        financialUnitStatus: "VERIFIED_IRR",
+        expiresAt: new Date(now.getTime() + 30 * 60 * 1000),
+      },
+    });
+  } catch (error) {
+    const isUniqueConflict = Boolean(
+      error && typeof error === "object" &&
+      ("code" in error && (error as { code?: string }).code === "P2002" ||
+       "message" in error && /unique constraint/i.test(String((error as { message?: string }).message ?? ""))),
+    );
+    if (!isUniqueConflict) throw error;
+
+    const winner = await db.paymentAttempt.findUnique({ where: { idempotencyKey } });
+    if (winner) {
+      if (
+        winner.payerUserId !== session.userId ||
+        winner.invoiceId !== invoice.id ||
+        winner.requestFingerprint !== fingerprint
+      ) {
+        return json({ error: "کلید یکتایی هم‌زمان برای درخواست دیگری ثبت شده است", code: "IDEMPOTENCY_CONFLICT" }, 409);
+      }
+      if (winner.status === "REDIRECT_READY" && winner.providerAuthority) {
+        return json({
+          ok: true,
+          orderId: winner.orderId,
+          paymentUrl: `https://sandbox.zarinpal.com/pg/StartPay/${encodeURIComponent(winner.providerAuthority)}`,
+          amount: Number(winner.amountIrr),
+          currency: "IRR",
+          reused: true,
+        });
+      }
+      return json({ error: "تلاش پرداخت هم‌زمان ایجاد شده و هنوز آماده هدایت نیست", code: "ATTEMPT_ALREADY_EXISTS", status: winner.status }, 409);
+    }
+
+    const slotOwner = await db.paymentAttempt.findUnique({
+      where: { activeInvoiceId: invoice.id },
+      select: { orderId: true, status: true },
+    });
+    if (slotOwner) {
+      return json({ error: "برای این فاکتور یک تلاش پرداخت فعال یا نیازمند بررسی وجود دارد", code: "ACTIVE_PAYMENT_ATTEMPT_EXISTS", orderId: slotOwner.orderId, status: slotOwner.status }, 409);
+    }
+    throw error;
+  }
 
   const publicBase = process.env.MEKANIX_PUBLIC_BASE_URL?.trim();
   if (!publicBase) {
-    await db.paymentAttempt.update({ where: { id: attempt.id }, data: { status: "INITIATION_FAILED", failureCode: "CALLBACK_BASE_URL_MISSING" } });
+    await db.paymentAttempt.update({ where: { id: attempt.id }, data: { status: "INITIATION_FAILED", activeInvoiceId: null, failureCode: "CALLBACK_BASE_URL_MISSING" } });
     return json({ error: "آدرس عمومی Callback در محیط Sandbox تنظیم نشده است", code: "SANDBOX_CALLBACK_URL_MISSING" }, 503);
   }
 
@@ -149,7 +188,7 @@ export async function POST(req: Request) {
     }
     callbackUrl.searchParams.set("orderId", orderId);
   } catch {
-    await db.paymentAttempt.update({ where: { id: attempt.id }, data: { status: "INITIATION_FAILED", failureCode: "CALLBACK_BASE_URL_INVALID" } });
+    await db.paymentAttempt.update({ where: { id: attempt.id }, data: { status: "INITIATION_FAILED", activeInvoiceId: null, failureCode: "CALLBACK_BASE_URL_INVALID" } });
     return json({ error: "آدرس Callback معتبر نیست", code: "SANDBOX_CALLBACK_URL_INVALID" }, 503);
   }
 
@@ -163,14 +202,14 @@ export async function POST(req: Request) {
       orderId,
     });
   } catch {
-    await db.paymentAttempt.update({ where: { id: attempt.id }, data: { status: "INITIATION_FAILED", failureCode: "PROVIDER_NOT_CONFIGURED" } });
+    await db.paymentAttempt.update({ where: { id: attempt.id }, data: { status: "INITIATION_FAILED", activeInvoiceId: null, failureCode: "PROVIDER_NOT_CONFIGURED" } });
     return json({ error: "اتصال Sandbox زرین‌پال پیکربندی نشده است", code: "ZARINPAL_SANDBOX_NOT_CONFIGURED" }, 503);
   }
 
   if (!providerResult.success || !providerResult.authority || !providerResult.paymentUrl) {
     await db.paymentAttempt.update({
       where: { id: attempt.id },
-      data: { status: "INITIATION_FAILED", failureCode: "PROVIDER_REQUEST_FAILED" },
+      data: { status: "INITIATION_FAILED", activeInvoiceId: null, failureCode: "PROVIDER_REQUEST_FAILED" },
     });
     return json({ error: "درخواست ایجاد پرداخت در Sandbox زرین‌پال ناموفق بود", code: "ZARINPAL_REQUEST_FAILED" }, 502);
   }
