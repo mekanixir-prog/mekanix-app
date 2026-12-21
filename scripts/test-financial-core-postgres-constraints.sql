@@ -105,17 +105,39 @@ INSERT INTO "PaymentReceipt" (
 -- server-verified receipt to that exact attempt.
 INSERT INTO "PaymentAttempt" (
   "id", "orderId", "idempotencyKey", "requestFingerprint", "payerUserId",
-  "billingCaseId", "invoiceId", "purpose", "provider", "status", "amountIrr",
+  "billingCaseId", "invoiceId", "activeInvoiceId", "purpose", "provider", "status", "amountIrr",
   "currency", "financialUnitStatus", "providerAuthority", "expiresAt", "updatedAt"
 ) VALUES (
   'fin-core-ci-payment-attempt', 'fin-core-order-001', 'fin-core-idem-001',
   concat('sha256:', repeat('a', 64)), 'fin-core-ci-customer-user',
-  'fin-core-ci-billing-case', 'fin-core-ci-invoice', 'INVOICE_PAYMENT',
+  'fin-core-ci-billing-case', 'fin-core-ci-invoice', 'fin-core-ci-invoice', 'INVOICE_PAYMENT',
   'ZARINPAL', 'REDIRECT_READY', 100, 'IRR', 'VERIFIED_IRR',
   'zarinpal-authority-ci', CURRENT_TIMESTAMP + INTERVAL '30 minutes', CURRENT_TIMESTAMP
 );
+
+-- A second active attempt cannot reserve the same invoice, even with a
+-- different idempotency key.
+DO $active_attempt_lock$
+BEGIN
+  BEGIN
+    INSERT INTO "PaymentAttempt" (
+      "id", "orderId", "idempotencyKey", "requestFingerprint", "payerUserId",
+      "billingCaseId", "invoiceId", "activeInvoiceId", "purpose", "provider",
+      "amountIrr", "expiresAt", "updatedAt"
+    ) VALUES (
+      'fin-core-ci-duplicate-active-attempt', 'fin-core-order-002', 'fin-core-idem-002',
+      concat('sha256:', repeat('d', 64)), 'fin-core-ci-customer-user',
+      'fin-core-ci-billing-case', 'fin-core-ci-invoice', 'fin-core-ci-invoice',
+      'INVOICE_PAYMENT', 'ZARINPAL', 100, CURRENT_TIMESTAMP + INTERVAL '30 minutes', CURRENT_TIMESTAMP
+    );
+    RAISE EXCEPTION 'Expected unique active invoice slot to reject duplicate';
+  EXCEPTION WHEN unique_violation THEN NULL;
+  END;
+END
+$active_attempt_lock$;
 UPDATE "PaymentAttempt"
 SET "status" = 'VERIFIED',
+    "activeInvoiceId" = NULL,
     "providerReferenceId" = 'zarinpal-ref-ci-001',
     "verificationEvidenceHash" = concat('sha256:', repeat('b', 64)),
     "verifiedAt" = CURRENT_TIMESTAMP,
