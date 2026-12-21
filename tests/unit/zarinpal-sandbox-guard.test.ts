@@ -26,7 +26,7 @@ describe("Zarinpal sandbox gate", () => {
       NODE_ENV: "production",
       PAYMENT_PROVIDER: "zarinpal",
       ZARINPAL_MERCHANT_ID: "merchant",
-    })).toThrow(/disabled in Production/i);
+    })).toThrow(/explicit development or test runtime/i);
   });
 
   it("fails closed when NODE_ENV is missing or unknown", () => {
