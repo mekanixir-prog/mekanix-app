@@ -24,7 +24,7 @@ CREATE TABLE "PaymentAttempt" (
   "updatedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT "PaymentAttempt_pkey" PRIMARY KEY ("id"),
   CONSTRAINT "PaymentAttempt_amountIrr_check" CHECK ("amountIrr" > 0 AND "amountIrr" <= 9007199254740991),
-  CONSTRAINT "PaymentAttempt_requestFingerprint_check" CHECK (length(trim("requestFingerprint")) = 64),
+  CONSTRAINT "PaymentAttempt_requestFingerprint_check" CHECK (length(trim("requestFingerprint")) = 71),
   CONSTRAINT "PaymentAttempt_orderId_nonempty_check" CHECK (length(trim("orderId")) > 0),
   CONSTRAINT "PaymentAttempt_idempotencyKey_nonempty_check" CHECK (length(trim("idempotencyKey")) > 0),
   CONSTRAINT "PaymentAttempt_invoice_purpose_check" CHECK (("purpose" = 'INVOICE_PAYMENT' AND "invoiceId" IS NOT NULL) OR ("purpose" = 'CUSTOMER_ADVANCE' AND "invoiceId" IS NULL)),
