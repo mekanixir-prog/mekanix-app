@@ -95,6 +95,8 @@ const existingInvoice = {
 
 const pricingJob = {
   id: "job-1",
+  technicianId: "technician-1",
+  updatedAt: new Date("2026-12-20T10:00:00.000Z"),
   status: "WAITING_APPROVAL",
   parts: [{ financialUnitStatus: "VERIFIED_IRR", unitPrice: 100, quantity: 2 }],
   technician: {
