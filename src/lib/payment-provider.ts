@@ -1,8 +1,9 @@
 // MEKANIX — Payment Gateway Abstraction
 //
-// Provider adapters only. They remain disabled until the persisted payment
-// lifecycle, server-side pricing, callback verification and idempotent
-// fulfillment are connected end-to-end. Amounts passed to providers are IRR.
+// The Zarinpal adapter is exposed only through the dedicated guarded Sandbox
+// PaymentAttempt routes. The generic provider selector remains simulator-only;
+// live activation waits for the full financial lifecycle and pre-release review.
+// Amounts passed to providers are integer IRR.
 
 export interface PaymentRequest {
   amount: number;
@@ -282,7 +283,7 @@ export function initPaymentProvider(): void {
   const provider = process.env.PAYMENT_PROVIDER?.toLowerCase().trim();
   if (provider && provider !== "simulator") {
     throw new Error(
-      `Payment provider "${provider}" is not enabled yet. Complete sandbox certification and route integration before selecting a real provider.`
+      `Generic provider selection remains simulator-only. Zarinpal Sandbox is available only through the guarded PaymentAttempt routes; live activation is deferred.`
     );
   }
 
