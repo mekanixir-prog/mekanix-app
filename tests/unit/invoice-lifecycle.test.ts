@@ -12,6 +12,8 @@ const mocks = vi.hoisted(() => ({
   billingCaseFindUnique: vi.fn(),
   billingCaseCreate: vi.fn(),
   billingCaseUpdate: vi.fn(),
+  billingCaseUpsert: vi.fn(),
+  transaction: vi.fn(),
   jobFindUnique: vi.fn(),
   jobUpdateMany: vi.fn(),
   transition: vi.fn(),
@@ -50,6 +52,7 @@ vi.mock("@/lib/db-access", () => ({
       findUnique: mocks.billingCaseFindUnique,
       create: mocks.billingCaseCreate,
       update: mocks.billingCaseUpdate,
+      upsert: mocks.billingCaseUpsert,
     },
     platformSetting: { findUnique: vi.fn().mockResolvedValue(null) },
     servicePackage: { findUnique: vi.fn().mockResolvedValue(null) },
@@ -118,9 +121,17 @@ beforeEach(() => {
   mocks.auth.mockResolvedValue({ userId: "admin-1", role: "ADMIN" });
   mocks.participant.mockResolvedValue(null);
   mocks.technician.mockResolvedValue(null);
-  mocks.invoiceFindUnique.mockImplementation(async ({ where }: { where: { id?: string; jobId?: string } }) =>
-    where.id === "inv-1" ? existingInvoice : null);
+  mocks.invoiceFindUnique.mockImplementation(async ({ where }: { where: { id?: string; jobId?: string } }) => {
+    if (where.id === "inv-1") return existingInvoice;
+    if (where.jobId === "job-1" && mocks.invoiceCreate.mock.calls.length > 0) return existingInvoice;
+    return null;
+  });
   mocks.invoiceCreate.mockResolvedValue(existingInvoice);
+  mocks.transaction.mockImplementation(async (callback: (tx: unknown) => Promise<unknown>) => callback({
+    invoice: { create: mocks.invoiceCreate },
+    job: { findUnique: mocks.jobFindUnique },
+    billingCase: { findUnique: mocks.billingCaseFindUnique, upsert: mocks.billingCaseUpsert },
+  }));
   mocks.invoiceUpdate.mockResolvedValue(existingInvoice);
   mocks.invoiceUpdateMany.mockResolvedValue({ count: 1 });
   mocks.jobFindUnique.mockResolvedValue(pricingJob);
@@ -130,6 +141,9 @@ beforeEach(() => {
     id: "billing-case-1", jobId: "job-1", customerId: "customer-1", invoiceId: null, status: "OPEN",
   });
   mocks.billingCaseUpdate.mockResolvedValue({
+    id: "billing-case-1", jobId: "job-1", customerId: "customer-1", invoiceId: "inv-1", status: "INVOICED",
+  });
+  mocks.billingCaseUpsert.mockResolvedValue({
     id: "billing-case-1", jobId: "job-1", customerId: "customer-1", invoiceId: "inv-1", status: "INVOICED",
   });
   mocks.transition.mockResolvedValue(undefined);
