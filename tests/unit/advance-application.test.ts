@@ -5,8 +5,8 @@ import {
 } from "@/lib/finance/advance-application";
 
 const base = {
-  advanceInvoiceId: "invoice-001",
-  invoiceId: "invoice-001",
+  advanceBillingCaseId: "billing-case-001",
+  invoiceBillingCaseId: "billing-case-001",
   invoiceGrossAmountIrr: "100000",
   invoiceVerifiedPaymentsAppliedIrr: [],
   invoiceAdvanceApplicationsAppliedIrr: [],
@@ -19,9 +19,9 @@ describe("calculateAdvanceApplicationV2", () => {
   it("rejects applying an advance to a different invoice", () => {
     expect(() => calculateAdvanceApplicationV2({
       ...base,
-      invoiceId: "invoice-002",
+      invoiceBillingCaseId: "billing-case-002",
     })).toThrowError(
-      expect.objectContaining({ code: "ADVANCE_INVOICE_MISMATCH" }),
+      expect.objectContaining({ code: "ADVANCE_BILLING_CASE_MISMATCH" }),
     );
   });
 
