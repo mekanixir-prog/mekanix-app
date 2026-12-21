@@ -28,7 +28,7 @@ CREATE TABLE "PaymentAttempt" (
   CONSTRAINT "PaymentAttempt_financialUnitStatus_check" CHECK ("financialUnitStatus" = 'VERIFIED_IRR'),
   CONSTRAINT "PaymentAttempt_provider_check" CHECK ("provider" = 'ZARINPAL'),
   CONSTRAINT "PaymentAttempt_status_check" CHECK ("status" IN ('CREATED','INITIATION_PENDING','REDIRECT_READY','CALLBACK_RECEIVED','VERIFYING','VERIFIED','INITIATION_FAILED','VERIFICATION_FAILED','EXPIRED','CANCELLED','REVIEW_REQUIRED')),
-  CONSTRAINT "PaymentAttempt_requestFingerprint_check" CHECK (length("requestFingerprint") = 64),
+  CONSTRAINT "PaymentAttempt_requestFingerprint_check" CHECK (length("requestFingerprint") = 71),
   CONSTRAINT "PaymentAttempt_invoice_purpose_check" CHECK (("purpose" = 'INVOICE_PAYMENT' AND "invoiceId" IS NOT NULL) OR ("purpose" = 'CUSTOMER_ADVANCE' AND "invoiceId" IS NULL)),
   CONSTRAINT "PaymentAttempt_payerUserId_fkey" FOREIGN KEY ("payerUserId") REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE CASCADE,
   CONSTRAINT "PaymentAttempt_billingCaseId_fkey" FOREIGN KEY ("billingCaseId") REFERENCES "BillingCase"("id") ON DELETE RESTRICT ON UPDATE CASCADE,
