@@ -231,3 +231,23 @@ FOR EACH ROW EXECUTE FUNCTION reject_immutable_financial_evidence();
 CREATE TRIGGER "AdvanceRefund_immutable"
 BEFORE UPDATE OR DELETE ON "AdvanceRefund"
 FOR EACH ROW EXECUTE FUNCTION reject_immutable_financial_evidence();
+
+
+CREATE OR REPLACE FUNCTION enforce_billing_case_owner_insert() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM "Job" j
+    JOIN "ServiceRequest" sr ON sr."id" = j."requestId"
+    WHERE j."id" = NEW."jobId"
+      AND sr."customerId" = NEW."customerId"
+  ) THEN
+    RAISE EXCEPTION 'BILLING_CASE_JOB_OWNER_MISMATCH';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+CREATE TRIGGER "BillingCase_owner_guard_insert"
+BEFORE INSERT ON "BillingCase"
+FOR EACH ROW EXECUTE FUNCTION enforce_billing_case_owner_insert();
