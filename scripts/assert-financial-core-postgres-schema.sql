@@ -8,6 +8,7 @@ DECLARE
   v_check_constraints INTEGER;
   v_unique_indexes INTEGER;
   v_receipt_purpose_values INTEGER;
+  v_integrity_triggers INTEGER;
 BEGIN
   SELECT COUNT(*) INTO v_tables
   FROM information_schema.tables
@@ -101,6 +102,28 @@ BEGIN
     AND e.enumlabel IN ('INVOICE_PAYMENT', 'CUSTOMER_ADVANCE');
   IF v_receipt_purpose_values <> 2 THEN
     RAISE EXCEPTION 'FINANCIAL_SCHEMA_RECEIPT_PURPOSE: expected 2 enum values, got %', v_receipt_purpose_values;
+  END IF;
+
+  SELECT COUNT(*) INTO v_integrity_triggers
+  FROM pg_trigger tr
+  JOIN pg_class t ON t.oid = tr.tgrelid
+  JOIN pg_namespace n ON n.oid = t.relnamespace
+  WHERE n.nspname = 'public'
+    AND NOT tr.tgisinternal
+    AND tr.tgname IN (
+      'BillingCase_invoice_link_guard',
+      'PaymentReceipt_case_integrity_insert',
+      'CustomerAdvance_case_integrity_insert',
+      'InvoicePaymentApplication_case_integrity_insert',
+      'AdvanceApplication_case_integrity_insert',
+      'PaymentReceipt_immutable',
+      'CustomerAdvance_immutable',
+      'InvoicePaymentApplication_immutable',
+      'AdvanceApplication_immutable',
+      'AdvanceRefund_immutable'
+    );
+  IF v_integrity_triggers <> 10 THEN
+    RAISE EXCEPTION 'FINANCIAL_SCHEMA_INTEGRITY_TRIGGERS: expected 10, got %', v_integrity_triggers;
   END IF;
 
   RAISE NOTICE 'Financial receipt/advance PostgreSQL schema assertions passed.';
