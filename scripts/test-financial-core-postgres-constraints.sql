@@ -367,6 +367,102 @@ BEGIN
   EXCEPTION WHEN raise_exception THEN
     IF SQLERRM <> 'BillingCase is immutable' THEN RAISE; END IF;
   END;
+
+  -- Required receipt identity/evidence and idempotency keys must not be blank.
+  BEGIN
+    INSERT INTO "PaymentReceipt" (
+      "id", "customerId", "billingCaseId", "purpose", "provider",
+      "providerReceiptId", "sourceEventKey", "amountIrr",
+      "verificationEvidenceHash", "verifiedAt"
+    ) VALUES (
+      'fin-core-ci-blank-provider', 'fin-core-ci-customer', 'fin-core-ci-billing-case',
+      'CUSTOMER_ADVANCE', '   ', 'receipt-blank-provider', 'event-blank-provider',
+      10, 'sha256:valid', CURRENT_TIMESTAMP
+    );
+    RAISE EXCEPTION 'Expected PaymentReceipt provider CHECK to reject blank value';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+
+  BEGIN
+    INSERT INTO "PaymentReceipt" (
+      "id", "customerId", "billingCaseId", "purpose", "provider",
+      "providerReceiptId", "sourceEventKey", "amountIrr",
+      "verificationEvidenceHash", "verifiedAt"
+    ) VALUES (
+      'fin-core-ci-blank-provider-receipt', 'fin-core-ci-customer', 'fin-core-ci-billing-case',
+      'CUSTOMER_ADVANCE', 'ci-provider', '   ', 'event-blank-provider-receipt',
+      10, 'sha256:valid', CURRENT_TIMESTAMP
+    );
+    RAISE EXCEPTION 'Expected PaymentReceipt providerReceiptId CHECK to reject blank value';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+
+  BEGIN
+    INSERT INTO "PaymentReceipt" (
+      "id", "customerId", "billingCaseId", "purpose", "provider",
+      "providerReceiptId", "sourceEventKey", "amountIrr",
+      "verificationEvidenceHash", "verifiedAt"
+    ) VALUES (
+      'fin-core-ci-blank-source-event', 'fin-core-ci-customer', 'fin-core-ci-billing-case',
+      'CUSTOMER_ADVANCE', 'ci-provider', 'receipt-blank-source-event', '   ',
+      10, 'sha256:valid', CURRENT_TIMESTAMP
+    );
+    RAISE EXCEPTION 'Expected PaymentReceipt sourceEventKey CHECK to reject blank value';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+
+  BEGIN
+    INSERT INTO "PaymentReceipt" (
+      "id", "customerId", "billingCaseId", "purpose", "provider",
+      "providerReceiptId", "sourceEventKey", "amountIrr",
+      "verificationEvidenceHash", "verifiedAt"
+    ) VALUES (
+      'fin-core-ci-blank-evidence', 'fin-core-ci-customer', 'fin-core-ci-billing-case',
+      'CUSTOMER_ADVANCE', 'ci-provider', 'receipt-blank-evidence', 'event-blank-evidence',
+      10, '   ', CURRENT_TIMESTAMP
+    );
+    RAISE EXCEPTION 'Expected PaymentReceipt evidence CHECK to reject blank value';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+
+  BEGIN
+    INSERT INTO "AdvanceApplication" ("id", "advanceId", "invoiceId", "amountIrr", "idempotencyKey")
+    VALUES ('fin-core-ci-blank-advance-idem', 'fin-core-ci-advance',
+      'fin-core-ci-invoice', 10, '   ');
+    RAISE EXCEPTION 'Expected AdvanceApplication idempotency CHECK to reject blank value';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+
+  BEGIN
+    INSERT INTO "InvoicePaymentApplication" ("id", "receiptId", "invoiceId", "amountIrr", "idempotencyKey")
+    VALUES ('fin-core-ci-blank-invoice-idem', 'fin-core-ci-receipt-invoice',
+      'fin-core-ci-invoice', 10, '   ');
+    RAISE EXCEPTION 'Expected InvoicePaymentApplication idempotency CHECK to reject blank value';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+
+  BEGIN
+    INSERT INTO "AdvanceRefund" (
+      "id", "advanceId", "amountIrr", "idempotencyKey", "confirmationEvidenceHash", "confirmedAt"
+    ) VALUES (
+      'fin-core-ci-blank-refund-idem', 'fin-core-ci-advance', 10, '   ',
+      'sha256:valid', CURRENT_TIMESTAMP
+    );
+    RAISE EXCEPTION 'Expected AdvanceRefund idempotency CHECK to reject blank value';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+
+  BEGIN
+    INSERT INTO "AdvanceRefund" (
+      "id", "advanceId", "amountIrr", "idempotencyKey", "confirmationEvidenceHash", "confirmedAt"
+    ) VALUES (
+      'fin-core-ci-blank-refund-evidence', 'fin-core-ci-advance', 10,
+      'fin-core-ci-blank-refund-evidence-idem', '   ', CURRENT_TIMESTAMP
+    );
+    RAISE EXCEPTION 'Expected AdvanceRefund evidence CHECK to reject blank value';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+
 END
 $financial_core$;
 
