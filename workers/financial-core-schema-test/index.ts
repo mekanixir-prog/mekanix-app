@@ -48,6 +48,7 @@ export default {
     await run(db, 'INSERT INTO "Job" ("id","requestId") VALUES (?,?)', "finance-test-job", "finance-test-request");
     await run(db, 'INSERT INTO "BillingCase" ("id","jobId","customerId","status") VALUES (?,?,?,?)',
       "finance-test-billing-case", "finance-test-job", "finance-test-customer", "OPEN");
+    await run(db, 'INSERT INTO "Customer" ("id") VALUES (?)', "other-customer");
     // A second Job/Invoice in a different BillingCase exercises cross-case rejection.
     await run(db, 'INSERT INTO "ServiceRequest" ("id","customerId") VALUES (?,?)', "finance-test-request-2", "finance-test-customer");
     await run(db, 'INSERT INTO "Job" ("id","requestId") VALUES (?,?)', "finance-test-job-2", "finance-test-request-2");
@@ -271,6 +272,11 @@ export default {
       'UPDATE "AdvanceApplication" SET "amountIrr" = 100 WHERE "id" = ?',
       "finance-test-advance-application",
     );
+    const refundImmutableRejected = await rejects(
+      db,
+      'DELETE FROM "AdvanceRefund" WHERE "id" = ?',
+      "finance-test-advance-refund",
+    );
     const billingCaseInvoiceImmutableRejected = await rejects(
       db,
       'UPDATE "BillingCase" SET "invoiceId" = NULL WHERE "id" = ?',
@@ -299,7 +305,7 @@ export default {
         receiptWrongCaseRejected && receiptWrongOwnerRejected &&
         advanceFromInvoiceReceiptRejected && invoiceApplicationFromAdvanceRejected &&
         advanceApplicationCrossCaseRejected && receiptImmutableRejected &&
-        advanceImmutableRejected && applicationImmutableRejected && billingCaseInvoiceImmutableRejected,
+        advanceImmutableRejected && applicationImmutableRejected && refundImmutableRejected && billingCaseInvoiceImmutableRejected,
       maximumSafeIrrRoundTrip: String(stored?.amountIrr),
       sqliteStorageType: stored?.storageType,
       invoicePaymentReceiptCount: stored?.invoicePaymentReceiptCount,
@@ -330,6 +336,7 @@ export default {
       receiptImmutableRejected,
       advanceImmutableRejected,
       applicationImmutableRejected,
+      refundImmutableRejected,
       billingCaseInvoiceImmutableRejected,
     };
     return json(result, result.ok ? 200 : 500);
