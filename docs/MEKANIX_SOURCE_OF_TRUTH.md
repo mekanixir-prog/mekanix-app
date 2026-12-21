@@ -258,7 +258,7 @@ Issue باز [#293](https://github.com/mekanixir-prog/mekanix-app/issues/293) ا
 
 - مدل مستقل `PaymentAttempt` با `orderId`، `idempotencyKey`، Fingerprint، پرداخت‌کننده، BillingCase، فاکتور، Purpose، مبلغ BigInt ریال، Authority، Reference، وضعیت و زمان انقضا.
 - Migration افزایشی و هم‌ارز SQLite/D1 و PostgreSQL؛ بدون تبدیل یا Backfill داده‌های `PaymentGatewayLog` قدیمی.
-- قفل تغییرناپذیری هویت و مبلغ Attempt در سطح دیتابیس؛ قید یکتایی شناسه سفارش، Idempotency، Authority و شناسه مرجع Provider.
+- قفل تغییرناپذیری هویت و مبلغ Attempt در سطح دیتابیس؛ قید یکتایی شناسه سفارش، Idempotency، Authority، شناسه مرجع Provider و Active Invoice Slot؛ شواهد Provider پس از ثبت قابل تغییر نیستند.
 - مسیر Sandbox زرین‌پال برای ایجاد تلاش پرداخت فقط با مبلغ فاکتور معتبر و سمت‌سرور؛ کلاینت فقط `invoiceId` و هدر Idempotency-Key را می‌فرستد.
 - Callback به‌عنوان ورودی غیرقابل اعتماد و تأیید مجدد سمت سرور با API زرین‌پال Sandbox؛ ثبت `PaymentReceipt` فقط پس از Verification موفق و به‌شکل اتمیک.
 - Callback خام و اطلاعات کارت ذخیره نمی‌شوند. اطلاعات پذیرنده فقط از متغیر محیطی گرفته می‌شود.
