@@ -71,7 +71,7 @@ export async function linkBillingCaseToInvoice(
   return db.billingCase.update({
     where: { jobId },
     data: { invoiceId, status: "INVOICED" },
-  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  });
 }
 
 
@@ -211,5 +211,5 @@ export async function createInvoiceAndLinkBillingCaseAtomically(
       },
       update: { invoiceId: invoice.id, status: "INVOICED" },
     });
-  });
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 }
