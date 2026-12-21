@@ -446,7 +446,8 @@ Wallet / WalletTransaction / WalletLedger فعلی، زیر‌دفتر کیف پ
 | 2026-12-21 | #295 جایگزین متمرکز CARE no-store برای #287 | Open / Draft |
 | 2026-12-21 | تغییرات منتخب #245 در #292؛ ادامه پوشش در Issue #293 | بخشی انجام شده؛ Issue باز |
 | 2026-12-21 | پیش‌پرداخت تا تکمیل Provider verification و چرخه Receipt/Advance/Application غیرفعال بماند | Fail-closed |
-| 2026-12-21 | انتخاب زرین‌پال به‌عنوان Provider اول؛ Sandbox اکنون، Live فقط پیش از انتشار | تصمیم مالک؛ Live deferred |\n| 2026-12-21 | افزودن PaymentAttempt و مسیر Sandbox زرین‌پال در PR #297 | Implemented؛ آزمون دقیق SHA و بازبینی در انتظار |
+| 2026-12-21 | انتخاب زرین‌پال به‌عنوان Provider اول؛ Sandbox اکنون، Live فقط پیش از انتشار | تصمیم مالک؛ Live deferred |
+| 2026-12-21 | افزودن PaymentAttempt و مسیر Sandbox زرین‌پال در PR #297 | Implemented؛ آزمون دقیق SHA و بازبینی در انتظار |
 
 هر تصمیم جدید باید با تاریخ، مالک تصمیم، دامنه اثر، سند/PR/Issue، وضعیت اجرا و آزمون مرتبط به این جدول اضافه شود.
 
