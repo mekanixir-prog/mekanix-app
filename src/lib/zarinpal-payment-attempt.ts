@@ -10,15 +10,6 @@ type VerifiedReceiptInput = {
   verifiedAt: Date;
 };
 
-type ReceiptRecord = {
-  id: string;
-  paymentAttemptId: string | null;
-  provider: string;
-  providerReceiptId: string;
-  amountIrr: bigint | number;
-  currency: string;
-};
-
 function assertVerifiedInput(input: VerifiedReceiptInput): void {
   if (
     !input.orderId.trim() ||
