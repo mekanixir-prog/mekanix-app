@@ -10,6 +10,7 @@ import {
   transitionJobStatusAtomically,
 } from "@/lib/job-status-atomic";
 import { addJobPartBeforeInvoice } from "@/lib/job-parts-atomic";
+import { createInvoiceAndLinkBillingCaseAtomically } from "@/lib/finance/billing-case";
 
 function makeD1() {
   const sqlite = new DatabaseSync(":memory:");
@@ -203,6 +204,65 @@ describe("job status D1 SQLite transaction", () => {
       });
     expect(sqlite.prepare('SELECT "id", "jobId" FROM "Invoice" WHERE "id" = ?').get("invoice-1"))
       .toEqual({ id: "invoice-1", jobId: "job-1" });
+  });
+
+  it("creates the direct Invoice and BillingCase together in one D1 batch", async () => {
+    sqlite.prepare('UPDATE "Job" SET "status" = ? WHERE "id" = ?')
+      .run("WAITING_APPROVAL", "job-1");
+
+    await expect(createInvoiceAndLinkBillingCaseAtomically({} as any, invoice, {
+      technicianId: "tech-1",
+      updatedAt: baseInput.expectedUpdatedAt,
+    })).resolves.toBeUndefined();
+
+    expect(sqlite.prepare('SELECT "id", "jobId", "customerId", "invoiceId", "status" FROM "BillingCase" WHERE "jobId" = ?').get("job-1"))
+      .toEqual({
+        id: expect.any(String),
+        jobId: "job-1",
+        customerId: "customer-1",
+        invoiceId: "invoice-1",
+        status: "INVOICED",
+      });
+    expect(sqlite.prepare('SELECT "id", "jobId" FROM "Invoice" WHERE "jobId" = ?').get("job-1"))
+      .toEqual({ id: "invoice-1", jobId: "job-1" });
+  });
+
+  it("rolls back both direct Invoice and BillingCase when the final link write fails", async () => {
+    sqlite.prepare('UPDATE "Job" SET "status" = ? WHERE "id" = ?')
+      .run("WAITING_APPROVAL", "job-1");
+    sqlite.exec(`
+      CREATE TRIGGER "force_billing_case_link_failure"
+      BEFORE UPDATE OF "invoiceId" ON "BillingCase"
+      WHEN NEW."invoiceId" = 'invoice-1'
+      BEGIN
+        SELECT RAISE(ABORT, 'FORCED_BILLING_CASE_LINK_FAILURE');
+      END;
+    `);
+
+    await expect(createInvoiceAndLinkBillingCaseAtomically({} as any, invoice, {
+      technicianId: "tech-1",
+      updatedAt: baseInput.expectedUpdatedAt,
+    })).rejects.toThrow("FORCED_BILLING_CASE_LINK_FAILURE");
+
+    expect(sqlite.prepare('SELECT COUNT(*) AS count FROM "BillingCase" WHERE "jobId" = ?').get("job-1"))
+      .toEqual({ count: 0 });
+    expect(sqlite.prepare('SELECT COUNT(*) AS count FROM "Invoice" WHERE "jobId" = ?').get("job-1"))
+      .toEqual({ count: 0 });
+  });
+
+  it("rejects a stale direct invoice snapshot without creating a BillingCase or Invoice", async () => {
+    sqlite.prepare('UPDATE "Job" SET "status" = ?, "updatedAt" = ? WHERE "id" = ?')
+      .run("WAITING_APPROVAL", "2026-11-02T10:05:00.000Z", "job-1");
+
+    await expect(createInvoiceAndLinkBillingCaseAtomically({} as any, invoice, {
+      technicianId: "tech-1",
+      updatedAt: baseInput.expectedUpdatedAt,
+    })).rejects.toThrow();
+
+    expect(sqlite.prepare('SELECT COUNT(*) AS count FROM "BillingCase" WHERE "jobId" = ?').get("job-1"))
+      .toEqual({ count: 0 });
+    expect(sqlite.prepare('SELECT COUNT(*) AS count FROM "Invoice" WHERE "jobId" = ?').get("job-1"))
+      .toEqual({ count: 0 });
   });
 
   it("commits completion status, 12-hour escrow hold, and technician release together", async () => {
