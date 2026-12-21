@@ -15,6 +15,10 @@ CREATE TABLE "PaymentReceipt" (
   CONSTRAINT "PaymentReceipt_pkey" PRIMARY KEY ("id"),
   CONSTRAINT "PaymentReceipt_amountIrr_check" CHECK ("amountIrr" > 0 AND "amountIrr" <= 9007199254740991),
   CONSTRAINT "PaymentReceipt_currency_check" CHECK ("currency" = 'IRR'),
+  CONSTRAINT "PaymentReceipt_provider_nonempty_check" CHECK (length(trim("provider")) > 0),
+  CONSTRAINT "PaymentReceipt_providerReceiptId_nonempty_check" CHECK (length(trim("providerReceiptId")) > 0),
+  CONSTRAINT "PaymentReceipt_sourceEventKey_nonempty_check" CHECK (length(trim("sourceEventKey")) > 0),
+  CONSTRAINT "PaymentReceipt_verificationEvidenceHash_nonempty_check" CHECK (length(trim("verificationEvidenceHash")) > 0),
   CONSTRAINT "PaymentReceipt_customerId_fkey" FOREIGN KEY ("customerId") REFERENCES "Customer"("id") ON DELETE RESTRICT ON UPDATE CASCADE,
   CONSTRAINT "PaymentReceipt_invoiceId_fkey" FOREIGN KEY ("invoiceId") REFERENCES "Invoice"("id") ON DELETE RESTRICT ON UPDATE CASCADE,
   CONSTRAINT "PaymentReceipt_gatewayLogId_fkey" FOREIGN KEY ("gatewayLogId") REFERENCES "PaymentGatewayLog"("id") ON DELETE RESTRICT ON UPDATE CASCADE
@@ -49,6 +53,7 @@ CREATE TABLE "InvoicePaymentApplication" (
   "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT "InvoicePaymentApplication_pkey" PRIMARY KEY ("id"),
   CONSTRAINT "InvoicePaymentApplication_amountIrr_check" CHECK ("amountIrr" > 0 AND "amountIrr" <= 9007199254740991),
+  CONSTRAINT "InvoicePaymentApplication_idempotencyKey_nonempty_check" CHECK (length(trim("idempotencyKey")) > 0),
   CONSTRAINT "InvoicePaymentApplication_receiptId_fkey" FOREIGN KEY ("receiptId") REFERENCES "PaymentReceipt"("id") ON DELETE RESTRICT ON UPDATE CASCADE,
   CONSTRAINT "InvoicePaymentApplication_invoiceId_fkey" FOREIGN KEY ("invoiceId") REFERENCES "Invoice"("id") ON DELETE RESTRICT ON UPDATE CASCADE
 );
@@ -65,6 +70,7 @@ CREATE TABLE "AdvanceApplication" (
   "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT "AdvanceApplication_pkey" PRIMARY KEY ("id"),
   CONSTRAINT "AdvanceApplication_amountIrr_check" CHECK ("amountIrr" > 0 AND "amountIrr" <= 9007199254740991),
+  CONSTRAINT "AdvanceApplication_idempotencyKey_nonempty_check" CHECK (length(trim("idempotencyKey")) > 0),
   CONSTRAINT "AdvanceApplication_advanceId_fkey" FOREIGN KEY ("advanceId") REFERENCES "CustomerAdvance"("id") ON DELETE RESTRICT ON UPDATE CASCADE,
   CONSTRAINT "AdvanceApplication_invoiceId_fkey" FOREIGN KEY ("invoiceId") REFERENCES "Invoice"("id") ON DELETE RESTRICT ON UPDATE CASCADE
 );
@@ -84,6 +90,8 @@ CREATE TABLE "AdvanceRefund" (
   "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT "AdvanceRefund_pkey" PRIMARY KEY ("id"),
   CONSTRAINT "AdvanceRefund_amountIrr_check" CHECK ("amountIrr" > 0 AND "amountIrr" <= 9007199254740991),
+  CONSTRAINT "AdvanceRefund_idempotencyKey_nonempty_check" CHECK (length(trim("idempotencyKey")) > 0),
+  CONSTRAINT "AdvanceRefund_confirmationEvidenceHash_nonempty_check" CHECK (length(trim("confirmationEvidenceHash")) > 0),
   CONSTRAINT "AdvanceRefund_provider_identity_check" CHECK (("provider" IS NULL AND "providerRefundId" IS NULL) OR ("provider" IS NOT NULL AND length(trim("provider")) > 0 AND "providerRefundId" IS NOT NULL AND length(trim("providerRefundId")) > 0)),
   CONSTRAINT "AdvanceRefund_advanceId_fkey" FOREIGN KEY ("advanceId") REFERENCES "CustomerAdvance"("id") ON DELETE RESTRICT ON UPDATE CASCADE
 );
