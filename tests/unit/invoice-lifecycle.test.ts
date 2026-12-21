@@ -38,6 +38,7 @@ vi.mock("@/lib/job-status-atomic", async (importOriginal) => {
 });
 vi.mock("@/lib/db-access", () => ({
   getDbForLib: vi.fn(async () => ({
+    $transaction: mocks.transaction,
     invoice: {
       findUnique: mocks.invoiceFindUnique,
       create: mocks.invoiceCreate,
