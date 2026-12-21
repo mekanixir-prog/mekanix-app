@@ -7,6 +7,7 @@ CREATE TABLE "PaymentAttempt" (
   "payerUserId" TEXT NOT NULL,
   "billingCaseId" TEXT NOT NULL,
   "invoiceId" TEXT,
+  "activeInvoiceId" TEXT,
   "purpose" TEXT NOT NULL CHECK ("purpose" IN ('INVOICE_PAYMENT', 'CUSTOMER_ADVANCE')),
   "provider" TEXT NOT NULL DEFAULT 'ZARINPAL' CHECK ("provider" = 'ZARINPAL'),
   "status" TEXT NOT NULL DEFAULT 'CREATED' CHECK ("status" IN ('CREATED','INITIATION_PENDING','REDIRECT_READY','CALLBACK_RECEIVED','VERIFYING','VERIFIED','INITIATION_FAILED','VERIFICATION_FAILED','EXPIRED','CANCELLED','REVIEW_REQUIRED')),
@@ -28,12 +29,14 @@ CREATE TABLE "PaymentAttempt" (
   CONSTRAINT "PaymentAttempt_orderId_nonempty_check" CHECK (length(trim("orderId")) > 0),
   CONSTRAINT "PaymentAttempt_idempotencyKey_nonempty_check" CHECK (length(trim("idempotencyKey")) > 0),
   CONSTRAINT "PaymentAttempt_invoice_purpose_check" CHECK (("purpose" = 'INVOICE_PAYMENT' AND "invoiceId" IS NOT NULL) OR ("purpose" = 'CUSTOMER_ADVANCE' AND "invoiceId" IS NULL)),
+  CONSTRAINT "PaymentAttempt_active_invoice_check" CHECK ("activeInvoiceId" IS NULL OR ("purpose" = 'INVOICE_PAYMENT' AND "activeInvoiceId" = "invoiceId")),
   CONSTRAINT "PaymentAttempt_payerUserId_fkey" FOREIGN KEY ("payerUserId") REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE CASCADE,
   CONSTRAINT "PaymentAttempt_billingCaseId_fkey" FOREIGN KEY ("billingCaseId") REFERENCES "BillingCase"("id") ON DELETE RESTRICT ON UPDATE CASCADE,
   CONSTRAINT "PaymentAttempt_invoiceId_fkey" FOREIGN KEY ("invoiceId") REFERENCES "Invoice"("id") ON DELETE RESTRICT ON UPDATE CASCADE
 );
 CREATE UNIQUE INDEX "PaymentAttempt_orderId_key" ON "PaymentAttempt"("orderId");
 CREATE UNIQUE INDEX "PaymentAttempt_idempotencyKey_key" ON "PaymentAttempt"("idempotencyKey");
+CREATE UNIQUE INDEX "PaymentAttempt_activeInvoiceId_key" ON "PaymentAttempt"("activeInvoiceId");
 CREATE UNIQUE INDEX "PaymentAttempt_providerAuthority_key" ON "PaymentAttempt"("providerAuthority");
 CREATE UNIQUE INDEX "PaymentAttempt_provider_providerReferenceId_key" ON "PaymentAttempt"("provider", "providerReferenceId");
 CREATE INDEX "PaymentAttempt_payerUserId_status_createdAt_idx" ON "PaymentAttempt"("payerUserId", "status", "createdAt");
