@@ -85,3 +85,17 @@ The migration `20261216000000_financial_billing_cases` addresses the timing defe
 - The D1 test fixture verifies both forward migration of legacy evidence and the pre-invoice advance → later invoice sequence. PostgreSQL CI verifies the same runtime lifecycle on its ephemeral database.
 
 The prepayment endpoint remains disabled. This schema change does not constitute provider verification, an advance-ingestion service, transactional application, or settlement completion.
+
+
+## 8. Database-enforced case ownership and immutability
+
+The BillingCase forward migration installs equivalent SQLite/D1 triggers and PostgreSQL trigger functions:
+
+- A BillingCase invoice link may be set only to an Invoice belonging to the same Job and owning Customer, and cannot later be cleared or reassigned.
+- A PaymentReceipt must use the BillingCase's customer. An invoice-payment receipt must reference the invoice already linked to that BillingCase; a customer-advance receipt must keep invoiceId NULL.
+- A CustomerAdvance can only be created from a CUSTOMER_ADVANCE receipt with the exact same customer and BillingCase.
+- An InvoicePaymentApplication can only consume an INVOICE_PAYMENT receipt for the invoice linked to that receipt's BillingCase.
+- An AdvanceApplication can only apply an advance to the invoice linked to that advance's BillingCase.
+- Verified receipts, customer advances, applications and confirmed refunds are append-only. Corrections must be represented by linked compensating records rather than UPDATE/DELETE.
+
+The isolated D1 probe and PostgreSQL constraint test include negative cross-customer, cross-case, wrong-purpose and immutable-record cases. These database guards do not replace the remaining transactional service requirements: cumulative application caps, concurrent oversubscription prevention, trusted provider verification, settlement posting and refund confirmation still require their own application-level transaction boundaries.
