@@ -70,8 +70,8 @@ BEGIN
       'AdvanceApplication',
       'AdvanceRefund'
     );
-  IF v_check_constraints <> 7 THEN
-    RAISE EXCEPTION 'FINANCIAL_SCHEMA_CHECK_CONSTRAINTS: expected 7, got %', v_check_constraints;
+  IF v_check_constraints <> 15 THEN
+    RAISE EXCEPTION 'FINANCIAL_SCHEMA_CHECK_CONSTRAINTS: expected 15, got %', v_check_constraints;
   END IF;
 
   SELECT COUNT(*) INTO v_unique_indexes
