@@ -263,3 +263,7 @@ $$;
 CREATE TRIGGER "BillingCase_owner_guard_insert"
 BEFORE INSERT ON "BillingCase"
 FOR EACH ROW EXECUTE FUNCTION enforce_billing_case_owner_insert();
+
+CREATE TRIGGER "BillingCase_immutable_delete"
+BEFORE DELETE ON "BillingCase"
+FOR EACH ROW EXECUTE FUNCTION reject_immutable_financial_evidence();
