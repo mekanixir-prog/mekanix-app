@@ -247,6 +247,15 @@ BEGIN
   END;
 
   BEGIN
+    INSERT INTO "BillingCase" ("id", "jobId", "customerId", "invoiceId", "status")
+    VALUES ('fin-core-ci-wrong-invoice-case', 'fin-core-ci-job', 'fin-core-ci-customer',
+      'fin-core-ci-invoice-2', 'INVOICED');
+    RAISE EXCEPTION 'Expected BillingCase invoice ownership trigger to reject row';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM <> 'BILLING_CASE_JOB_OWNER_MISMATCH' THEN RAISE; END IF;
+  END;
+
+  BEGIN
     INSERT INTO "PaymentReceipt" (
       "id", "customerId", "billingCaseId", "invoiceId", "purpose", "provider",
       "providerReceiptId", "sourceEventKey", "amountIrr", "verificationEvidenceHash", "verifiedAt"
