@@ -254,8 +254,8 @@ export function createZarinpalProviderForTesting(merchantId: string): {
 export function getZarinpalSandboxProvider(
   env: Record<string, string | undefined> = process.env,
 ): { create: CreatePaymentFn; verify: VerifyPaymentFn } {
-  if (env.NODE_ENV === "production") {
-    throw new Error("Zarinpal sandbox adapter is disabled in Production");
+  if (env.NODE_ENV !== "development" && env.NODE_ENV !== "test") {
+    throw new Error("Zarinpal sandbox adapter requires an explicit development or test runtime");
   }
   if (env.PAYMENT_PROVIDER?.trim().toLowerCase() !== "zarinpal") {
     throw new Error("Set PAYMENT_PROVIDER=zarinpal to enable the Zarinpal sandbox");
