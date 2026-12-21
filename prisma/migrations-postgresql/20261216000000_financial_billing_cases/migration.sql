@@ -52,11 +52,37 @@ BEGIN
     FROM "CustomerAdvance" ca
     JOIN "PaymentReceipt" pr ON pr."id" = ca."receiptId"
     JOIN "BillingCase" bc ON bc."id" = pr."billingCaseId"
-    WHERE ca."customerId" <> pr."customerId"
+    WHERE pr."purpose" <> 'CUSTOMER_ADVANCE'
+       OR ca."customerId" <> pr."customerId"
        OR ca."invoiceId" <> bc."invoiceId"
        OR bc."customerId" <> ca."customerId"
   ) THEN
     RAISE EXCEPTION 'BILLING_CASE_ADVANCE_SOURCE_MISMATCH';
+  END IF;
+  IF EXISTS (
+    SELECT 1
+    FROM "InvoicePaymentApplication" ipa
+    JOIN "PaymentReceipt" pr ON pr."id" = ipa."receiptId"
+    LEFT JOIN "BillingCase" bc ON bc."id" = pr."billingCaseId"
+    WHERE pr."purpose" <> 'INVOICE_PAYMENT'
+       OR pr."invoiceId" <> ipa."invoiceId"
+       OR bc."invoiceId" <> ipa."invoiceId"
+       OR pr."customerId" <> bc."customerId"
+  ) THEN
+    RAISE EXCEPTION 'BILLING_CASE_INVOICE_APPLICATION_MISMATCH';
+  END IF;
+  IF EXISTS (
+    SELECT 1
+    FROM "AdvanceApplication" aa
+    JOIN "CustomerAdvance" ca ON ca."id" = aa."advanceId"
+    JOIN "PaymentReceipt" pr ON pr."id" = ca."receiptId"
+    LEFT JOIN "BillingCase" bc ON bc."id" = pr."billingCaseId"
+    WHERE pr."purpose" <> 'CUSTOMER_ADVANCE'
+       OR ca."customerId" <> pr."customerId"
+       OR bc."invoiceId" <> aa."invoiceId"
+       OR ca."invoiceId" <> aa."invoiceId"
+  ) THEN
+    RAISE EXCEPTION 'BILLING_CASE_ADVANCE_APPLICATION_MISMATCH';
   END IF;
 END
 $billing_case_validation$;
