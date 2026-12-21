@@ -267,7 +267,13 @@ export async function POST(req: Request) {
 
   let invoice: any;
   try {
-    await createInvoiceAndLinkBillingCaseAtomically(db, invoiceData, { technicianId: job.technicianId, updatedAt: job.updatedAt });
+    await createInvoiceAndLinkBillingCaseAtomically(db, invoiceData, {
+      technicianId: job.technicianId,
+      updatedAt: job.updatedAt,
+      requestUpdatedAt: job.request.updatedAt,
+      vehicleType: job.request.vehicle.type,
+      trackingOriginId: job.tracking[0]?.id ?? null,
+    });
     invoice = await db.invoice.findUnique({
       where: { jobId },
       include: FULL_INCLUDE,
