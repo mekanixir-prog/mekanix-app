@@ -15,14 +15,15 @@ BEGIN
   WHERE table_schema = 'public'
     AND table_name IN (
       'BillingCase',
+      'PaymentAttempt',
       'PaymentReceipt',
       'CustomerAdvance',
       'InvoicePaymentApplication',
       'AdvanceApplication',
       'AdvanceRefund'
     );
-  IF v_tables <> 6 THEN
-    RAISE EXCEPTION 'FINANCIAL_SCHEMA_TABLE_COUNT: expected 6, got %', v_tables;
+  IF v_tables <> 7 THEN
+    RAISE EXCEPTION 'FINANCIAL_SCHEMA_TABLE_COUNT: expected 7, got %', v_tables;
   END IF;
 
   SELECT COUNT(*) INTO v_bigint_columns
@@ -30,14 +31,16 @@ BEGIN
   WHERE table_schema = 'public'
     AND column_name = 'amountIrr'
     AND table_name IN (
+      'PaymentAttempt',
+      'PaymentAttempt',
       'PaymentReceipt',
       'InvoicePaymentApplication',
       'AdvanceApplication',
       'AdvanceRefund'
     )
     AND data_type = 'bigint';
-  IF v_bigint_columns <> 4 THEN
-    RAISE EXCEPTION 'FINANCIAL_SCHEMA_BIGINT_COLUMNS: expected 4, got %', v_bigint_columns;
+  IF v_bigint_columns <> 5 THEN
+    RAISE EXCEPTION 'FINANCIAL_SCHEMA_BIGINT_COLUMNS: expected 5, got %', v_bigint_columns;
   END IF;
 
   SELECT COUNT(*) INTO v_foreign_keys
@@ -48,14 +51,15 @@ BEGIN
     AND c.contype = 'f'
     AND t.relname IN (
       'BillingCase',
+      'PaymentAttempt',
       'PaymentReceipt',
       'CustomerAdvance',
       'InvoicePaymentApplication',
       'AdvanceApplication',
       'AdvanceRefund'
     );
-  IF v_foreign_keys <> 15 THEN
-    RAISE EXCEPTION 'FINANCIAL_SCHEMA_FOREIGN_KEYS: expected 15, got %', v_foreign_keys;
+  IF v_foreign_keys <> 19 THEN
+    RAISE EXCEPTION 'FINANCIAL_SCHEMA_FOREIGN_KEYS: expected 19, got %', v_foreign_keys;
   END IF;
 
   SELECT COUNT(*) INTO v_check_constraints
@@ -70,14 +74,19 @@ BEGIN
       'AdvanceApplication',
       'AdvanceRefund'
     );
-  IF v_check_constraints <> 15 THEN
-    RAISE EXCEPTION 'FINANCIAL_SCHEMA_CHECK_CONSTRAINTS: expected 15, got %', v_check_constraints;
+  IF v_check_constraints <> 22 THEN
+    RAISE EXCEPTION 'FINANCIAL_SCHEMA_CHECK_CONSTRAINTS: expected 22, got %', v_check_constraints;
   END IF;
 
   SELECT COUNT(*) INTO v_unique_indexes
   FROM pg_indexes
   WHERE schemaname = 'public'
     AND indexname IN (
+      'PaymentAttempt_orderId_key',
+      'PaymentAttempt_idempotencyKey_key',
+      'PaymentAttempt_providerAuthority_key',
+      'PaymentAttempt_provider_providerReferenceId_key',
+      'PaymentReceipt_paymentAttemptId_key',
       'PaymentReceipt_gatewayLogId_key',
       'PaymentReceipt_sourceEventKey_key',
       'PaymentReceipt_provider_providerReceiptId_key',
@@ -89,8 +98,8 @@ BEGIN
       'BillingCase_jobId_key',
       'BillingCase_invoiceId_key'
     );
-  IF v_unique_indexes <> 10 THEN
-    RAISE EXCEPTION 'FINANCIAL_SCHEMA_UNIQUE_INDEXES: expected 10, got %', v_unique_indexes;
+  IF v_unique_indexes <> 15 THEN
+    RAISE EXCEPTION 'FINANCIAL_SCHEMA_UNIQUE_INDEXES: expected 15, got %', v_unique_indexes;
   END IF;
 
   SELECT COUNT(*) INTO v_receipt_purpose_values
@@ -114,6 +123,8 @@ BEGIN
       'BillingCase_invoice_link_guard',
       'BillingCase_owner_guard_insert',
       'BillingCase_immutable_delete',
+      'PaymentAttempt_case_integrity_insert',
+      'PaymentAttempt_identity_immutable',
       'PaymentReceipt_case_integrity_insert',
       'CustomerAdvance_case_integrity_insert',
       'InvoicePaymentApplication_case_integrity_insert',
@@ -124,8 +135,8 @@ BEGIN
       'AdvanceApplication_immutable',
       'AdvanceRefund_immutable'
     );
-  IF v_integrity_triggers <> 12 THEN
-    RAISE EXCEPTION 'FINANCIAL_SCHEMA_INTEGRITY_TRIGGERS: expected 12, got %', v_integrity_triggers;
+  IF v_integrity_triggers <> 14 THEN
+    RAISE EXCEPTION 'FINANCIAL_SCHEMA_INTEGRITY_TRIGGERS: expected 14, got %', v_integrity_triggers;
   END IF;
 
   RAISE NOTICE 'Financial receipt/advance PostgreSQL schema assertions passed.';
