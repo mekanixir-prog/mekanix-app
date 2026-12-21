@@ -1,14 +1,14 @@
 # Financial Billing Case — Phase C Design Decision
 
-**Status:** Proposed implementation decision; review required before enabling payment writes.  
+**Status:** BillingCase schema, migrations, atomic invoice linkage and database guards are implemented in PR #292; independent review and provider/service acceptance remain required before enabling payment writes.  
 **Working base:** `feat/financial-core-unification-final` at `8285813484c48458703c9d8639955d6f112f7f12`.  
 **Scope:** Resolve the identity/lifecycle gap between pre-invoice advances and the invoice eventually issued for the same job.
 
-## 1. Verified current mismatch
+## 1. Original mismatch and current resolution
 
-The current Prisma schema makes `PaymentReceipt.invoiceId` and `CustomerAdvance.invoiceId` required. The current invoice route only creates an invoice after a job reaches `WAITING_APPROVAL` or `COMPLETED`. The prepay route is deliberately disabled pending a verified receipt and advance lifecycle.
+At the time this decision was drafted, `PaymentReceipt.invoiceId` and `CustomerAdvance.invoiceId` were required, even though the invoice route creates an invoice only after a job reaches `WAITING_APPROVAL` or `COMPLETED`. That made a legitimate pre-invoice inspection/travel advance impossible to represent safely.
 
-Therefore, a legitimate inspection/travel advance can be collected before an `Invoice` row exists, but the current receipt/advance schema cannot represent that event without inventing an invoice early or attaching the advance to an unrelated invoice. Neither is acceptable.
+PR #292 resolves this schema mismatch: a `BillingCase` is created for the Job before the final Invoice, `PaymentReceipt.invoiceId` is nullable for `CUSTOMER_ADVANCE`, and `CustomerAdvance` is linked to the same BillingCase. The prepay route remains deliberately disabled because schema support is not provider verification, transactional receipt ingestion, or a complete advance application lifecycle.
 
 ## 2. Decision: introduce a stable BillingCase per Job
 
@@ -85,6 +85,7 @@ This decision document is not implementation completion. The branch remains non-
 - [x] Corrected direct invoice issuance so Invoice creation and BillingCase linking cannot commit separately; added route coverage asserting the Prisma transaction boundary.
 - [x] Added equivalent D1 and PostgreSQL database guards for BillingCase ownership/invoice linkage, receipt/customer/case consistency, same-case payment and advance applications, and append-only receipts/advances/applications/refunds.
 - [x] Extended the isolated D1 and PostgreSQL constraint probes with negative cross-customer, cross-case, wrong-purpose and immutable-record cases.
+- [x] Added matching SQLite/D1 and PostgreSQL CHECK constraints rejecting blank or whitespace-only provider identity, receipt identity, source-event key, verification evidence, application idempotency key, refund idempotency key and refund evidence; added negative probes for each.
 - [x] Added D1 migration fixtures for legacy backfill and pre-invoice advance creation; added PostgreSQL tests for the pre-invoice advance → invoice-link lifecycle.
 - [x] Historical checks on `d4bc87b5cfd811574104782f2fa82e599e9a256a` passed for CI, Production Readiness, PostgreSQL Migration + Build, Cloudflare Worker, Docker Build/Compose/Health, browser E2E, real HTTP business flow, k6 smoke, OWASP ZAP baseline, PostgreSQL outage/fail-closed recovery, CodeQL and Secret Scan. These results predate the later atomicity, integrity-trigger, migration-validation and dependency-lockfile changes; they do not certify the current head.
 - [x] Pin Vite to patched `8.3.7` and regenerate `bun.lock`; the resolved lockfile now contains `rolldown@1.2.19` (fixed release line for Vite 8). Exact-head `bun audit` and all workflows must still pass after the dependency change.
