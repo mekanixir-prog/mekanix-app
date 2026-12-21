@@ -225,7 +225,7 @@ A verified receipt is evidence that the provider accepted the payment; it is not
 ### Sandbox configuration
 
 The route requires all of the following:
-- `NODE_ENV` is not `production`;
+- `NODE_ENV` is explicitly `development` or `test`; unknown/unset values fail closed;
 - `PAYMENT_PROVIDER=zarinpal`;
 - `ZARINPAL_MERCHANT_ID` is a Sandbox merchant identifier;
 - `MEKANIX_PUBLIC_BASE_URL` is an HTTPS public base URL (localhost is permitted for local testing).
