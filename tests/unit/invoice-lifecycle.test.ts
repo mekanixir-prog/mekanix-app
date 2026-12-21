@@ -288,6 +288,17 @@ describe("POST /api/invoices lifecycle", () => {
       pricingVersion: "rate-card-1",
       financialUnitStatus: "VERIFIED_IRR",
     });
+    expect(mocks.transaction).toHaveBeenCalledTimes(1);
+    expect(mocks.billingCaseUpsert).toHaveBeenCalledWith({
+      where: { jobId: "job-1" },
+      create: {
+        jobId: "job-1",
+        customerId: "customer-1",
+        invoiceId: expect.any(String),
+        status: "INVOICED",
+      },
+      update: { invoiceId: expect.any(String), status: "INVOICED" },
+    });
   });
 
   it("persists and exposes emergency surcharge separately from fixed labor", async () => {
