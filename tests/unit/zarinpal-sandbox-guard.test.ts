@@ -29,6 +29,17 @@ describe("Zarinpal sandbox gate", () => {
     })).toThrow(/disabled in Production/i);
   });
 
+  it("fails closed when NODE_ENV is missing or unknown", () => {
+    expect(isZarinpalSandboxEnabled({
+      PAYMENT_PROVIDER: "zarinpal",
+      ZARINPAL_MERCHANT_ID: "merchant",
+    })).toBe(false);
+    expect(() => getZarinpalSandboxProvider({
+      PAYMENT_PROVIDER: "zarinpal",
+      ZARINPAL_MERCHANT_ID: "merchant",
+    })).toThrow(/explicit development or test runtime/i);
+  });
+
   it("requires explicit provider selection and a merchant ID", () => {
     expect(isZarinpalSandboxEnabled({
       NODE_ENV: "development",
