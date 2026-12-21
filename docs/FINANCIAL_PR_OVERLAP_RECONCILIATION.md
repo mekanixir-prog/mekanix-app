@@ -30,7 +30,7 @@ This topology means same-file changes in the stacked PRs are not, by themselves,
 | `.github/workflows/docker-e2e.yml` | #220 and #259 workflow changes | Current file is one inherited workflow in the stacked branch | No parallel merge is required; exact-head Docker E2E remains a gate |
 | `src/app/admin-panel/commercial-policy/page.tsx` | #246 IRR-only UI; #259 commercial-policy preview | Current page retains the commercial-policy interface and IRR monetary contract | Currency/display contract is preserved; full UI E2E remains a gate |
 | `src/lib/pricing-rate-card.ts` | #151 supported asset classes; #246 IRR-only rate-card display | Current file excludes unsupported `OTHER` asset class and declares display currency as IRR | Both changes coexist; no overwrite was needed |
-| `src/app/api/invoices/route.ts` | #259 commercial-policy snapshot; #288 legacy-prepay guard; #292 BillingCase link | Current route retains commercial-policy snapshot, legacy-prepay reconciliation guard, idempotent invoice race handling, and BillingCase linkage | Semantic lifecycle mismatch corrected in #292; exact-head route tests remain required |
+| `src/app/api/invoices/route.ts` | #259 commercial-policy snapshot; #288 legacy-prepay guard; #292 BillingCase link | Current route retains commercial-policy snapshot, legacy-prepay reconciliation guard and idempotent invoice race handling. Direct Invoice creation now calls a shared atomic writer that commits Invoice + BillingCase together (Prisma transaction or D1 batch). | Semantic lifecycle mismatch and the separate-write failure window are corrected; exact-head CI must validate the new transaction path. |
 | `src/app/api/jobs/[id]/status/route.ts` + `src/lib/job-status-atomic.ts` | #259 invoice snapshot; #288 legacy-prepay guard; #292 atomic BillingCase/invoice link | Current status route retains the prepay guard; atomic Prisma and D1 invoice paths now create/link BillingCase with the invoice | D1 uses one batch; Prisma uses one transaction |
 | `tests/unit/payment-wallet-audit.test.ts` | #220 VIP gateway snapshot guard; #288 legacy prepayment guard | Both the legacy VIP snapshot guard and legacy-prepayment payment guard are present | Test coverage retained in one file |
 | `bun.lock` | #246 dependency refresh; #288 later lockfile refresh | Current lockfile is the final lockfile from the selected stack, not a copied stale intermediate lockfile | Frozen install and audit checks are required on exact head |
@@ -47,7 +47,7 @@ PR #292 corrects it by:
 - requiring `billingCaseId` on PaymentReceipt and CustomerAdvance; only PaymentReceipt retains nullable invoiceId for the pre-invoice advance, while CustomerAdvance has no duplicate invoice link;
 - preserving legacy invoice-linked receipt/advance rows through a forward migration;
 - failing the migration if legacy evidence cannot be copied or if receipt/advance customer/invoice ownership is inconsistent;
-- linking direct invoice issuance and atomic Prisma/D1 status-transition invoice issuance to the same BillingCase;
+- linking both direct invoice issuance and atomic Prisma/D1 status-transition invoice issuance to the same BillingCase, with the direct route now using one atomic transaction/batch;
 - keeping the prepayment API disabled until trusted provider verification and transactional receipt/application services exist.
 
 ## 4. Important scope boundaries
@@ -57,7 +57,7 @@ PR #292 corrects it by:
 - PR #151's payout-ledger work does not establish a complete gross-first settlement journal.
 - PR #288 is containment for unsafe legacy prepayment, not the final advance lifecycle.
 - PR #291 is a persistence/contracts foundation, not a complete provider verification, advance application, settlement, refund or ledger API implementation.
-- PR #292 fixes the BillingCase identity mismatch but does not complete Phases C–H of the financial core.
+- PR #292 fixes the BillingCase identity mismatch and closes the direct invoice/case partial-commit window, but does not complete Phases C–H of the financial core.
 
 ## 5. Release status
 
