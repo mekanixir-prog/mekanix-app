@@ -72,3 +72,95 @@ export async function linkBillingCaseToInvoice(
     data: { invoiceId, status: "INVOICED" },
   });
 }
+
+
+/**
+ * Create the final invoice and link it to its BillingCase as one atomic unit.
+ * The D1 path uses a single D1 batch with assertions after every required
+ * write; the Prisma path uses an interactive transaction. A failed link must
+ * never leave an orphan invoice or a partially linked BillingCase.
+ */
+export async function createInvoiceAndLinkBillingCaseAtomically(
+  db: PrismaClient,
+  invoice: import("@/lib/job-status-atomic").AtomicInvoiceInput,
+): Promise<void> {
+  const d1 = await (await import("@/lib/idempotency")).getD1Binding();
+  if (d1) {
+    const now = new Date().toISOString();
+    const assertOneChange = () =>
+      d1.prepare("SELECT CASE WHEN changes() = 1 THEN 1 ELSE json_extract('not-json', '$') END").bind();
+
+    const statements = [
+      d1.prepare(
+        'INSERT INTO "BillingCase" ("id", "jobId", "customerId", "status", "createdAt", "updatedAt")' +
+        ' SELECT ?, j."id", sr."customerId", \'OPEN\', ?, ? FROM "Job" j' +
+        ' JOIN "ServiceRequest" sr ON sr."id" = j."requestId"' +
+        ' WHERE j."id" = ?' +
+        ' ON CONFLICT("jobId") DO UPDATE SET "updatedAt" = excluded."updatedAt"' +
+        ' WHERE "BillingCase"."customerId" = excluded."customerId"' +
+        ' AND ("BillingCase"."invoiceId" IS NULL OR "BillingCase"."invoiceId" = ?)'
+      ).bind(crypto.randomUUID(), now, now, invoice.jobId, invoice.id),
+      assertOneChange(),
+      d1.prepare(
+        'INSERT INTO "Invoice"' +
+        ' ("id", "code", "jobId", "laborHours", "laborRate", "laborTotal", "partsTotal",' +
+        ' "travelFee", "inspectionFee", "emergencyFee", "subtotal", "taxRate", "taxTotal", "discount", "total", "currency",' +
+        ' "pricingVersion", "commercialPolicyVersion", "commercialPolicySnapshot", "financialUnitStatus", "status", "notes", "createdAt", "updatedAt")' +
+        ' SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?' +
+        ' WHERE NOT EXISTS (SELECT 1 FROM "Invoice" i WHERE i."jobId" = ?)'
+      ).bind(
+        invoice.id, invoice.code, invoice.jobId, invoice.laborHours, invoice.laborRate,
+        invoice.laborTotal, invoice.partsTotal, invoice.travelFee, invoice.inspectionFee,
+        invoice.emergencyFee, invoice.subtotal, invoice.taxRate, invoice.taxTotal,
+        invoice.discount, invoice.total, invoice.currency, invoice.pricingVersion,
+        invoice.commercialPolicyVersion ?? null, invoice.commercialPolicySnapshot ?? null,
+        invoice.financialUnitStatus, invoice.status, invoice.notes, now, now, invoice.jobId,
+      ),
+      assertOneChange(),
+      d1.prepare(
+        'UPDATE "BillingCase" SET "invoiceId" = ?, "status" = \'INVOICED\', "updatedAt" = ?' +
+        ' WHERE "jobId" = ? AND ("invoiceId" IS NULL OR "invoiceId" = ?)' +
+        ' AND EXISTS (SELECT 1 FROM "Invoice" i WHERE i."id" = ? AND i."jobId" = ?)'
+      ).bind(invoice.id, now, invoice.jobId, invoice.id, invoice.id, invoice.jobId),
+      assertOneChange(),
+    ];
+
+    try {
+      await d1.batch(statements);
+      return;
+    } catch (error) {
+      if (error instanceof Error && /malformed JSON/i.test(error.message)) {
+        throw new BillingCaseConflictError("Invoice and BillingCase could not be committed atomically");
+      }
+      throw error;
+    }
+  }
+
+  await db.$transaction(async (tx) => {
+    const job = await tx.job.findUnique({
+      where: { id: invoice.jobId },
+      select: { id: true, request: { select: { customerId: true } } },
+    });
+    if (!job) throw new BillingCaseConflictError("Job does not exist");
+
+    const existing = await tx.billingCase.findUnique({ where: { jobId: invoice.jobId } });
+    if (existing && (
+      existing.customerId !== job.request.customerId ||
+      (existing.invoiceId && existing.invoiceId !== invoice.id)
+    )) {
+      throw new BillingCaseConflictError("BillingCase ownership or invoice linkage conflicts with the Job");
+    }
+
+    await tx.invoice.create({ data: invoice });
+    await tx.billingCase.upsert({
+      where: { jobId: invoice.jobId },
+      create: {
+        jobId: invoice.jobId,
+        customerId: job.request.customerId,
+        invoiceId: invoice.id,
+        status: "INVOICED",
+      },
+      update: { invoiceId: invoice.id, status: "INVOICED" },
+    });
+  });
+}
