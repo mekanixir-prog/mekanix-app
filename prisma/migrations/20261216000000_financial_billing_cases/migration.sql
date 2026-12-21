@@ -530,3 +530,17 @@ BEFORE DELETE ON "AdvanceRefund"
 BEGIN
   SELECT RAISE(ABORT, 'ADVANCE_REFUND_IMMUTABLE');
 END;
+
+
+CREATE TRIGGER "BillingCase_owner_guard_insert"
+BEFORE INSERT ON "BillingCase"
+WHEN NOT EXISTS (
+  SELECT 1
+  FROM "Job" j
+  JOIN "ServiceRequest" sr ON sr."id" = j."requestId"
+  WHERE j."id" = NEW."jobId"
+    AND sr."customerId" = NEW."customerId"
+)
+BEGIN
+  SELECT RAISE(ABORT, 'BILLING_CASE_JOB_OWNER_MISMATCH');
+END;
