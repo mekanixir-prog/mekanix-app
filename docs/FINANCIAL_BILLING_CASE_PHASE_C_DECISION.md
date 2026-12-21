@@ -47,7 +47,7 @@ This makes the Job/BillingCase identity stable before diagnosis and invoice issu
 - Add constraints for IRR-only positive integer amounts and provider identity uniqueness in both dialects.
 - Add a migration test that creates a Job/BillingCase, records a pre-invoice advance receipt, creates the final invoice later, and applies the advance to that invoice.
 - Add negative tests for a different customer, different BillingCase/job, missing provider verification, duplicate provider receipt, duplicate idempotency key, over-application, and concurrent duplicate application.
-- Do not apply migrations to production or shared databases. No backfill or historical-data conversion is included in this phase.
+- Do not apply migrations to production or shared databases. The forward migration performs only the structural BillingCase association backfill for existing invoice-linked receipts/advances; it does not verify payment-provider evidence, convert legacy Decimal amounts, reconcile technician wallet balances, or rewrite legacy prepayment history. Applying this migration to any shared or production database remains separately gated.
 
 ## 5. Implementation order
 
@@ -80,8 +80,9 @@ This decision document is not implementation completion. The branch remains non-
 - [x] Added required BillingCase foreign keys to PaymentReceipt and CustomerAdvance; PaymentReceipt.invoiceId is nullable for pre-invoice advances and CustomerAdvance has no invoiceId field.
 - [x] Added separate SQLite/D1 and PostgreSQL forward migrations, backfilling every existing invoice/job to BillingCase through Invoice → Job → ServiceRequest → Customer. Legacy receipt/advance rows are preserved; mismatched ownership or missing mappings fail closed.
 - [x] Added idempotent BillingCase resolution with Job-owner validation and safe concurrent-create recovery.
-- [x] Bound direct invoice issuance and the atomic Prisma/D1 Job-status invoice transition to the same BillingCase; the D1 path creates the case, inserts the invoice, and links them in one batch.
+- [x] Bound direct invoice issuance and the atomic Prisma/D1 Job-status invoice transition to the same BillingCase; both direct and Job-status D1 paths create the case, insert the invoice, and link them in one atomic batch, while Prisma uses a single transaction.
 - [x] Added unit tests for BillingCase ownership/race handling and D1 integration coverage for atomic BillingCase + invoice creation.
+- [x] Corrected direct invoice issuance so Invoice creation and BillingCase linking cannot commit separately; added route coverage asserting the Prisma transaction boundary.
 - [x] Added D1 migration fixtures for legacy backfill and pre-invoice advance creation; added PostgreSQL tests for the pre-invoice advance → invoice-link lifecycle.
 - [x] Exact-head checks passed on `d4bc87b5cfd811574104782f2fa82e599e9a256a`: CI, Production Readiness, PostgreSQL Migration + Build, Cloudflare Worker, Docker Build/Compose/Health, browser E2E, real HTTP business flow, k6 smoke, OWASP ZAP baseline, PostgreSQL outage/fail-closed recovery, CodeQL and Secret Scan.
 - [ ] Full 10/50/100 VU load profile remains skipped; do not infer full-load capacity from the k6 smoke result.
