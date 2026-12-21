@@ -201,8 +201,9 @@ BEGIN
       'fin-core-ci-invoice', 'CUSTOMER_ADVANCE', 'ci-provider',
       'receipt-advance-with-invoice', 'event-advance-with-invoice', 10, 'sha256:invalid', CURRENT_TIMESTAMP
     );
-    RAISE EXCEPTION 'Expected advance invoice-null CHECK to reject row';
-  EXCEPTION WHEN check_violation THEN NULL;
+    RAISE EXCEPTION 'Expected BillingCase trigger to reject an advance receipt with an invoice';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM <> 'PAYMENT_RECEIPT_BILLING_CASE_MISMATCH' THEN RAISE; END IF;
   END;
 
   BEGIN
@@ -214,8 +215,9 @@ BEGIN
       'INVOICE_PAYMENT', 'ci-provider', 'receipt-invoice-no-invoice',
       'event-invoice-no-invoice', 10, 'sha256:invalid', CURRENT_TIMESTAMP
     );
-    RAISE EXCEPTION 'Expected invoice payment invoice-required CHECK to reject row';
-  EXCEPTION WHEN check_violation THEN NULL;
+    RAISE EXCEPTION 'Expected BillingCase trigger to reject an invoice payment without an invoice';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM <> 'PAYMENT_RECEIPT_BILLING_CASE_MISMATCH' THEN RAISE; END IF;
   END;
 
   BEGIN
