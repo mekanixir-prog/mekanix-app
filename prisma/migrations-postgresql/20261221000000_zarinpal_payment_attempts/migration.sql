@@ -78,6 +78,10 @@ FOR EACH ROW EXECUTE FUNCTION enforce_payment_attempt_case();
 CREATE OR REPLACE FUNCTION enforce_payment_attempt_identity_immutable() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
+  IF (OLD."activeInvoiceId" IS NOT NULL AND NEW."activeInvoiceId" IS NULL AND NEW."status" NOT IN ('VERIFIED', 'INITIATION_FAILED', 'CANCELLED', 'EXPIRED'))
+     OR (OLD."status" = 'VERIFIED' AND NEW."activeInvoiceId" IS NOT NULL) THEN
+    RAISE EXCEPTION 'PAYMENT_ATTEMPT_ACTIVE_SLOT_LIFECYCLE';
+  END IF;
   IF NEW."orderId" IS DISTINCT FROM OLD."orderId"
      OR NEW."idempotencyKey" IS DISTINCT FROM OLD."idempotencyKey"
      OR NEW."requestFingerprint" IS DISTINCT FROM OLD."requestFingerprint"
@@ -94,9 +98,7 @@ BEGIN
      OR (OLD."providerReferenceId" IS NOT NULL AND NEW."providerReferenceId" IS DISTINCT FROM OLD."providerReferenceId")
      OR (OLD."verificationEvidenceHash" IS NOT NULL AND NEW."verificationEvidenceHash" IS DISTINCT FROM OLD."verificationEvidenceHash")
      OR (OLD."verifiedAt" IS NOT NULL AND NEW."verifiedAt" IS DISTINCT FROM OLD."verifiedAt")
-     OR (OLD."status" = 'VERIFIED' AND NEW."status" <> 'VERIFIED')
-     OR (OLD."activeInvoiceId" IS NOT NULL AND NEW."activeInvoiceId" IS NULL AND NEW."status" NOT IN ('VERIFIED', 'INITIATION_FAILED', 'CANCELLED', 'EXPIRED'))
-     OR (OLD."status" = 'VERIFIED' AND NEW."activeInvoiceId" IS NOT NULL) THEN
+     OR (OLD."status" = 'VERIFIED' AND NEW."status" <> 'VERIFIED') THEN
     RAISE EXCEPTION 'PAYMENT_ATTEMPT_IDENTITY_IMMUTABLE';
   END IF;
   RETURN NEW;
