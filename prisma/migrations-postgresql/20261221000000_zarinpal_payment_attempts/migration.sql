@@ -86,7 +86,12 @@ BEGIN
      OR NEW."amountIrr" IS DISTINCT FROM OLD."amountIrr"
      OR NEW."currency" IS DISTINCT FROM OLD."currency"
      OR NEW."financialUnitStatus" IS DISTINCT FROM OLD."financialUnitStatus"
-     OR NEW."expiresAt" IS DISTINCT FROM OLD."expiresAt" THEN
+     OR NEW."expiresAt" IS DISTINCT FROM OLD."expiresAt"
+     OR (OLD."providerAuthority" IS NOT NULL AND NEW."providerAuthority" IS DISTINCT FROM OLD."providerAuthority")
+     OR (OLD."providerReferenceId" IS NOT NULL AND NEW."providerReferenceId" IS DISTINCT FROM OLD."providerReferenceId")
+     OR (OLD."verificationEvidenceHash" IS NOT NULL AND NEW."verificationEvidenceHash" IS DISTINCT FROM OLD."verificationEvidenceHash")
+     OR (OLD."verifiedAt" IS NOT NULL AND NEW."verifiedAt" IS DISTINCT FROM OLD."verifiedAt")
+     OR (OLD."status" = 'VERIFIED' AND NEW."status" <> 'VERIFIED') THEN
     RAISE EXCEPTION 'PAYMENT_ATTEMPT_IDENTITY_IMMUTABLE';
   END IF;
   RETURN NEW;
