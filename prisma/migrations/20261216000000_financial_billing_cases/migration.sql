@@ -132,6 +132,39 @@ FROM "CustomerAdvance" ca
 LEFT JOIN "PaymentReceipt" pr ON pr."id" = ca."receiptId"
 LEFT JOIN "BillingCase" bc ON bc."invoiceId" = pr."invoiceId";
 
+-- Validate legacy application-to-receipt/invoice ownership before copying.
+-- A malformed historical application must stop the migration, not be silently
+-- carried into the new BillingCase model.
+CREATE TABLE "_BillingCaseMigrationGuard" (
+  "valid" INTEGER NOT NULL CHECK ("valid" = 1)
+);
+INSERT INTO "_BillingCaseMigrationGuard" ("valid")
+SELECT CASE WHEN
+  EXISTS (
+    SELECT 1
+    FROM "InvoicePaymentApplication" ipa
+    JOIN "PaymentReceipt" pr ON pr."id" = ipa."receiptId"
+    LEFT JOIN "BillingCase" bc ON bc."invoiceId" = ipa."invoiceId"
+    WHERE pr."purpose" <> 'INVOICE_PAYMENT'
+       OR pr."invoiceId" <> ipa."invoiceId"
+       OR bc."id" IS NULL
+       OR bc."customerId" <> pr."customerId"
+  )
+  OR EXISTS (
+    SELECT 1
+    FROM "AdvanceApplication" aa
+    JOIN "CustomerAdvance" ca ON ca."id" = aa."advanceId"
+    JOIN "PaymentReceipt" pr ON pr."id" = ca."receiptId"
+    LEFT JOIN "BillingCase" bc ON bc."invoiceId" = ca."invoiceId"
+    WHERE pr."purpose" <> 'CUSTOMER_ADVANCE'
+       OR ca."customerId" <> pr."customerId"
+       OR bc."id" IS NULL
+       OR bc."customerId" <> ca."customerId"
+       OR ca."invoiceId" <> aa."invoiceId"
+  )
+THEN 0 ELSE 1 END;
+DROP TABLE "_BillingCaseMigrationGuard";
+
 INSERT INTO "new_InvoicePaymentApplication" ("id", "receiptId", "invoiceId", "amountIrr", "idempotencyKey", "createdAt")
 SELECT "id", "receiptId", "invoiceId", "amountIrr", "idempotencyKey", "createdAt"
 FROM "InvoicePaymentApplication";
