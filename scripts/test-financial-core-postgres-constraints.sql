@@ -7,10 +7,13 @@ BEGIN;
 INSERT INTO "User" ("id", "name", "updatedAt")
 VALUES
   ('fin-core-ci-customer-user', 'Financial Core CI Customer', CURRENT_TIMESTAMP),
+  ('fin-core-ci-other-customer-user', 'Financial Core CI Other Customer', CURRENT_TIMESTAMP),
   ('fin-core-ci-technician-user', 'Financial Core CI Technician', CURRENT_TIMESTAMP);
 
 INSERT INTO "Customer" ("id", "userId")
-VALUES ('fin-core-ci-customer', 'fin-core-ci-customer-user');
+VALUES
+  ('fin-core-ci-customer', 'fin-core-ci-customer-user'),
+  ('fin-core-ci-other-customer', 'fin-core-ci-other-customer-user');
 
 INSERT INTO "Technician" ("id", "userId", "updatedAt")
 VALUES ('fin-core-ci-technician', 'fin-core-ci-technician-user', CURRENT_TIMESTAMP);
@@ -33,6 +36,21 @@ VALUES ('fin-core-ci-job', 'JOB-FIN-CORE-CI', 'fin-core-ci-request', 'fin-core-c
 -- BillingCase is created before the final Invoice exists.
 INSERT INTO "BillingCase" ("id", "jobId", "customerId", "status")
 VALUES ('fin-core-ci-billing-case', 'fin-core-ci-job', 'fin-core-ci-customer', 'OPEN');
+
+-- A second invoice/case for the same customer proves that cross-case
+-- application attempts are rejected even when the customer matches.
+INSERT INTO "ServiceRequest" (
+  "id", "code", "customerId", "vehicleId", "category", "title",
+  "description", "mediaUrls", "address", "lat", "lng", "updatedAt"
+) VALUES (
+  'fin-core-ci-request-2', 'SR-FIN-CORE-CI-2', 'fin-core-ci-customer',
+  'fin-core-ci-vehicle', 'diagnostic', 'Financial core CI second fixture',
+  'Synthetic PostgreSQL cross-case constraint test only', '[]', 'CI fixture address', 35.7, 51.4, CURRENT_TIMESTAMP
+);
+INSERT INTO "Job" ("id", "code", "requestId", "technicianId", "updatedAt")
+VALUES ('fin-core-ci-job-2', 'JOB-FIN-CORE-CI-2', 'fin-core-ci-request-2', 'fin-core-ci-technician', CURRENT_TIMESTAMP);
+INSERT INTO "BillingCase" ("id", "jobId", "customerId", "status")
+VALUES ('fin-core-ci-billing-case-2', 'fin-core-ci-job-2', 'fin-core-ci-customer', 'OPEN');
 
 INSERT INTO "PaymentGatewayLog" ("id", "code", "amount", "purpose")
 VALUES
@@ -65,6 +83,12 @@ VALUES ('fin-core-ci-invoice', 'INV-FIN-CORE-CI', 'fin-core-ci-job', 'IRR', CURR
 UPDATE "BillingCase"
 SET "invoiceId" = 'fin-core-ci-invoice', "status" = 'INVOICED', "updatedAt" = CURRENT_TIMESTAMP
 WHERE "id" = 'fin-core-ci-billing-case';
+
+INSERT INTO "Invoice" ("id", "code", "jobId", "currency", "updatedAt")
+VALUES ('fin-core-ci-invoice-2', 'INV-FIN-CORE-CI-2', 'fin-core-ci-job-2', 'IRR', CURRENT_TIMESTAMP);
+UPDATE "BillingCase"
+SET "invoiceId" = 'fin-core-ci-invoice-2', "status" = 'INVOICED', "updatedAt" = CURRENT_TIMESTAMP
+WHERE "id" = 'fin-core-ci-billing-case-2';
 
 INSERT INTO "PaymentReceipt" (
   "id", "customerId", "billingCaseId", "invoiceId", "gatewayLogId", "purpose",
@@ -212,6 +236,77 @@ BEGIN
       'fin-core-ci-customer', 'fin-core-ci-billing-case');
     RAISE EXCEPTION 'Expected one advance per receipt UNIQUE to reject duplicate';
   EXCEPTION WHEN unique_violation THEN NULL;
+  END;
+
+  BEGIN
+    INSERT INTO "PaymentReceipt" (
+      "id", "customerId", "billingCaseId", "invoiceId", "purpose", "provider",
+      "providerReceiptId", "sourceEventKey", "amountIrr", "verificationEvidenceHash", "verifiedAt"
+    ) VALUES (
+      'fin-core-ci-wrong-case-receipt', 'fin-core-ci-customer', 'fin-core-ci-billing-case',
+      'fin-core-ci-invoice-2', 'INVOICE_PAYMENT', 'ci-provider',
+      'receipt-wrong-case', 'event-wrong-case', 10, 'sha256:wrong-case', CURRENT_TIMESTAMP
+    );
+    RAISE EXCEPTION 'Expected receipt BillingCase/invoice mismatch trigger to reject row';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM <> 'PAYMENT_RECEIPT_BILLING_CASE_MISMATCH' THEN RAISE; END IF;
+  END;
+
+  BEGIN
+    INSERT INTO "PaymentReceipt" (
+      "id", "customerId", "billingCaseId", "purpose", "provider",
+      "providerReceiptId", "sourceEventKey", "amountIrr", "verificationEvidenceHash", "verifiedAt"
+    ) VALUES (
+      'fin-core-ci-wrong-owner-receipt', 'fin-core-ci-other-customer', 'fin-core-ci-billing-case',
+      'CUSTOMER_ADVANCE', 'ci-provider', 'receipt-wrong-owner',
+      'event-wrong-owner', 10, 'sha256:wrong-owner', CURRENT_TIMESTAMP
+    );
+    RAISE EXCEPTION 'Expected receipt customer/BillingCase mismatch trigger to reject row';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM <> 'PAYMENT_RECEIPT_BILLING_CASE_MISMATCH' THEN RAISE; END IF;
+  END;
+
+  BEGIN
+    INSERT INTO "CustomerAdvance" ("id", "receiptId", "customerId", "billingCaseId")
+    VALUES ('fin-core-ci-advance-from-invoice', 'fin-core-ci-receipt-invoice',
+      'fin-core-ci-customer', 'fin-core-ci-billing-case');
+    RAISE EXCEPTION 'Expected CustomerAdvance source-purpose trigger to reject row';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM <> 'CUSTOMER_ADVANCE_SOURCE_RECEIPT_MISMATCH' THEN RAISE; END IF;
+  END;
+
+  BEGIN
+    INSERT INTO "InvoicePaymentApplication" ("id", "receiptId", "invoiceId", "amountIrr", "idempotencyKey")
+    VALUES ('fin-core-ci-invoice-application-from-advance', 'fin-core-ci-receipt-advance',
+      'fin-core-ci-invoice', 10, 'fin-core-ci-invoice-application-from-advance');
+    RAISE EXCEPTION 'Expected invoice application source-purpose trigger to reject row';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM <> 'INVOICE_PAYMENT_APPLICATION_CASE_MISMATCH' THEN RAISE; END IF;
+  END;
+
+  BEGIN
+    INSERT INTO "AdvanceApplication" ("id", "advanceId", "invoiceId", "amountIrr", "idempotencyKey")
+    VALUES ('fin-core-ci-cross-case-application', 'fin-core-ci-advance',
+      'fin-core-ci-invoice-2', 10, 'fin-core-ci-cross-case-application');
+    RAISE EXCEPTION 'Expected cross-case advance application trigger to reject row';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM <> 'ADVANCE_APPLICATION_CASE_MISMATCH' THEN RAISE; END IF;
+  END;
+
+  BEGIN
+    UPDATE "PaymentReceipt" SET "amountIrr" = 200
+    WHERE "id" = 'fin-core-ci-receipt-advance';
+    RAISE EXCEPTION 'Expected verified receipt immutability trigger to reject update';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM <> 'PaymentReceipt is immutable' THEN RAISE; END IF;
+  END;
+
+  BEGIN
+    UPDATE "BillingCase" SET "invoiceId" = NULL
+    WHERE "id" = 'fin-core-ci-billing-case';
+    RAISE EXCEPTION 'Expected BillingCase invoice link immutability trigger to reject update';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM <> 'BILLING_CASE_INVOICE_LINK_CONFLICT' THEN RAISE; END IF;
   END;
 
   BEGIN
