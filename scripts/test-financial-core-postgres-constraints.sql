@@ -239,6 +239,14 @@ BEGIN
   END;
 
   BEGIN
+    INSERT INTO "BillingCase" ("id", "jobId", "customerId", "status")
+    VALUES ('fin-core-ci-wrong-owner-case', 'fin-core-ci-job', 'fin-core-ci-other-customer', 'OPEN');
+    RAISE EXCEPTION 'Expected BillingCase owner trigger to reject row';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM <> 'BILLING_CASE_JOB_OWNER_MISMATCH' THEN RAISE; END IF;
+  END;
+
+  BEGIN
     INSERT INTO "PaymentReceipt" (
       "id", "customerId", "billingCaseId", "invoiceId", "purpose", "provider",
       "providerReceiptId", "sourceEventKey", "amountIrr", "verificationEvidenceHash", "verifiedAt"
