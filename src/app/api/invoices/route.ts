@@ -10,7 +10,7 @@ import { estimateTravelDistanceKm, serviceCodeFromCategory } from "@/lib/job-inv
 import { maskInvoiceMoney } from "@/lib/money/read-provenance";
 import { assertAtomicInvoiceInput, type AtomicInvoiceInput } from "@/lib/job-status-atomic";
 import { inspectLegacyPrepayEvidence } from "@/lib/prepay-reconciliation";
-import { ensureBillingCaseForJob, linkBillingCaseToInvoice, BillingCaseConflictError } from "@/lib/finance/billing-case";
+import { ensureBillingCaseForJob, linkBillingCaseToInvoice, createInvoiceAndLinkBillingCaseAtomically, BillingCaseConflictError } from "@/lib/finance/billing-case";
 
 const FULL_INCLUDE = {
   job: {
@@ -267,10 +267,12 @@ export async function POST(req: Request) {
 
   let invoice: any;
   try {
-    invoice = await db.invoice.create({
-      data: invoiceData,
+    await createInvoiceAndLinkBillingCaseAtomically(db, invoiceData);
+    invoice = await db.invoice.findUnique({
+      where: { jobId },
       include: FULL_INCLUDE,
     });
+    if (!invoice) throw new Error("Invoice commit succeeded but the invoice could not be reloaded");
   } catch (error) {
     // A concurrent request or the job-status transition may win the unique
     // Invoice.jobId constraint. Return that committed invoice instead of 500.
@@ -300,15 +302,6 @@ export async function POST(req: Request) {
         throw linkError;
       }
       return NextResponse.json(maskInvoiceMoney(racedInvoice));
-    }
-    throw error;
-  }
-
-  try {
-    await linkBillingCaseToInvoice(db, jobId, invoice.id);
-  } catch (error) {
-    if (error instanceof BillingCaseConflictError) {
-      return NextResponse.json({ error: "اتصال پرونده مالی به فاکتور ناسازگار است", code: "BILLING_CASE_INVOICE_CONFLICT", invoiceId: invoice.id }, { status: 409 });
     }
     throw error;
   }
