@@ -113,6 +113,7 @@ BEGIN
     AND tr.tgname IN (
       'BillingCase_invoice_link_guard',
       'BillingCase_owner_guard_insert',
+      'BillingCase_immutable_delete',
       'PaymentReceipt_case_integrity_insert',
       'CustomerAdvance_case_integrity_insert',
       'InvoicePaymentApplication_case_integrity_insert',
@@ -123,8 +124,8 @@ BEGIN
       'AdvanceApplication_immutable',
       'AdvanceRefund_immutable'
     );
-  IF v_integrity_triggers <> 11 THEN
-    RAISE EXCEPTION 'FINANCIAL_SCHEMA_INTEGRITY_TRIGGERS: expected 11, got %', v_integrity_triggers;
+  IF v_integrity_triggers <> 12 THEN
+    RAISE EXCEPTION 'FINANCIAL_SCHEMA_INTEGRITY_TRIGGERS: expected 12, got %', v_integrity_triggers;
   END IF;
 
   RAISE NOTICE 'Financial receipt/advance PostgreSQL schema assertions passed.';
