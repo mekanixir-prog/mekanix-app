@@ -935,6 +935,8 @@ model PaymentAttempt {
   billingCase              BillingCase @relation(fields: [billingCaseId], references: [id], onDelete: Restrict)
   invoiceId                String?
   invoice                  Invoice? @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  // Unique nullable slot serializes concurrent active payment attempts per invoice.
+  activeInvoiceId          String?  @unique
   purpose                  ReceiptPurpose
   provider                 String   @default("ZARINPAL")
   status                   String   @default("CREATED")
