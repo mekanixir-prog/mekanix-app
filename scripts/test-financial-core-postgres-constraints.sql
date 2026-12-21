@@ -388,6 +388,16 @@ BEGIN
   END;
 
   BEGIN
+    UPDATE "PaymentAttempt" SET "providerAuthority" = 'different-authority'
+    WHERE "id" = 'fin-core-ci-payment-attempt';
+    RAISE EXCEPTION 'Expected PaymentAttempt evidence trigger to reject authority mutation';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM <> 'PAYMENT_ATTEMPT_IDENTITY_IMMUTABLE' THEN
+      IF SQLERRM <> 'PAYMENT_ATTEMPT_PROVIDER_EVIDENCE_IMMUTABLE' THEN RAISE; END IF;
+    END IF;
+  END;
+
+  BEGIN
     INSERT INTO "PaymentAttempt" (
       "id", "orderId", "idempotencyKey", "requestFingerprint", "payerUserId",
       "billingCaseId", "invoiceId", "purpose", "provider", "amountIrr", "expiresAt", "updatedAt"
