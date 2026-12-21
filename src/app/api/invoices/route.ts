@@ -303,6 +303,12 @@ export async function POST(req: Request) {
       }
       return NextResponse.json(maskInvoiceMoney(racedInvoice));
     }
+    if (error instanceof BillingCaseConflictError) {
+      return NextResponse.json(
+        { error: "اتصال فاکتور و پرونده مالی ناسازگار است؛ هیچ تغییر ناقصی پذیرفته نشد", code: "BILLING_CASE_INVOICE_CONFLICT" },
+        { status: 409 },
+      );
+    }
     throw error;
   }
 
