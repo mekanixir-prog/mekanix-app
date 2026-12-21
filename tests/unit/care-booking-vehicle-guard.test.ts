@@ -13,6 +13,16 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/lib/api-helpers", () => ({
   requireAuth: mocks.auth,
   validateBody: mocks.validateBody,
+  noStoreJson: (body: unknown, init?: ResponseInit) => {
+    const headers = new Headers(init?.headers);
+    headers.set("Cache-Control", "no-store");
+    headers.set("Content-Type", "application/json");
+    return new Response(JSON.stringify(body), { ...init, headers });
+  },
+  noStoreResponse: (response: Response) => {
+    response.headers.set("Cache-Control", "no-store");
+    return response;
+  },
 }));
 vi.mock("@/lib/auth", () => ({ getCustomerFromSession: mocks.customer }));
 vi.mock("@/lib/db-access", () => ({
@@ -60,6 +70,7 @@ describe("CARE booking vehicle scope", () => {
       body: JSON.stringify(body),
     }));
     expect(response.status).toBe(400);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
     await expect(response.json()).resolves.toMatchObject({ code: "VEHICLE_OUT_OF_SCOPE" });
     expect(mocks.calculatePrice).not.toHaveBeenCalled();
     expect(mocks.createBooking).not.toHaveBeenCalled();
@@ -79,6 +90,7 @@ describe("CARE booking vehicle scope", () => {
       body: JSON.stringify(body),
     }));
     expect(response.status).toBe(400);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
     await expect(response.json()).resolves.toMatchObject({ code: "VEHICLE_OUT_OF_SCOPE" });
     expect(mocks.calculatePrice).not.toHaveBeenCalled();
     expect(mocks.createBooking).not.toHaveBeenCalled();
@@ -94,6 +106,7 @@ describe("CARE quote vehicle scope", () => {
       body: JSON.stringify({ vehicleId: "vehicle-1", serviceType: "periodic" }),
     }));
     expect(response.status).toBe(400);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
     await expect(response.json()).resolves.toMatchObject({ code: "VEHICLE_OUT_OF_SCOPE" });
     expect(mocks.calculatePrice).not.toHaveBeenCalled();
   });
@@ -112,6 +125,7 @@ describe("CARE quote vehicle scope", () => {
       body: JSON.stringify({ vehicleId: "vehicle-1", serviceType: "periodic" }),
     }));
     expect(response.status).toBe(400);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
     await expect(response.json()).resolves.toMatchObject({ code: "VEHICLE_OUT_OF_SCOPE" });
     expect(mocks.calculatePrice).not.toHaveBeenCalled();
   });
