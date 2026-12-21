@@ -48,6 +48,11 @@ export default {
     await run(db, 'INSERT INTO "Job" ("id","requestId") VALUES (?,?)', "finance-test-job", "finance-test-request");
     await run(db, 'INSERT INTO "BillingCase" ("id","jobId","customerId","status") VALUES (?,?,?,?)',
       "finance-test-billing-case", "finance-test-job", "finance-test-customer", "OPEN");
+    // A second Job/Invoice in a different BillingCase exercises cross-case rejection.
+    await run(db, 'INSERT INTO "ServiceRequest" ("id","customerId") VALUES (?,?)', "finance-test-request-2", "finance-test-customer");
+    await run(db, 'INSERT INTO "Job" ("id","requestId") VALUES (?,?)', "finance-test-job-2", "finance-test-request-2");
+    await run(db, 'INSERT INTO "BillingCase" ("id","jobId","customerId","status") VALUES (?,?,?,?)',
+      "finance-test-billing-case-2", "finance-test-job-2", "finance-test-customer", "OPEN");
     await run(db, 'INSERT INTO "PaymentGatewayLog" ("id") VALUES (?)', "finance-test-gateway-log");
 
     const receiptSql = `INSERT INTO "PaymentReceipt"
@@ -70,6 +75,9 @@ export default {
     await run(db, 'INSERT INTO "Invoice" ("id","jobId") VALUES (?,?)', "finance-test-invoice", "finance-test-job");
     await run(db, 'UPDATE "BillingCase" SET "invoiceId" = ?, "status" = ? WHERE "id" = ?',
       "finance-test-invoice", "INVOICED", "finance-test-billing-case");
+    await run(db, 'INSERT INTO "Invoice" ("id","jobId") VALUES (?,?)', "finance-test-invoice-2", "finance-test-job-2");
+    await run(db, 'UPDATE "BillingCase" SET "invoiceId" = ?, "status" = ? WHERE "id" = ?',
+      "finance-test-invoice-2", "INVOICED", "finance-test-billing-case-2");
     await run(
       db,
       'INSERT INTO "AdvanceApplication" ("id","advanceId","invoiceId","amountIrr","idempotencyKey") VALUES (?,?,?,?,?)',
@@ -219,6 +227,55 @@ export default {
       null, "INVOICE_PAYMENT", "test-provider", "provider-receipt-orphan",
       "source-event-orphan", 100, "IRR", "sha256:orphan",
     );
+    const receiptWrongCaseRejected = await rejects(
+      db, receiptSql,
+      "finance-test-receipt-wrong-case", "finance-test-customer", "finance-test-billing-case",
+      "finance-test-invoice-2", null, "INVOICE_PAYMENT", "test-provider",
+      "provider-receipt-wrong-case", "source-event-wrong-case", 100, "IRR", "sha256:wrong-case",
+    );
+    const receiptWrongOwnerRejected = await rejects(
+      db, receiptSql,
+      "finance-test-receipt-wrong-owner", "other-customer", "finance-test-billing-case", null,
+      null, "CUSTOMER_ADVANCE", "test-provider", "provider-receipt-wrong-owner",
+      "source-event-wrong-owner", 100, "IRR", "sha256:wrong-owner",
+    );
+    const advanceFromInvoiceReceiptRejected = await rejects(
+      db,
+      'INSERT INTO "CustomerAdvance" ("id","receiptId","customerId","billingCaseId") VALUES (?,?,?,?)',
+      "finance-test-advance-from-invoice", "finance-test-payment-receipt", "finance-test-customer", "finance-test-billing-case",
+    );
+    const invoiceApplicationFromAdvanceRejected = await rejects(
+      db,
+      'INSERT INTO "InvoicePaymentApplication" ("id","receiptId","invoiceId","amountIrr","idempotencyKey") VALUES (?,?,?,?,?)',
+      "finance-test-invoice-application-from-advance", "finance-test-advance-receipt",
+      "finance-test-invoice", 100, "finance-test-invoice-application-from-advance-idem",
+    );
+    const advanceApplicationCrossCaseRejected = await rejects(
+      db,
+      'INSERT INTO "AdvanceApplication" ("id","advanceId","invoiceId","amountIrr","idempotencyKey") VALUES (?,?,?,?,?)',
+      "finance-test-advance-cross-case", "finance-test-advance",
+      "finance-test-invoice-2", 100, "finance-test-advance-cross-case-idem",
+    );
+    const receiptImmutableRejected = await rejects(
+      db,
+      'UPDATE "PaymentReceipt" SET "amountIrr" = 200 WHERE "id" = ?',
+      "finance-test-advance-receipt",
+    );
+    const advanceImmutableRejected = await rejects(
+      db,
+      'DELETE FROM "CustomerAdvance" WHERE "id" = ?',
+      "finance-test-advance",
+    );
+    const applicationImmutableRejected = await rejects(
+      db,
+      'UPDATE "AdvanceApplication" SET "amountIrr" = 100 WHERE "id" = ?',
+      "finance-test-advance-application",
+    );
+    const billingCaseInvoiceImmutableRejected = await rejects(
+      db,
+      'UPDATE "BillingCase" SET "invoiceId" = NULL WHERE "id" = ?',
+      "finance-test-billing-case",
+    );
 
     const result = {
       ok: Boolean(stored) &&
@@ -238,7 +295,11 @@ export default {
         duplicateSourceEventRejected && duplicateGatewayLogRejected && duplicateRefundRejected &&
         refundProviderPairConstraintRejected &&
         duplicateInvoicePaymentApplicationRejected && nonPositiveRejected && unsafeIntegerRejected && wrongCurrencyRejected &&
-        invalidPurposeRejected && foreignKeyRejected,
+        invalidPurposeRejected && foreignKeyRejected &&
+        receiptWrongCaseRejected && receiptWrongOwnerRejected &&
+        advanceFromInvoiceReceiptRejected && invoiceApplicationFromAdvanceRejected &&
+        advanceApplicationCrossCaseRejected && receiptImmutableRejected &&
+        advanceImmutableRejected && applicationImmutableRejected && billingCaseInvoiceImmutableRejected,
       maximumSafeIrrRoundTrip: String(stored?.amountIrr),
       sqliteStorageType: stored?.storageType,
       invoicePaymentReceiptCount: stored?.invoicePaymentReceiptCount,
@@ -261,6 +322,15 @@ export default {
       wrongCurrencyRejected,
       invalidPurposeRejected,
       foreignKeyRejected,
+      receiptWrongCaseRejected,
+      receiptWrongOwnerRejected,
+      advanceFromInvoiceReceiptRejected,
+      invoiceApplicationFromAdvanceRejected,
+      advanceApplicationCrossCaseRejected,
+      receiptImmutableRejected,
+      advanceImmutableRejected,
+      applicationImmutableRejected,
+      billingCaseInvoiceImmutableRejected,
     };
     return json(result, result.ok ? 200 : 500);
   },
