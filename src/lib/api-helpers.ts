@@ -8,17 +8,28 @@ import { rateLimit, rateLimitAsync, getClientId } from "./rate-limit";
 // Applies the default API rate limit (60 req/min per client) via the shared
 // D1/SQLite/PostgreSQL-backed atomic counter. A production store outage must
 // return 503 before session lookup; it must never fall back to isolate memory.
+export function noStoreResponse<T extends Response>(response: T): T {
+  response.headers.set("Cache-Control", "no-store");
+  return response;
+}
+
+export function noStoreJson(body: unknown, init?: ResponseInit): NextResponse {
+  const headers = new Headers(init?.headers);
+  headers.set("Cache-Control", "no-store");
+  return NextResponse.json(body, { ...init, headers });
+}
+
 export async function requireAuth(req: Request): Promise<Session | NextResponse> {
   const clientId = getClientId(req);
   const rl = await rateLimitAsync(`api:${clientId}`, 60, 60_000); // 60 req/min
   if (rl.unavailable) {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "سرویس محدودسازی درخواست موقتاً در دسترس نیست" },
       { status: 503, headers: { "Retry-After": String(Math.max(1, Math.ceil(rl.resetMs / 1000))) } }
     );
   }
   if (!rl.success) {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "درخواست‌های بیش از حد — لطفاً کمی صبر کنید" },
       { status: 429, headers: { "Retry-After": String(Math.ceil(rl.resetMs / 1000)) } }
     );
@@ -26,7 +37,7 @@ export async function requireAuth(req: Request): Promise<Session | NextResponse>
 
   const session = await getSessionFromRequest(req);
   if (!session) {
-    return NextResponse.json({ error: "احراز هویت نشده — لطفاً وارد شوید" }, { status: 401 });
+    return noStoreJson({ error: "احراز هویت نشده — لطفاً وارد شوید" }, { status: 401 });
   }
   return session;
 }
@@ -40,7 +51,7 @@ export function checkRateLimit(req: Request, key: string, max: number, windowMs:
   const clientId = getClientId(req);
   const rl = rateLimit(`${key}:${clientId}`, max, windowMs);
   if (!rl.success) {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "درخواست‌های بیش از حد، بعداً دوباره تلاش کنید" },
       { status: 429, headers: { "Retry-After": String(Math.ceil(rl.resetMs / 1000)) } }
     );
@@ -55,7 +66,7 @@ export async function validateBody<T>(
 ): Promise<{ ok: true; data: T } | { ok: false; response: NextResponse }> {
   const declaredLength = Number(req.headers.get("content-length") ?? 0);
   if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
-    return { ok: false, response: NextResponse.json({ error: "Request body too large" }, { status: 413 }) };
+    return { ok: false, response: noStoreJson({ error: "Request body too large" }, { status: 413 }) };
   }
 
   const reader = req.body?.getReader();
@@ -73,13 +84,13 @@ export async function validateBody<T>(
           } catch {
             // Cancellation is best-effort after the request has been rejected.
           }
-          return { ok: false, response: NextResponse.json({ error: "Request body too large" }, { status: 413 }) };
+          return { ok: false, response: noStoreJson({ error: "Request body too large" }, { status: 413 }) };
         }
         chunks.push(value);
       }
     }
   } catch {
-    return { ok: false, response: NextResponse.json({ error: "Invalid JSON body" }, { status: 400 }) };
+    return { ok: false, response: noStoreJson({ error: "Invalid JSON body" }, { status: 400 }) };
   } finally {
     reader?.releaseLock();
   }
@@ -95,12 +106,12 @@ export async function validateBody<T>(
   try {
     body = JSON.parse(new TextDecoder().decode(bytes)) as unknown;
   } catch {
-    return { ok: false, response: NextResponse.json({ error: "Invalid JSON body" }, { status: 400 }) };
+    return { ok: false, response: noStoreJson({ error: "Invalid JSON body" }, { status: 400 }) };
   }
 
   const result = schema.safeParse(body);
   if (result.success) return { ok: true, data: result.data };
-  return { ok: false, response: NextResponse.json({ error: result.error.issues[0]?.message ?? "Invalid input" }, { status: 400 }) };
+  return { ok: false, response: noStoreJson({ error: result.error.issues[0]?.message ?? "Invalid input" }, { status: 400 }) };
 }
 
 // Re-export from auth for convenience
