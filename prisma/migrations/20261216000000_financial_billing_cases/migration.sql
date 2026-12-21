@@ -184,3 +184,135 @@ CREATE INDEX "AdvanceApplication_invoiceId_createdAt_idx" ON "AdvanceApplication
 CREATE UNIQUE INDEX "AdvanceRefund_provider_providerRefundId_key" ON "AdvanceRefund"("provider", "providerRefundId");
 CREATE UNIQUE INDEX "AdvanceRefund_idempotencyKey_key" ON "AdvanceRefund"("idempotencyKey");
 CREATE INDEX "AdvanceRefund_advanceId_confirmedAt_idx" ON "AdvanceRefund"("advanceId", "confirmedAt");
+
+
+-- Enforce cross-row ownership and same-case rules at the database boundary.
+-- Application checks are still required for amount caps and concurrency, but
+-- no caller can attach a receipt/application to another customer's case.
+CREATE TRIGGER "BillingCase_invoice_link_guard"
+BEFORE UPDATE OF "jobId", "customerId", "invoiceId" ON "BillingCase"
+WHEN NEW."jobId" <> OLD."jobId"
+  OR NEW."customerId" <> OLD."customerId"
+  OR (OLD."invoiceId" IS NOT NULL AND NEW."invoiceId" IS NOT OLD."invoiceId")
+  OR (NEW."invoiceId" IS NOT NULL AND NOT EXISTS (
+    SELECT 1
+    FROM "Invoice" i
+    JOIN "Job" j ON j."id" = i."jobId"
+    JOIN "ServiceRequest" sr ON sr."id" = j."requestId"
+    WHERE i."id" = NEW."invoiceId"
+      AND i."jobId" = NEW."jobId"
+      AND sr."customerId" = NEW."customerId"
+  ))
+BEGIN
+  SELECT RAISE(ABORT, 'BILLING_CASE_INVOICE_LINK_CONFLICT');
+END;
+
+CREATE TRIGGER "PaymentReceipt_case_integrity_insert"
+BEFORE INSERT ON "PaymentReceipt"
+WHEN NOT EXISTS (
+  SELECT 1 FROM "BillingCase" bc
+  WHERE bc."id" = NEW."billingCaseId"
+    AND bc."customerId" = NEW."customerId"
+    AND (
+      (NEW."purpose" = 'CUSTOMER_ADVANCE' AND NEW."invoiceId" IS NULL)
+      OR
+      (NEW."purpose" = 'INVOICE_PAYMENT' AND NEW."invoiceId" = bc."invoiceId")
+    )
+)
+BEGIN
+  SELECT RAISE(ABORT, 'PAYMENT_RECEIPT_BILLING_CASE_MISMATCH');
+END;
+
+CREATE TRIGGER "CustomerAdvance_case_integrity_insert"
+BEFORE INSERT ON "CustomerAdvance"
+WHEN NOT EXISTS (
+  SELECT 1 FROM "PaymentReceipt" pr
+  WHERE pr."id" = NEW."receiptId"
+    AND pr."purpose" = 'CUSTOMER_ADVANCE'
+    AND pr."customerId" = NEW."customerId"
+    AND pr."billingCaseId" = NEW."billingCaseId"
+)
+BEGIN
+  SELECT RAISE(ABORT, 'CUSTOMER_ADVANCE_SOURCE_RECEIPT_MISMATCH');
+END;
+
+CREATE TRIGGER "InvoicePaymentApplication_case_integrity_insert"
+BEFORE INSERT ON "InvoicePaymentApplication"
+WHEN NOT EXISTS (
+  SELECT 1
+  FROM "PaymentReceipt" pr
+  JOIN "BillingCase" bc ON bc."id" = pr."billingCaseId"
+  WHERE pr."id" = NEW."receiptId"
+    AND pr."purpose" = 'INVOICE_PAYMENT'
+    AND pr."invoiceId" = NEW."invoiceId"
+    AND bc."invoiceId" = NEW."invoiceId"
+)
+BEGIN
+  SELECT RAISE(ABORT, 'INVOICE_PAYMENT_APPLICATION_CASE_MISMATCH');
+END;
+
+CREATE TRIGGER "AdvanceApplication_case_integrity_insert"
+BEFORE INSERT ON "AdvanceApplication"
+WHEN NOT EXISTS (
+  SELECT 1
+  FROM "CustomerAdvance" ca
+  JOIN "BillingCase" bc ON bc."id" = ca."billingCaseId"
+  WHERE ca."id" = NEW."advanceId"
+    AND bc."invoiceId" = NEW."invoiceId"
+)
+BEGIN
+  SELECT RAISE(ABORT, 'ADVANCE_APPLICATION_CASE_MISMATCH');
+END;
+
+-- Verified receipts, advances, applications and confirmed refunds are
+-- append-only evidence. Corrections must be represented by compensating rows.
+CREATE TRIGGER "PaymentReceipt_immutable_update"
+BEFORE UPDATE ON "PaymentReceipt"
+BEGIN
+  SELECT RAISE(ABORT, 'PAYMENT_RECEIPT_IMMUTABLE');
+END;
+CREATE TRIGGER "PaymentReceipt_immutable_delete"
+BEFORE DELETE ON "PaymentReceipt"
+BEGIN
+  SELECT RAISE(ABORT, 'PAYMENT_RECEIPT_IMMUTABLE');
+END;
+CREATE TRIGGER "CustomerAdvance_immutable_update"
+BEFORE UPDATE ON "CustomerAdvance"
+BEGIN
+  SELECT RAISE(ABORT, 'CUSTOMER_ADVANCE_IMMUTABLE');
+END;
+CREATE TRIGGER "CustomerAdvance_immutable_delete"
+BEFORE DELETE ON "CustomerAdvance"
+BEGIN
+  SELECT RAISE(ABORT, 'CUSTOMER_ADVANCE_IMMUTABLE');
+END;
+CREATE TRIGGER "InvoicePaymentApplication_immutable_update"
+BEFORE UPDATE ON "InvoicePaymentApplication"
+BEGIN
+  SELECT RAISE(ABORT, 'INVOICE_PAYMENT_APPLICATION_IMMUTABLE');
+END;
+CREATE TRIGGER "InvoicePaymentApplication_immutable_delete"
+BEFORE DELETE ON "InvoicePaymentApplication"
+BEGIN
+  SELECT RAISE(ABORT, 'INVOICE_PAYMENT_APPLICATION_IMMUTABLE');
+END;
+CREATE TRIGGER "AdvanceApplication_immutable_update"
+BEFORE UPDATE ON "AdvanceApplication"
+BEGIN
+  SELECT RAISE(ABORT, 'ADVANCE_APPLICATION_IMMUTABLE');
+END;
+CREATE TRIGGER "AdvanceApplication_immutable_delete"
+BEFORE DELETE ON "AdvanceApplication"
+BEGIN
+  SELECT RAISE(ABORT, 'ADVANCE_APPLICATION_IMMUTABLE');
+END;
+CREATE TRIGGER "AdvanceRefund_immutable_update"
+BEFORE UPDATE ON "AdvanceRefund"
+BEGIN
+  SELECT RAISE(ABORT, 'ADVANCE_REFUND_IMMUTABLE');
+END;
+CREATE TRIGGER "AdvanceRefund_immutable_delete"
+BEFORE DELETE ON "AdvanceRefund"
+BEGIN
+  SELECT RAISE(ABORT, 'ADVANCE_REFUND_IMMUTABLE');
+END;
