@@ -1,3 +1,4 @@
+import { withNoStore } from "@/lib/api-helpers";
 import { ADMIN_USER_SELECT, AUTH_USER_SELECT } from "@/lib/user-select";
 import { NextResponse } from "next/server";
 import { getDbForLib } from "@/lib/db-access";
@@ -26,7 +27,7 @@ function parseJsonArray(value: string | null | undefined): unknown[] {
 // PENDING -> APPROVING. The reject endpoint claims PENDING -> REJECTING.
 // D1 has no Prisma transaction support, so the claim is the serialization
 // point; provisioning is idempotent and APPROVING can be safely resumed.
-export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
+async function POSTHandler(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const auth = req.headers.get("authorization");
   if (!auth?.startsWith("Bearer ")) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -222,3 +223,6 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   });
   return NextResponse.json({ application: updated, user, technician: tech });
 }
+
+
+export const POST = withNoStore(POSTHandler);

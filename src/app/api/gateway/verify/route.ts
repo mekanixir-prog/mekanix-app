@@ -1,13 +1,13 @@
 import { isPaymentSimulatorRouteEnabled } from "@/lib/payment-simulator-guard";
 import { NextResponse } from "next/server";
 import { getDbForLib } from "@/lib/db-access";
-import { requireAuth } from "@/lib/api-helpers";
+import { requireAuth, withNoStore } from "@/lib/api-helpers";
 import { isSafeStoredIrrAmount } from "@/lib/money/financial-read-mask";
 import { recordVerifiedGatewayPaymentAtomically } from "@/lib/payment-verification-atomic";
 
 // Verify a payment (simulated Shaparak OTP flow).
 // Simulator-only: real provider callbacks must use provider signature verification.
-export async function POST(req: Request) {
+async function POSTHandler(req: Request) {
   if (!isPaymentSimulatorRouteEnabled()) {
     return new NextResponse(null, { status: 404 });
   }
@@ -150,3 +150,6 @@ export async function POST(req: Request) {
   if (!payment) throw new Error("Verified Payment disappeared after atomic persistence");
   return NextResponse.json({ ok: true, paymentId: payment.id, amount: Number(payment.amount), purpose: log.purpose });
 }
+
+
+export const POST = withNoStore(POSTHandler);

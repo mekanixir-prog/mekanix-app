@@ -1,3 +1,4 @@
+import { withNoStore } from "@/lib/api-helpers";
 import { ADMIN_USER_SELECT } from "@/lib/user-select";
 import { NextResponse } from "next/server";
 import { getDbForLib } from "@/lib/db-access";
@@ -68,7 +69,7 @@ async function requiredAuditAttempt(opts: {
   }
 }
 
-export async function PATCH(req: Request, { params }: { params: Promise<{ resource: string; id: string }> }) {
+async function PATCHHandler(req: Request, { params }: { params: Promise<{ resource: string; id: string }> }) {
   // Cookie-authenticated admin mutations must carry a same-origin signal.
   // Bearer-token AdminApp requests remain supported because this guard only
   // applies when the dedicated admin session cookie is present.
@@ -426,3 +427,6 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ resour
   if (resource === "payments") result = maskFinancialFields(result, ["amount"], "currency");
   return NextResponse.json(result);
 }
+
+
+export const PATCH = withNoStore(PATCHHandler);

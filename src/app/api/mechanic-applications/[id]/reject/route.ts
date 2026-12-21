@@ -1,3 +1,4 @@
+import { withNoStore } from "@/lib/api-helpers";
 import { NextResponse } from "next/server";
 import { getDbForLib } from "@/lib/db-access";
 import { verifySession, requireRole } from "@/lib/auth";
@@ -8,7 +9,7 @@ import { finalizeMechanicRejectionWithAudit, writeMechanicReviewClaimAudit } fro
 // Rejection claims PENDING -> REJECTING before finalizing. The approval route
 // uses the competing PENDING -> APPROVING transition, so only one decision can
 // win. REJECTING is resumable if a request is interrupted before finalization.
-export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
+async function POSTHandler(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const auth = req.headers.get("authorization");
   if (!auth?.startsWith("Bearer ")) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -74,3 +75,6 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const updated = await db.mechanicApplication.findUnique({ where: { id } });
   return NextResponse.json(updated);
 }
+
+
+export const POST = withNoStore(POSTHandler);

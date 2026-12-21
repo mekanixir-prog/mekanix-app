@@ -1,10 +1,10 @@
 import { PARTICIPANT_USER_SELECT } from "@/lib/user-select";
 import { NextResponse } from "next/server";
 import { getDbForLib } from "@/lib/db-access";
-import { requireAuth } from "@/lib/api-helpers";
+import { requireAuth, withNoStore } from "@/lib/api-helpers";
 import { requireJobParticipant } from "@/lib/auth";
 
-export async function GET(req: Request) {
+async function GETHandler(req: Request) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
 
@@ -25,7 +25,7 @@ export async function GET(req: Request) {
   return NextResponse.json(list);
 }
 
-export async function POST(req: Request) {
+async function POSTHandler(req: Request) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
 
@@ -92,3 +92,7 @@ export async function POST(req: Request) {
 
   return NextResponse.json(msg);
 }
+
+
+export const GET = withNoStore(GETHandler);
+export const POST = withNoStore(POSTHandler);

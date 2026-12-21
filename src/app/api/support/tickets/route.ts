@@ -1,12 +1,12 @@
 import { ADMIN_USER_SELECT, PARTICIPANT_USER_SELECT } from "@/lib/user-select";
 import { NextResponse } from "next/server";
 import { getDbForLib } from "@/lib/db-access";
-import { requireAuth } from "@/lib/api-helpers";
+import { requireAuth, withNoStore } from "@/lib/api-helpers";
 import { sanitizeInput, ALLOWED_FIELDS } from "@/lib/auth";
 
 // GET: list tickets for the authenticated user (or all for admin).
 // userId is derived from session — the `userId` query param is IGNORED (BOLA protection).
-export async function GET(req: Request) {
+async function GETHandler(req: Request) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
 
@@ -35,7 +35,7 @@ export async function GET(req: Request) {
 // Notifications (to admins + user) are best-effort: the ticket is the primary
 // record; a notification failure must not cause a 500 after the ticket was
 // already created.
-export async function POST(req: Request) {
+async function POSTHandler(req: Request) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
 
@@ -119,3 +119,7 @@ export async function POST(req: Request) {
 
   return NextResponse.json(ticket);
 }
+
+
+export const GET = withNoStore(GETHandler);
+export const POST = withNoStore(POSTHandler);

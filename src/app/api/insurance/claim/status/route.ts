@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
 import { getDbForLib } from "@/lib/db-access";
-import { requireAuth } from "@/lib/api-helpers";
+import { requireAuth, withNoStore } from "@/lib/api-helpers";
 
 // A claim is COMMITTED only when both the claim and its policy state agree.
-export async function GET(req: Request) {
+async function GETHandler(req: Request) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
 
@@ -44,3 +44,6 @@ export async function GET(req: Request) {
     claim: { id: claim.id, code: claim.code, policyId: claim.policyId },
   });
 }
+
+
+export const GET = withNoStore(GETHandler);

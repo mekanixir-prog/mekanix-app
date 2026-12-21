@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
 import { getDbForLib } from "@/lib/db-access";
-import { requireAuth } from "@/lib/api-helpers";
+import { requireAuth, withNoStore } from "@/lib/api-helpers";
 
 // PATCH /api/technicians/[id]/availability
 // A technician may control only their own availability. Exact coordinates are
 // accepted from the authenticated technician but are never exposed publicly.
-export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
+async function PATCHHandler(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
   if (session.role !== "TECHNICIAN" && session.role !== "ADMIN") {
@@ -108,3 +108,6 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     availableNow: data.availableNow,
   });
 }
+
+
+export const PATCH = withNoStore(PATCHHandler);

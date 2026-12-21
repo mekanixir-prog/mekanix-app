@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
 import { getDbForLib } from "@/lib/db-access";
-import { requireAuth } from "@/lib/api-helpers";
+import { requireAuth, withNoStore } from "@/lib/api-helpers";
 import { wantsLite, liteResponse } from "@/lib/lite-response";
 
 // GET: list the authenticated user's notifications.
 // userId is derived from the session — the `userId` query param is IGNORED (BOLA protection).
 // Pass ?lite=true to receive a compressed response (id/status/code/ts only) for weak networks.
-export async function GET(req: Request) {
+async function GETHandler(req: Request) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
 
@@ -21,7 +21,7 @@ export async function GET(req: Request) {
 }
 
 // PATCH: mark all of the authenticated user's notifications as read.
-export async function PATCH(req: Request) {
+async function PATCHHandler(req: Request) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
 
@@ -32,3 +32,7 @@ export async function PATCH(req: Request) {
   });
   return NextResponse.json({ ok: true });
 }
+
+
+export const GET = withNoStore(GETHandler);
+export const PATCH = withNoStore(PATCHHandler);

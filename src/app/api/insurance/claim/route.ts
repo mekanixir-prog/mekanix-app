@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getDbForLib } from "@/lib/db-access";
-import { requireAuth } from "@/lib/api-helpers";
+import { requireAuth, withNoStore } from "@/lib/api-helpers";
 import { requirePolicyOwner } from "@/lib/auth";
 import { IdempotencyConflictError, readIdempotencyKey, requestFingerprint } from "@/lib/idempotency";
 import { createInsuranceClaimAtomically, InsurancePolicyInactiveError } from "@/lib/insurance-claim-atomic";
@@ -8,7 +8,7 @@ import { maskFinancialFields } from "@/lib/money/financial-read-mask";
 
 // Claim + policy status are one atomic business operation. Notifications are
 // post-commit best-effort side effects and cannot change the claim result.
-export async function POST(req: Request) {
+async function POSTHandler(req: Request) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
 
@@ -125,3 +125,6 @@ export async function POST(req: Request) {
     throw error;
   }
 }
+
+
+export const POST = withNoStore(POSTHandler);

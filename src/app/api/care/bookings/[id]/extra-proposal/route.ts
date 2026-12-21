@@ -3,7 +3,7 @@
 import { NextResponse } from "next/server";
 import { CareRecordValidationError, readCareJsonRequest } from "@/lib/care-record-validation";
 import { getDbForLib } from "@/lib/db-access";
-import { requireAuth } from "@/lib/api-helpers";
+import { requireAuth, withNoStore } from "@/lib/api-helpers";
 import { maskFinancialFields } from "@/lib/money/financial-read-mask";
 import { getTechnicianFromSession } from "@/lib/auth";
 import { validateExtraProposalInput } from "@/lib/care-extra-pricing";
@@ -36,7 +36,7 @@ function optionalText(
   return { ok: true, value: value.trim() };
 }
 
-export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
+async function POSTHandler(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const db = await getDbForLib();
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
@@ -201,3 +201,6 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     throw error;
   }
 }
+
+
+export const POST = withNoStore(POSTHandler);

@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
 import { getDbForLib } from "@/lib/db-access";
-import { requireAuth } from "@/lib/api-helpers";
+import { requireAuth, withNoStore } from "@/lib/api-helpers";
 import { sumVerifiedPositiveIrrAmounts } from "@/lib/money/financial-read-mask";
 
 // GET /api/dashboard — platform-wide administrative analytics.
 // Admin-only: the response includes financial aggregates, technician-level
 // revenue/performance, and recent activity involving customer and technician names.
-export async function GET(req: Request) {
+async function GETHandler(req: Request) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
 
@@ -158,3 +158,6 @@ export async function GET(req: Request) {
     },
   });
 }
+
+
+export const GET = withNoStore(GETHandler);

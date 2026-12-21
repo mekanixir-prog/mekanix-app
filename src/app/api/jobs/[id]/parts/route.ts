@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getDbForLib } from "@/lib/db-access";
-import { requireAuth } from "@/lib/api-helpers";
+import { requireAuth, withNoStore } from "@/lib/api-helpers";
 import { requireJobParticipant, getTechnicianFromSession } from "@/lib/auth";
 import { getJobPartAmountError } from "@/lib/money/job-part-amount";
 import { maskFinancialFields } from "@/lib/money/financial-read-mask";
@@ -24,7 +24,7 @@ async function ensureAssignedTechOrAdmin(session: any, jobId: string) {
   return null;
 }
 
-export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
+async function POSTHandler(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
 
@@ -88,7 +88,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   }
 }
 
-export async function DELETE(req: Request, { params }: { params: Promise<{ id: string }> }) {
+async function DELETEHandler(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
 
@@ -127,3 +127,7 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
     throw error;
   }
 }
+
+
+export const POST = withNoStore(POSTHandler);
+export const DELETE = withNoStore(DELETEHandler);

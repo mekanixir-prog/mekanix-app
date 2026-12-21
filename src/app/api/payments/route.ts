@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getDbForLib } from "@/lib/db-access";
-import { requireAuth } from "@/lib/api-helpers";
+import { requireAuth, withNoStore } from "@/lib/api-helpers";
 import { rateLimitAsync, getClientId, RATE_LIMITS } from "@/lib/rate-limit";
 import { getInvoicePaymentAmountError } from "@/lib/money/payment-amount";
 import { maskFinancialFields } from "@/lib/money/financial-read-mask";
@@ -29,7 +29,7 @@ import { inspectLegacyPrepayEvidence } from "@/lib/prepay-reconciliation";
 //
 // MIGRATION: Uses getDbForLib() instead of direct db import.
 
-export async function POST(req: Request) {
+async function POSTHandler(req: Request) {
   if (process.env.NODE_ENV === "production") {
     return new NextResponse(null, { status: 404 });
   }
@@ -245,3 +245,6 @@ export async function POST(req: Request) {
   }
   return NextResponse.json(maskFinancialFields(pay as unknown as Record<string, unknown>, ["amount"], "currency"));
 }
+
+
+export const POST = withNoStore(POSTHandler);

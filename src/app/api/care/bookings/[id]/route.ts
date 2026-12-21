@@ -2,12 +2,12 @@
 // BOLA-protected via requireBookingParticipant: ADMIN / booking owner / assigned technician.
 import { NextResponse } from "next/server";
 import { getDbForLib } from "@/lib/db-access";
-import { requireAuth } from "@/lib/api-helpers";
+import { requireAuth, withNoStore } from "@/lib/api-helpers";
 import { requireBookingParticipant } from "@/lib/care-auth";
 import { maskFinancialFields } from "@/lib/money/financial-read-mask";
 
 // GET /api/care/bookings/[id] — booking details
-export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }) {
+async function GETHandler(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const db = await getDbForLib();
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
@@ -55,3 +55,6 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
   const maskedPricing = pricing ? maskFinancialFields(pricing, ["servicePrice", "visitPrice", "laborPrice", "partsPrice", "discount", "taxTotal", "total"], "currency") : pricing;
   return NextResponse.json({ ...maskedBooking, pricing: maskedPricing });
 }
+
+
+export const GET = withNoStore(GETHandler);

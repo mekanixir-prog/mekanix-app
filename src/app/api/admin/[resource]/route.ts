@@ -1,3 +1,4 @@
+import { withNoStore } from "@/lib/api-helpers";
 import { ADMIN_USER_SELECT } from "@/lib/user-select";
 import { NextResponse } from "next/server";
 import { getDbForLib } from "@/lib/db-access";
@@ -109,7 +110,7 @@ const HANDLERS: Record<string, (db: PrismaClient) => Promise<any[]>> = {
   },
 };
 
-export async function GET(req: Request, { params }: { params: Promise<{ resource: string }> }) {
+async function GETHandler(req: Request, { params }: { params: Promise<{ resource: string }> }) {
   const adminSession = await getAdminFromRequest(req);
   if (!adminSession) return NextResponse.json({ error: "احراز هویت مدیر الزامی است" }, { status: 401 });
 
@@ -120,3 +121,6 @@ export async function GET(req: Request, { params }: { params: Promise<{ resource
   const data = await handler(db);
   return NextResponse.json(data);
 }
+
+
+export const GET = withNoStore(GETHandler);

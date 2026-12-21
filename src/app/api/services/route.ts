@@ -18,12 +18,12 @@
 // "all my services" view should use this endpoint.
 
 import { NextResponse } from "next/server";
-import { requireAuth } from "@/lib/api-helpers";
+import { requireAuth, withNoStore } from "@/lib/api-helpers";
 import { getServicesForUser, getServiceStats } from "@/lib/service-unified";
 import { wantsLite, liteResponse } from "@/lib/lite-response";
 import { maskFinancialFields, maskInvoiceFinancialData } from "@/lib/money/financial-read-mask";
 
-export async function GET(req: Request) {
+async function GETHandler(req: Request) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
 
@@ -64,3 +64,6 @@ export async function GET(req: Request) {
   }));
   return NextResponse.json(liteResponse(maskedServices, lite));
 }
+
+
+export const GET = withNoStore(GETHandler);

@@ -1,7 +1,7 @@
 import { PARTICIPANT_USER_SELECT } from "@/lib/user-select";
 import { NextResponse } from "next/server";
 import { getDbForLib } from "@/lib/db-access";
-import { requireAuth } from "@/lib/api-helpers";
+import { requireAuth, withNoStore } from "@/lib/api-helpers";
 import { maskJobFinancialData } from "@/lib/money/financial-read-mask";
 import {
   assignServiceRequestAtomically,
@@ -22,7 +22,7 @@ const include = {
 // POST /api/service-requests/[id]/assign
 // Customer (owner) or admin assigns an eligible technician to an OPEN request.
 // The request claim, technician claim, and Job creation are one atomic operation.
-export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
+async function POSTHandler(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
 
@@ -157,3 +157,6 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
 
   return NextResponse.json(maskJobFinancialData(job));
 }
+
+
+export const POST = withNoStore(POSTHandler);

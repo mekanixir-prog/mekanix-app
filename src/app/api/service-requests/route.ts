@@ -1,7 +1,7 @@
 import { PARTICIPANT_USER_SELECT } from "@/lib/user-select";
 import { NextResponse } from "next/server";
 import { getDbForLib } from "@/lib/db-access";
-import { requireAuth } from "@/lib/api-helpers";
+import { requireAuth, withNoStore } from "@/lib/api-helpers";
 import { getCustomerFromSession, getTechnicianFromSession } from "@/lib/auth";
 import { IdempotencyConflictError, readIdempotencyKey, requestFingerprint } from "@/lib/idempotency";
 import { createServiceRequestAtomically, ServiceRequestVehicleError } from "@/lib/service-request-atomic";
@@ -24,7 +24,7 @@ const include = {
 
 // GET /api/service-requests
 // Customer sees own requests; technicians see assigned matches; admins see all.
-export async function GET(req: Request) {
+async function GETHandler(req: Request) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
 
@@ -67,7 +67,7 @@ export async function GET(req: Request) {
 
 // POST /api/service-requests
 // A customer must select a registered, in-scope vehicle before requesting service.
-export async function POST(req: Request) {
+async function POSTHandler(req: Request) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
   if (session.role !== "CUSTOMER" && session.role !== "ADMIN") {
@@ -229,3 +229,7 @@ export async function POST(req: Request) {
     throw error;
   }
 }
+
+
+export const GET = withNoStore(GETHandler);
+export const POST = withNoStore(POSTHandler);

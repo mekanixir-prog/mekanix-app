@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
 import { getDbForLib } from "@/lib/db-access";
-import { requireAuth } from "@/lib/api-helpers";
+import { requireAuth, withNoStore } from "@/lib/api-helpers";
 import { sanitizeInput, ALLOWED_FIELDS } from "@/lib/auth";
 import { maskFinancialFields } from "@/lib/money/financial-read-mask";
 
 // GET: list insurance policies for the authenticated user (+ their claims).
 // userId is derived from session — the `userId` query param is IGNORED (BOLA protection).
-export async function GET(req: Request) {
+async function GETHandler(req: Request) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
 
@@ -34,7 +34,7 @@ export async function GET(req: Request) {
 // POST: add a new insurance policy.
 // userId is derived from session — NEVER from request body.
 // Body is sanitized to only allow whitelisted insurance fields (mass-assignment protection).
-export async function POST(req: Request) {
+async function POSTHandler(req: Request) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
 
@@ -92,3 +92,7 @@ export async function POST(req: Request) {
   });
   return NextResponse.json(maskFinancialFields(policy, ["premiumAmount", "coverageAmount"]));
 }
+
+
+export const GET = withNoStore(GETHandler);
+export const POST = withNoStore(POSTHandler);

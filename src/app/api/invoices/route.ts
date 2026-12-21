@@ -1,7 +1,7 @@
 import { PARTICIPANT_USER_SELECT } from "@/lib/user-select";
 import { NextResponse } from "next/server";
 import { getDbForLib } from "@/lib/db-access";
-import { requireAuth } from "@/lib/api-helpers";
+import { requireAuth, withNoStore } from "@/lib/api-helpers";
 import { requireJobParticipant, getTechnicianFromSession } from "@/lib/auth";
 import { areJobPartPriceSourcesVerified, areTechnicianPriceSourcesVerified, isInvoicePricingPolicyApproved } from "@/lib/money/provenance";
 import { calculatePrice } from "@/lib/pricing";
@@ -26,7 +26,7 @@ const FULL_INCLUDE = {
 
 
 // GET: returns invoice by jobId. Caller must be a participant in the job (BOLA).
-export async function GET(req: Request) {
+async function GETHandler(req: Request) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
 
@@ -54,7 +54,7 @@ export async function GET(req: Request) {
 
 // POST: only the assigned technician or an admin may issue an invoice.
 // Amounts are calculated exclusively from persisted job/technician/parts data.
-export async function POST(req: Request) {
+async function POSTHandler(req: Request) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
 
@@ -367,3 +367,7 @@ export async function POST(req: Request) {
   }
   return NextResponse.json(maskInvoiceMoney(invoice));
 }
+
+
+export const GET = withNoStore(GETHandler);
+export const POST = withNoStore(POSTHandler);

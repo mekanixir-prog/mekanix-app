@@ -114,5 +114,16 @@ export async function validateBody<T>(
   return { ok: false, response: noStoreJson({ error: result.error.issues[0]?.message ?? "Invalid input" }, { status: 400 }) };
 }
 
+/**
+ * Wrap a private API route handler so every explicitly returned response
+ * (success, authorization failure, validation failure, or conflict) is
+ * marked non-cacheable. Preserve the handler's status, body, and other headers.
+ */
+export function withNoStore<TArgs extends unknown[], TResult extends Response>(
+  handler: (...args: TArgs) => TResult | Promise<TResult>,
+): (...args: TArgs) => Promise<TResult> {
+  return async (...args: TArgs) => noStoreResponse(await handler(...args));
+}
+
 // Re-export from auth for convenience
 export { getSessionFromRequest, type Session } from "./auth";

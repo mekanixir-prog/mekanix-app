@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
 import { getDbForLib } from "@/lib/db-access";
-import { requireAuth } from "@/lib/api-helpers";
+import { requireAuth, withNoStore } from "@/lib/api-helpers";
 import { sanitizeInput, ALLOWED_FIELDS, requireVehicleOwner } from "@/lib/auth";
 
 // GET: list maintenance schedules for the authenticated user's vehicles (or one vehicle).
 // customerId query param is IGNORED — derived from session (BOLA protection).
-export async function GET(req: Request) {
+async function GETHandler(req: Request) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
 
@@ -52,7 +52,7 @@ export async function GET(req: Request) {
 }
 
 // POST: create a new maintenance schedule for a vehicle owned by the caller.
-export async function POST(req: Request) {
+async function POSTHandler(req: Request) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
 
@@ -97,7 +97,7 @@ export async function POST(req: Request) {
 
 // PATCH: mark a schedule as done (resets lastDone, computes nextDue).
 // The schedule's vehicle must be owned by the caller.
-export async function PATCH(req: Request) {
+async function PATCHHandler(req: Request) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
 
@@ -140,3 +140,8 @@ export async function PATCH(req: Request) {
   });
   return NextResponse.json(updated);
 }
+
+
+export const GET = withNoStore(GETHandler);
+export const POST = withNoStore(POSTHandler);
+export const PATCH = withNoStore(PATCHHandler);

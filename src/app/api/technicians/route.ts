@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getDbForLib } from "@/lib/db-access";
-import { requireAuth } from "@/lib/api-helpers";
+import { requireAuth, withNoStore } from "@/lib/api-helpers";
 import { requireRole } from "@/lib/auth";
 import { maskFinancialFields } from "@/lib/money/financial-read-mask";
 import { rateLimitAsync, getClientId, RATE_LIMITS } from "@/lib/rate-limit";
@@ -24,7 +24,7 @@ const PUBLIC_USER_FIELDS = {
 
 // GET /api/technicians — public listing (no auth required).
 // Selects only safe fields (no password, no sensitive data).
-export async function GET(req: Request) {
+async function GETHandler(req: Request) {
   const clientId = getClientId(req);
   const limited = await rateLimitAsync(
     `technician-discovery:${clientId}`,
@@ -119,7 +119,7 @@ export async function GET(req: Request) {
 }
 
 // POST: create technician profile — ADMIN ONLY
-export async function POST(req: Request) {
+async function POSTHandler(req: Request) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
   const forbidden = requireRole(session, "ADMIN");
@@ -151,3 +151,7 @@ export async function POST(req: Request) {
   });
   return NextResponse.json(maskFinancialFields(tech, ["hourlyRate", "travelFeeBase", "inspectionFee", "inspectionFeeHeavy"]));
 }
+
+
+export const GET = withNoStore(GETHandler);
+export const POST = withNoStore(POSTHandler);

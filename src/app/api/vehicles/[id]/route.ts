@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getDbForLib } from "@/lib/db-access";
-import { requireAuth, validateBody } from "@/lib/api-helpers";
+import { requireAuth, validateBody, withNoStore } from "@/lib/api-helpers";
 import { isVehicleInSupportedScope } from "@/lib/vehicle-scope";
 import { vehicleUpdateSchema } from "@/lib/schemas/vehicle";
 import {
@@ -9,7 +9,7 @@ import {
   ALLOWED_FIELDS,
 } from "@/lib/auth";
 
-export async function DELETE(req: Request, { params }: { params: Promise<{ id: string }> }) {
+async function DELETEHandler(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
 
@@ -22,7 +22,7 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
   return NextResponse.json({ ok: true });
 }
 
-export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
+async function PATCHHandler(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
 
@@ -50,3 +50,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   const vehicle = await db.vehicle.update({ where: { id }, data: safe as any });
   return NextResponse.json(vehicle);
 }
+
+
+export const DELETE = withNoStore(DELETEHandler);
+export const PATCH = withNoStore(PATCHHandler);

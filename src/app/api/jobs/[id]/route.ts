@@ -1,7 +1,7 @@
 import { PARTICIPANT_USER_SELECT } from "@/lib/user-select";
 import { NextResponse } from "next/server";
 import { getDbForLib } from "@/lib/db-access";
-import { requireAuth } from "@/lib/api-helpers";
+import { requireAuth, withNoStore } from "@/lib/api-helpers";
 import { requireJobParticipant } from "@/lib/auth";
 import { maskJobFinancialData } from "@/lib/money/financial-read-mask";
 import { findLegacyPrepayEvidenceJobIds } from "@/lib/prepay-reconciliation";
@@ -17,7 +17,7 @@ const include = {
   tracking: { orderBy: { ts: "asc" } },
 } as const;
 
-export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
+async function GETHandler(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
 
@@ -34,3 +34,6 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     prepayEvidenceJobIds.has(job.id),
   ));
 }
+
+
+export const GET = withNoStore(GETHandler);
