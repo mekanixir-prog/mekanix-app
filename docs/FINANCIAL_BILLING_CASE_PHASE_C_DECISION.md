@@ -83,6 +83,8 @@ This decision document is not implementation completion. The branch remains non-
 - [x] Bound direct invoice issuance and the atomic Prisma/D1 Job-status invoice transition to the same BillingCase; both direct and Job-status D1 paths create the case, insert the invoice, and link them in one atomic batch, while Prisma uses a single transaction.
 - [x] Added unit tests for BillingCase ownership/race handling and D1 integration coverage for atomic BillingCase + invoice creation.
 - [x] Corrected direct invoice issuance so Invoice creation and BillingCase linking cannot commit separately; added route coverage asserting the Prisma transaction boundary.
+- [x] Added equivalent D1 and PostgreSQL database guards for BillingCase ownership/invoice linkage, receipt/customer/case consistency, same-case payment and advance applications, and append-only receipts/advances/applications/refunds.
+- [x] Extended the isolated D1 and PostgreSQL constraint probes with negative cross-customer, cross-case, wrong-purpose and immutable-record cases.
 - [x] Added D1 migration fixtures for legacy backfill and pre-invoice advance creation; added PostgreSQL tests for the pre-invoice advance → invoice-link lifecycle.
 - [x] Exact-head checks passed on `d4bc87b5cfd811574104782f2fa82e599e9a256a`: CI, Production Readiness, PostgreSQL Migration + Build, Cloudflare Worker, Docker Build/Compose/Health, browser E2E, real HTTP business flow, k6 smoke, OWASP ZAP baseline, PostgreSQL outage/fail-closed recovery, CodeQL and Secret Scan.
 - [ ] Full 10/50/100 VU load profile remains skipped; do not infer full-load capacity from the k6 smoke result.
