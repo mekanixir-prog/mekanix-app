@@ -39,7 +39,7 @@ The database schema provides foreign keys, restrictive deletion, unique identiti
 9. `BigInt` values are serialized as canonical decimal strings at JSON boundaries. Application-level safe-integer checks remain required where JavaScript numbers are used.
 10. No ordinary application path may update or delete receipt/application/refund evidence. Corrections must be represented by linked compensating records.
 
-The SQL migrations add CHECK constraints for positive amounts, the JavaScript safe-integer ceiling, IRR-only receipt currency, and the two allowed receipt purposes. Prisma's schema language does not express all of these CHECK constraints; they are intentionally provider-specific migration constraints and are covered by the local D1 probe. The PostgreSQL migration is exercised by the full PostgreSQL CI migration deployment.
+The SQL migrations add CHECK constraints for positive amounts, the JavaScript safe-integer ceiling, IRR-only receipt currency, the two allowed receipt purposes, nonblank provider/receipt/source-event/evidence identities, and nonblank idempotency/evidence keys on applications and confirmed refunds. NOT NULL alone is insufficient because it accepts empty or whitespace-only text. Prisma's schema language does not express all of these CHECK constraints; they are intentionally provider-specific migration constraints and are covered by the local D1 probe and PostgreSQL negative constraint suite.
 
 ## 4. Migration tracks
 
@@ -51,7 +51,7 @@ Both are additive. They create new tables and indexes only; they do not alter or
 ## 5. Verification
 
 - `scripts/test-financial-core-local-d1.sh` applies the exact committed SQLite migration to Wrangler's isolated local D1 database, using only minimal test-owned parent tables.
-- The D1 probe verifies BigInt-range integer storage, one-to-one advance creation, invoice-payment application, advance application, confirmed refund evidence, provider-scoped duplicate refund identity rejection, cross-provider refund-ID reuse, provider/refund pair validation, duplicate idempotency rejection, positive amount checks, safe-integer bound, IRR-only currency, receipt-purpose validation and foreign-key enforcement.
+- The D1 probe verifies BigInt-range integer storage, one-to-one advance creation, invoice-payment application, advance application, confirmed refund evidence, provider-scoped duplicate refund identity rejection, cross-provider refund-ID reuse, provider/refund pair validation, duplicate idempotency rejection, blank/whitespace-only receipt identities and evidence, blank application/refund idempotency and evidence keys, positive amount checks, safe-integer bound, IRR-only currency, receipt-purpose validation and foreign-key enforcement.
 - `.github/workflows/cloudflare-build.yml` runs this probe; it does not deploy.
 - PostgreSQL CI switches to the PostgreSQL schema, copies the complete PostgreSQL migration track and runs `prisma migrate deploy` against its ephemeral PostgreSQL 16 service before tests/build.
 - CI results are test evidence only. No production database, remote D1, real receipt, bank record or production row was accessed.
