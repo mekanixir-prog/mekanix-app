@@ -247,6 +247,24 @@ export function createZarinpalProviderForTesting(merchantId: string): {
   return createZarinpalProvider(merchantId);
 }
 
+/**
+ * Runtime access to the Zarinpal sandbox adapter only.
+ * This deliberately rejects Production and never switches to the live API host.
+ */
+export function getZarinpalSandboxProvider(
+  env: Record<string, string | undefined> = process.env,
+): { create: CreatePaymentFn; verify: VerifyPaymentFn } {
+  if (env.NODE_ENV === "production") {
+    throw new Error("Zarinpal sandbox adapter is disabled in Production");
+  }
+  if (env.PAYMENT_PROVIDER?.trim().toLowerCase() !== "zarinpal") {
+    throw new Error("Set PAYMENT_PROVIDER=zarinpal to enable the Zarinpal sandbox");
+  }
+  const merchantId = env.ZARINPAL_MERCHANT_ID?.trim();
+  if (!merchantId) throw new Error("ZARINPAL_MERCHANT_ID is required for sandbox requests");
+  return createZarinpalProvider(merchantId);
+}
+
 let currentCreate = simulatorCreate;
 let currentVerify = simulatorVerify;
 let initialized = false;
