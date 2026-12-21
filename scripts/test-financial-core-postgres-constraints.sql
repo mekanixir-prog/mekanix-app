@@ -361,6 +361,12 @@ BEGIN
     RAISE EXCEPTION 'Expected provider refund identity UNIQUE to reject duplicate';
   EXCEPTION WHEN unique_violation THEN NULL;
   END;
+  BEGIN
+    DELETE FROM "BillingCase" WHERE "id" = 'fin-core-ci-billing-case';
+    RAISE EXCEPTION 'Expected BillingCase immutable trigger to reject delete';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM <> 'BillingCase is immutable' THEN RAISE; END IF;
+  END;
 END
 $financial_core$;
 
