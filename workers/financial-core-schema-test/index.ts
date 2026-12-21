@@ -224,8 +224,8 @@ export default {
     );
     const foreignKeyRejected = await rejects(
       db, receiptSql,
-      "finance-test-orphan-receipt", "missing-customer", "finance-test-billing-case", "finance-test-invoice",
-      null, "INVOICE_PAYMENT", "test-provider", "provider-receipt-orphan",
+      "finance-test-orphan-receipt", "finance-test-customer", "finance-test-billing-case", null,
+      "missing-gateway-log", "CUSTOMER_ADVANCE", "test-provider", "provider-receipt-orphan",
       "source-event-orphan", 100, "IRR", "sha256:orphan",
     );
     const receiptWrongCaseRejected = await rejects(
