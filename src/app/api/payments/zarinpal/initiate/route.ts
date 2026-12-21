@@ -3,10 +3,10 @@ import { requireAuth } from "@/lib/api-helpers";
 import { getDbForLib } from "@/lib/db-access";
 import { readIdempotencyKey, requestFingerprint } from "@/lib/idempotency";
 import { toSafeIntegerIrr } from "@/lib/money/provenance";
+import { getClientId, rateLimitAsync, RATE_LIMITS } from "@/lib/rate-limit";
 import { getZarinpalSandboxProvider } from "@/lib/payment-provider";
 import { isZarinpalSandboxEnabled } from "@/lib/zarinpal-sandbox-guard";
 
-export const runtime = "nodejs";
 
 function json(body: unknown, status = 200) {
   return NextResponse.json(body, { status, headers: { "Cache-Control": "no-store" } });
@@ -22,6 +22,14 @@ export async function POST(req: Request) {
 
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
+
+  const rateLimit = await rateLimitAsync(
+    `zarinpal-initiate:${session.userId}:${getClientId(req)}`,
+    RATE_LIMITS.PAYMENT.max,
+    RATE_LIMITS.PAYMENT.windowMs,
+  );
+  if (rateLimit.unavailable) return json({ error: "سرویس محدودسازی درخواست موقتاً در دسترس نیست" }, 503);
+  if (!rateLimit.success) return json({ error: "درخواست‌های پرداخت بیش از حد مجاز است" }, 429);
 
   const idempotencyKey = readIdempotencyKey(req);
   if (!idempotencyKey) return json({ error: "هدر Idempotency-Key معتبر الزامی است" }, 400);
