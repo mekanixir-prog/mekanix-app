@@ -519,7 +519,7 @@ Wallet / WalletTransaction / WalletLedger فعلی، زیر‌دفتر کیف پ
 
 - PR [#296](https://github.com/mekanixir-prog/mekanix-app/pull/296)، شاخه `security/private-api-no-store-followup`، بر پایه شاخه #292 ایجاد شد.
 - Commit اجرایی اولیه: `39c966c7bbe83b60bad3f303db92901869219677`؛ تغییر سند و تست‌ها پس از آن نیز نیازمند اجرای مجدد Workflow روی SHA جدید هستند.
-- Helper مشترک `withNoStore` به `src/lib/api-helpers.ts` اضافه شد. این Wrapper تمام Responseهای صریحاً بازگردانده‌شده از Handler را با `Cache-Control: no-store` علامت‌گذاری می‌کند و Status، Body و سایر Headerها را حفظ می‌کند.
+- Helper مستقل `withNoStore` در `src/lib/no-store.ts` قرار گرفت تا Mockهای `api-helpers` در تست‌های Route به آن وابسته نشوند. این Wrapper تمام Responseهای صریحاً بازگردانده‌شده از Handler را با `Cache-Control: no-store` علامت‌گذاری می‌کند و Status، Body و سایر Headerها را حفظ می‌کند.
 - این Wrapper روی 57 فایل Route خصوصی/مدیریتی اعمال شد: Admin auth/resource، CARE، Dashboard، Gateway، Insurance، Invoice، Job، Maintenance، Mechanic Application، Message، Notification، Payment، Prepay، Referral، Review، Service Request، Service، Support، Technician، Vehicle، VIP و Wallet.
 - دو تست اضافه شد: رفتار Runtime خود Wrapper برای پاسخ موفق و خطا؛ و کنترل ایستا برای اطمینان از اینکه هر 57 Route، تمام Methodهای Exportشده خود را با Wrapper ثبت کرده‌اند.
 - مسیرهای OTP/Session/Admin Login در #294 و مسیرهای منتخب CARE در #295 عمداً دوباره تغییر داده نشدند.

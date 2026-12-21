@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getDbForLib } from "@/lib/db-access";
-import { requireAuth, withNoStore } from "@/lib/api-helpers";
+import { requireAuth } from "@/lib/api-helpers";
+import { withNoStore } from "@/lib/no-store";
 
 // GET /api/care/bookings/status?key=...
 // Read-only proof used by the offline reconciliation center. A booking row

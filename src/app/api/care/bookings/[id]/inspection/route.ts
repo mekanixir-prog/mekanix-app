@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getDbForLib } from "@/lib/db-access";
-import { requireAuth, withNoStore } from "@/lib/api-helpers";
+import { requireAuth } from "@/lib/api-helpers";
+import { withNoStore } from "@/lib/no-store";
 import { requireBookingParticipant, requireAssignedTechnician } from "@/lib/care-auth";
 import { getTechnicianFromSession } from "@/lib/auth";
 import { CareRecordConflictError, CareRecordIdempotencyConflictError, CareRecordNotFoundError, upsertCareInspectionAtomically } from "@/lib/care-record-atomic";

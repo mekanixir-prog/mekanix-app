@@ -1,7 +1,8 @@
 import { isPaymentSimulatorRouteEnabled } from "@/lib/payment-simulator-guard";
 import { NextResponse } from "next/server";
 import { getDbForLib } from "@/lib/db-access";
-import { requireAuth, withNoStore } from "@/lib/api-helpers";
+import { requireAuth } from "@/lib/api-helpers";
+import { withNoStore } from "@/lib/no-store";
 import { isSafeStoredIrrAmount } from "@/lib/money/financial-read-mask";
 
 // VIP-only local simulator initiation.

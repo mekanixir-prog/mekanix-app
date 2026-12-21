@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { getDbForLib } from "@/lib/db-access";
 import { maskFinancialFields } from "@/lib/money/financial-read-mask";
-import { requireAuth, withNoStore } from "@/lib/api-helpers";
+import { requireAuth } from "@/lib/api-helpers";
+import { withNoStore } from "@/lib/no-store";
 
 // Get the current active VIP subscription — userId derived from JWT session
 async function GETHandler(req: Request) {

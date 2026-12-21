@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { requireAuth, withNoStore } from "@/lib/api-helpers";
+import { requireAuth } from "@/lib/api-helpers";
+import { withNoStore } from "@/lib/no-store";
 
 /**
  * Prepayment is intentionally unavailable until the verified receipt,

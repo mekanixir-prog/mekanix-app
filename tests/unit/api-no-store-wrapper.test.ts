@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { NextResponse } from "next/server";
-import { withNoStore } from "@/lib/api-helpers";
+import { withNoStore } from "@/lib/no-store";
 
 describe("withNoStore", () => {
   it("marks successful responses no-store without changing body, status, or other headers", async () => {

@@ -65,7 +65,7 @@ const PRIVATE_API_ROUTES = [
 describe("private API no-store coverage", () => {
   it.each(PRIVATE_API_ROUTES)("%s wraps every exported route method", (route) => {
     const source = readFileSync(resolve(process.cwd(), route), "utf8");
-    expect(source).toMatch(/import\s*\{[^}]*\bwithNoStore\b[^}]*\}\s*from\s*["']@\/lib\/api-helpers["']/);
+    expect(source).toMatch(/import\s*\{[^}]*\bwithNoStore\b[^}]*\}\s*from\s*["']@\/lib\/no-store["']/);
     const exportedMethods = [...source.matchAll(/export const (GET|POST|PUT|PATCH|DELETE|OPTIONS|HEAD) = withNoStore\(/g)]
       .map((match) => match[1]);
     expect(exportedMethods.length).toBeGreaterThan(0);

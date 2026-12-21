@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getDbForLib } from "@/lib/db-access";
-import { requireAuth, validateBody, withNoStore } from "@/lib/api-helpers";
+import { requireAuth, validateBody } from "@/lib/api-helpers";
+import { withNoStore } from "@/lib/no-store";
 import { isVehicleInSupportedScope } from "@/lib/vehicle-scope";
 import { vehicleUpdateSchema } from "@/lib/schemas/vehicle";
 import {

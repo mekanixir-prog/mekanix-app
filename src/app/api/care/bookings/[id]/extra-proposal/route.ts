@@ -3,7 +3,8 @@
 import { NextResponse } from "next/server";
 import { CareRecordValidationError, readCareJsonRequest } from "@/lib/care-record-validation";
 import { getDbForLib } from "@/lib/db-access";
-import { requireAuth, withNoStore } from "@/lib/api-helpers";
+import { requireAuth } from "@/lib/api-helpers";
+import { withNoStore } from "@/lib/no-store";
 import { maskFinancialFields } from "@/lib/money/financial-read-mask";
 import { getTechnicianFromSession } from "@/lib/auth";
 import { validateExtraProposalInput } from "@/lib/care-extra-pricing";

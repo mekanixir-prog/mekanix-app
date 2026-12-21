@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getDbForLib } from "@/lib/db-access";
-import { requireAuth, withNoStore } from "@/lib/api-helpers";
+import { requireAuth } from "@/lib/api-helpers";
+import { withNoStore } from "@/lib/no-store";
 import { sumVerifiedPositiveIrrAmounts } from "@/lib/money/financial-read-mask";
 
 // GET /api/dashboard — platform-wide administrative analytics.

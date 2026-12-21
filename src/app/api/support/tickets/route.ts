@@ -1,7 +1,8 @@
 import { ADMIN_USER_SELECT, PARTICIPANT_USER_SELECT } from "@/lib/user-select";
 import { NextResponse } from "next/server";
 import { getDbForLib } from "@/lib/db-access";
-import { requireAuth, withNoStore } from "@/lib/api-helpers";
+import { requireAuth } from "@/lib/api-helpers";
+import { withNoStore } from "@/lib/no-store";
 import { sanitizeInput, ALLOWED_FIELDS } from "@/lib/auth";
 
 // GET: list tickets for the authenticated user (or all for admin).

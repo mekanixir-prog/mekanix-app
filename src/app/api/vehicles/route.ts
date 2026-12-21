@@ -1,7 +1,8 @@
 import { PARTICIPANT_USER_SELECT } from "@/lib/user-select";
 import { NextResponse } from "next/server";
 import { getDbForLib } from "@/lib/db-access";
-import { requireAuth, validateBody, withNoStore } from "@/lib/api-helpers";
+import { requireAuth, validateBody } from "@/lib/api-helpers";
+import { withNoStore } from "@/lib/no-store";
 import { getCustomerFromSession, sanitizeInput, ALLOWED_FIELDS } from "@/lib/auth";
 import { vehicleCreateSchema } from "@/lib/schemas";
 

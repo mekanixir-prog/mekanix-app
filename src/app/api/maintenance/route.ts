@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getDbForLib } from "@/lib/db-access";
-import { requireAuth, withNoStore } from "@/lib/api-helpers";
+import { requireAuth } from "@/lib/api-helpers";
+import { withNoStore } from "@/lib/no-store";
 import { sanitizeInput, ALLOWED_FIELDS, requireVehicleOwner } from "@/lib/auth";
 
 // GET: list maintenance schedules for the authenticated user's vehicles (or one vehicle).

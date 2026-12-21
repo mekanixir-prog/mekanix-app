@@ -22,7 +22,8 @@
 // /api/care/bookings/[id] routes continue to work unchanged.
 
 import { NextResponse } from "next/server";
-import { requireAuth, withNoStore } from "@/lib/api-helpers";
+import { requireAuth } from "@/lib/api-helpers";
+import { withNoStore } from "@/lib/no-store";
 import { getServiceById } from "@/lib/service-unified";
 import { getTechnicianFromSession } from "@/lib/auth";
 import { maskFinancialFields, maskInvoiceFinancialData } from "@/lib/money/financial-read-mask";

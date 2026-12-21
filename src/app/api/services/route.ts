@@ -18,7 +18,8 @@
 // "all my services" view should use this endpoint.
 
 import { NextResponse } from "next/server";
-import { requireAuth, withNoStore } from "@/lib/api-helpers";
+import { requireAuth } from "@/lib/api-helpers";
+import { withNoStore } from "@/lib/no-store";
 import { getServicesForUser, getServiceStats } from "@/lib/service-unified";
 import { wantsLite, liteResponse } from "@/lib/lite-response";
 import { maskFinancialFields, maskInvoiceFinancialData } from "@/lib/money/financial-read-mask";
