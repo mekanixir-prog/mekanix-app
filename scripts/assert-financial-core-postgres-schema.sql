@@ -32,7 +32,6 @@ BEGIN
     AND column_name = 'amountIrr'
     AND table_name IN (
       'PaymentAttempt',
-      'PaymentAttempt',
       'PaymentReceipt',
       'InvoicePaymentApplication',
       'AdvanceApplication',
@@ -69,6 +68,7 @@ BEGIN
   WHERE n.nspname = 'public'
     AND c.contype = 'c'
     AND t.relname IN (
+      'PaymentAttempt',
       'PaymentReceipt',
       'InvoicePaymentApplication',
       'AdvanceApplication',
