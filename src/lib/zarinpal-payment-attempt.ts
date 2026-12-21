@@ -41,7 +41,7 @@ export async function recordZarinpalVerifiedReceiptAtomically(
   if (d1) {
     const now = input.verifiedAt.toISOString();
     const updateAttempt = d1.prepare(
-      'UPDATE "PaymentAttempt" SET "status" = \'VERIFIED\', "providerReferenceId" = ?, "verificationEvidenceHash" = ?, "verifiedAt" = COALESCE("verifiedAt", ?), "callbackReceivedAt" = COALESCE("callbackReceivedAt", ?), "updatedAt" = ? ' +
+      'UPDATE "PaymentAttempt" SET "status" = \'VERIFIED\', "activeInvoiceId" = NULL, "providerReferenceId" = ?, "verificationEvidenceHash" = ?, "verifiedAt" = COALESCE("verifiedAt", ?), "callbackReceivedAt" = COALESCE("callbackReceivedAt", ?), "updatedAt" = ? ' +
       'WHERE "orderId" = ? AND "provider" = \'ZARINPAL\' AND "providerAuthority" = ? AND "amountIrr" = ? AND "currency" = \'IRR\' AND "financialUnitStatus" = \'VERIFIED_IRR\' ' +
       'AND ("status" IN (\'REDIRECT_READY\', \'CALLBACK_RECEIVED\', \'VERIFYING\', \'REVIEW_REQUIRED\') OR ("status" = \'VERIFIED\' AND "providerReferenceId" = ?))'
     ).bind(
@@ -123,6 +123,7 @@ export async function recordZarinpalVerifiedReceiptAtomically(
       },
       data: {
         status: "VERIFIED",
+        activeInvoiceId: null,
         providerReferenceId: input.providerReferenceId,
         verificationEvidenceHash: input.verificationEvidenceHash,
         verifiedAt: input.verifiedAt,
