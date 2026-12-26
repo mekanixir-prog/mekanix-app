@@ -45,7 +45,7 @@ function int(v: unknown, name: string, min: number, max: number): number {
   return v;
 }
 export function validatePricingRateCard(value: unknown): Omit<PricingRateCard, "schemaVersion" | "version" | "currency" | "displayCurrency" | "effectiveAt" | "updatedAt" | "updatedBy"> {
-  if (!isRecord(value) || !isRecord(value.fees) || !isRecord(value.serviceFeesIrr) || !isRecord(value.tax) || !isRecord(value.commission) || !isRecord(value.vip) || !isRecord(value.discounts)) throw new TypeError("ساختار نرخ‌نامه نامعتبر است");
+  if (!isRecord(value) || ("currency" in value && value.currency !== "IRR") || ("displayCurrency" in value && value.displayCurrency !== "IRR") || !isRecord(value.fees) || !isRecord(value.serviceFeesIrr) || !isRecord(value.tax) || !isRecord(value.commission) || !isRecord(value.vip) || !isRecord(value.discounts)) throw new TypeError("ساختار نرخ‌نامه نامعتبر است");
   const codes: ServiceCode[] = ["diagnostic","electrical","cooling","brakes","periodic","engine_minor","engine_major","transmission","hydraulic","undercarriage"];
   const fees = {} as PricingRateCard["fees"];
   const serviceFeesIrr = {} as PricingRateCard["serviceFeesIrr"];
@@ -102,6 +102,7 @@ export async function getPricingRateCard(): Promise<PricingRateCard> {
   try { parsed = JSON.parse(row.value); } catch { throw new Error("نرخ‌نامه ذخیره‌شده خراب است؛ محاسبه قیمت متوقف شد"); }
   if (!isRecord(parsed) || !isRecord(parsed.current)) throw new Error("ساختار نرخ‌نامه ذخیره‌شده نامعتبر است");
   const current = parsed.current;
+  if (current.currency !== "IRR" || current.displayCurrency !== "IRR") throw new Error("واحد نرخ‌نامه ذخیره‌شده صریحاً IRR نیست؛ قیمت‌گذاری متوقف شد");
   const clean = validatePricingRateCard(current);
   return {
     ...clean, schemaVersion: 1, version: int(current.version, "version", 1, 1_000_000),
