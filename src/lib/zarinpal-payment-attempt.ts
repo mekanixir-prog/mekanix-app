@@ -73,12 +73,16 @@ export async function recordZarinpalVerifiedReceiptAtomically(
       input.providerReferenceId, input.verificationEvidenceHash,
     );
 
-    await d1.batch([updateAttempt, insertReceipt, assertReceipt]);
+    const batchResults = await d1.batch([updateAttempt, insertReceipt, assertReceipt]);
+    const receiptInsertChanges = batchResults[1]?.meta?.changes;
+    if (typeof receiptInsertChanges !== "number") {
+      throw new Error("Unable to determine whether the Zarinpal receipt was newly inserted or replayed");
+    }
     const receipt = await d1.prepare(
       'SELECT "id" FROM "PaymentReceipt" WHERE "paymentAttemptId" = (SELECT "id" FROM "PaymentAttempt" WHERE "orderId" = ?)'
     ).bind(input.orderId).first<{ id: string }>();
     if (!receipt?.id) throw new Error("Verified Zarinpal receipt was not persisted");
-    return { receiptId: receipt.id, alreadyRecorded: false };
+    return { receiptId: receipt.id, alreadyRecorded: receiptInsertChanges === 0 };
   }
 
   return db.$transaction(async (tx) => {
