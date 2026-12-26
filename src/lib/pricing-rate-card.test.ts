@@ -12,7 +12,7 @@ describe("MEKANIX editable rate card", () => {
     expect(normalizeVehicleAssetClass("EXCAVATOR")).toBe("heavy");
   });
   it("accepts the complete baseline", () => { expect(validatePricingRateCard(editable()).emergencySurchargeBps).toBe(3000); });
-  it("rejects fractional and negative IRR values", () => {
+  it("rejects an explicitly non-IRR unit instead of relabeling its amounts", () => {\n    expect(() => validatePricingRateCard({ ...editable(), currency: "TOMAN" })).toThrow();\n    expect(() => validatePricingRateCard({ ...editable(), displayCurrency: "TOMAN" })).toThrow();\n  });\n  it("rejects fractional and negative IRR values", () => {
     expect(() => validatePricingRateCard({ ...editable(), fees: { ...editable().fees, passenger: { ...editable().fees.passenger, visitBaseIrr: 1.5 } } })).toThrow();
     expect(() => validatePricingRateCard({ ...editable(), fees: { ...editable().fees, heavy: { ...editable().fees.heavy, perKmIrr: -1 } } })).toThrow();
   });
