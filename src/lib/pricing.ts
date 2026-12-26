@@ -81,6 +81,7 @@ export function isExtraDistanceBillingApproved(
 
 
 export interface PricingInput {
+  /** @deprecated ServicePackage.basePrice is not authoritative; the IRR rate card owns service labor pricing. */
   packageId?: string;
   vehicleType: string; // CAR, TRUCK, EXCAVATOR, etc.
   /** Explicit fixed-fee service code; no implicit category fallback is allowed. */
@@ -106,7 +107,7 @@ export interface PricingBreakdown {
   taxRate: number;
   taxTotal: number;
   total: number;
-  currency: string;
+  currency: "IRR";
   pricingVersion: string;
   breakdown: {
     laborRate: number;
@@ -152,13 +153,6 @@ export async function calculatePrice(input: PricingInput): Promise<PricingBreakd
     throw new Error("VIP does not discount repairs or parts; periodic-visit benefits are applied by the booking flow");
   }
 
-  const db = await getDbForLib();
-  let packageBasePrice = new Decimal(0);
-  if (input.packageId) {
-    const pkg = await db.servicePackage.findUnique({ where: { id: input.packageId } });
-    if (pkg?.basePrice != null) packageBasePrice = new Decimal(pkg.basePrice.toString());
-  }
-
   const card = await getPricingRateCard();
   const assetClass = normalizeVehicleAssetClass(input.vehicleType);
   const serviceCode = input.serviceCode;
@@ -193,7 +187,6 @@ export async function calculatePrice(input: PricingInput): Promise<PricingBreakd
   const taxTotal = card.tax.enabled ? subtotal.mul(card.tax.rateBps).div(10_000) : new Decimal(0);
   const total = subtotal.add(taxTotal);
 
-  void packageBasePrice;
   return {
     labor: round(labor),
     parts: round(parts),
