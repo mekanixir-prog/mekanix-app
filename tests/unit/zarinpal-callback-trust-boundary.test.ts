@@ -107,7 +107,8 @@ describe("Zarinpal callback browser-status trust boundary", () => {
         }),
       }),
     );
-    const lastUpdate = mocks.updateMany.mock.calls.at(-1)?.[0];
+    const updateCalls = mocks.updateMany.mock.calls;
+    const lastUpdate = updateCalls[updateCalls.length - 1]?.[0];
     expect(lastUpdate.data).not.toHaveProperty("activeInvoiceId");
   });
 
