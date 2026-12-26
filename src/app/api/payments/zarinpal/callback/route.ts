@@ -21,7 +21,6 @@ export async function GET(req: Request) {
   const url = new URL(req.url);
   const orderId = url.searchParams.get("orderId")?.trim() ?? "";
   const authority = url.searchParams.get("Authority")?.trim() ?? "";
-  const providerStatus = url.searchParams.get("Status")?.trim().toUpperCase() ?? "";
   if (!orderId || !authority || orderId.length > 128 || authority.length > 128) {
     return json({ error: "پارامترهای بازگشت درگاه معتبر نیستند", code: "CALLBACK_INVALID" }, 400);
   }
@@ -45,17 +44,14 @@ export async function GET(req: Request) {
     });
   }
 
-  if (providerStatus !== "OK") {
-    await db.paymentAttempt.updateMany({
-      where: { id: attempt.id, status: { in: ["REDIRECT_READY", "CALLBACK_RECEIVED"] } },
-      data: { status: "CANCELLED", activeInvoiceId: null, callbackReceivedAt: new Date(), failureCode: "CUSTOMER_CANCELLED" },
-    });
-    return json({ ok: true, status: "CANCELLED", orderId });
-  }
+  // The browser-controlled Status query parameter is never authoritative.
+  // Even when it says NOK, verify the persisted Authority and amount with
+  // Zarinpal server-to-server before changing any financial state or releasing
+  // the invoice attempt slot. A failed/unknown verification remains reviewable.
 
   const callbackAt = new Date();
   const claimed = await db.paymentAttempt.updateMany({
-    where: { id: attempt.id, status: "REDIRECT_READY", providerAuthority: authority },
+    where: { id: attempt.id, status: { in: ["REDIRECT_READY", "REVIEW_REQUIRED"] }, providerAuthority: authority },
     data: { status: "CALLBACK_RECEIVED", callbackReceivedAt: callbackAt },
   });
   if (claimed.count === 0) {
