@@ -160,6 +160,24 @@ describe("dispatch — haversineKm produces correct distances", () => {
 
     expect(result[0].distance).toBe(0);
   });
+
+  it("excludes technicians with missing or invalid GPS instead of fabricating customer-location coordinates", async () => {
+    mockTechnicians.mockResolvedValue([
+      mkTech({ id: "tech_missing", lat: null, lng: null }),
+      mkTech({ id: "tech_partial", lat: null, lng: PICKUP.lng }),
+      mkTech({ id: "tech_invalid", lat: 100, lng: PICKUP.lng }),
+      mkTech({ id: "tech_known", lat: PICKUP.lat + 0.01, lng: PICKUP.lng }),
+    ]);
+
+    const result = await findBestTechnicians({
+      lat: PICKUP.lat,
+      lng: PICKUP.lng,
+      requiredSkills: [],
+    });
+
+    expect(result.map((candidate) => candidate.technicianId)).toEqual(["tech_known"]);
+    expect(result[0].distance).toBeGreaterThan(0);
+  });
 });
 
 describe("dispatch — estimateEta returns reasonable minutes", () => {

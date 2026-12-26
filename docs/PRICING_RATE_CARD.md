@@ -1,0 +1,71 @@
+# MEKANIX Editable IRR Rate Card
+
+The product owner approved the initial rate-card baseline in Issue #99 on 2026-11-04. That issue recorded the figures in Toman for admin presentation and specified integer-IRR persistence at 10 IRR per Toman. On 2026-12-05 the owner clarified that all MEKANIX monetary input, storage, calculation, API contracts, and Persian display must use integer IRR directly. The IRR figures below are the existing canonical stored equivalents already present in `DEFAULT_PRICING_RATE_CARD`; this change does not alter those numeric values or run a conversion over stored data. Each save creates a new version and retains the previous 20 versions.
+
+## Approved dispatch and inspection baseline (integer IRR)
+| Item | Foreign passenger | Heavy machinery |
+|---|---:|---:|
+| Base dispatch | 5,000,000 | 20,000,000 |
+| Inspection / diagnosis | 6,000,000 | 20,000,000 |
+| Included distance | 10 km | 10 km |
+| Additional distance | 100,000/km | 300,000/km |
+
+## Approved fixed labor baseline (integer IRR; parts excluded)
+| Service | Passenger | Heavy |
+|---|---:|---:|
+| Diagnostics | 8,000,000 | 35,000,000 |
+| Electrical / wiring | 12,000,000 | 30,000,000 |
+| Cooling | 12,000,000 | 40,000,000 |
+| Brakes / suspension | 15,000,000 | 50,000,000 |
+| Periodic service | 18,000,000 | 50,000,000 |
+| Minor engine repair | 25,000,000 | 60,000,000 |
+| Major engine repair | 80,000,000 | 180,000,000 |
+| Transmission | 60,000,000 | 120,000,000 |
+| Hydraulic system | Not applicable | 80,000,000 |
+| Undercarriage / chassis | Not applicable | 90,000,000 |
+
+Emergency surcharge is 30% of fixed labor only. Parts are separately quoted and require customer approval. Unlisted/uncertain repairs require a separate technician proposal and customer approval.
+
+## Commercial guardrails
+- Passenger rates apply only to supported foreign vehicles; Iran Khodro and Saipa remain excluded.
+- Heavy equipment has a separate rate card (truck, bus, excavator, loader, bulldozer, grader, agricultural and industrial machinery). The customer-facing heavy-machine selector omits generic OTHER; registration, update, CARE booking, service requests, and pricing reject OTHER/unknown classes until a supported class and rate are explicitly added.
+- Tax is disabled at 0% until tax treatment and taxable base are confirmed.
+- Platform commission is disabled at 0%; it is separate from technician wages and must not be deducted before settlement policy approval.
+- Approved annual VIP baseline: 18,000,000 IRR passenger / 60,000,000 IRR heavy, four periodic visits per year. It covers dispatch and inspection only; repairs, parts, and extra-distance travel are excluded. VIP remains disabled until the payment/subscription lifecycle is ready.
+- Manual discount cap: 10%, subject to admin authorization and audit.
+- No ambiguous legacy seed values are reused or re-labelled. Existing historical financial records remain unverified.
+- A new rate version applies only to new price calculations; existing orders retain their frozen PricingSnapshot.
+- The numeric baseline in this document is owner-approved through Issue #99 and matches the existing integer-IRR rate-card values. The owner’s 2026-12-05 decision changes the unit shown and entered, not the approved economic amounts. Regional calibration may inform a later version, which must be versioned and separately approved. Production remains disabled until a persisted IRR rate card exists and `MEKANIX_PRICING_IRR_APPROVED=true` is deliberately set.
+- Customer CARE quote is served by authenticated POST /api/care/bookings/quote, checks vehicle ownership, and uses the same rate-card engine as booking. The booking request carries the quoted rate-card version; if it changes before submission, booking returns 409 and requires a refreshed quote.
+- Extra-distance estimation uses the earliest job-scoped tracking point and currently computes Haversine straight-line distance × 1.3, rounded up; this is not a routing-provider measurement. Production extra-kilometre charges are disabled by default and require the separate `MEKANIX_EXTRA_DISTANCE_IRR_APPROVED=true` gate after explicit owner approval of this method or deployment of a verified routing provider. Until then, only the base dispatch fee is charged, even when a tracking estimate exists. If no job tracking point exists, only the base dispatch fee is charged in all environments.
+- Admin editor: /admin-panel/pricing. API: GET/PUT /api/admin-panel/pricing. Storage: PlatformSetting key mekanix.pricing.rate-card.v1. Each rate-change attempt is written to AuditLog before the setting is saved; if the audit write fails, the save is blocked with HTTP 503.
+- Production calculation remains fail-closed until MEKANIX_PRICING_IRR_APPROVED=true and a persisted rate-card record exists; production never falls back to the illustrative in-code defaults. Live payment, commission settlement, tax, and VIP activation remain separate release gates.
+
+External market reference only: Sanjagh mobile-mechanic price listing (September 1405) reported figures in Toman. This reference is not used as the approved MEKANIX IRR rate card.
+
+## Canonical pricing ownership and integration boundaries
+
+The following ownership rules apply to all new pricing work:
+
+1. **Customer-facing tariff source:** `mekanix.pricing.rate-card.v1` is the versioned source for dispatch, inspection, included distance, extra-distance tariff, fixed labor by supported asset/service class, and the approved annual VIP price baseline. The pricing engine in `src/lib/pricing.ts` consumes this rate card. CARE quote and booking must continue to use that same server-side engine; no client-side copy of tariff values is authoritative.
+2. **Currency contract:** every price input, stored tariff, calculated line, quote, invoice line, receipt, and report is a safe integer IRR amount. A decimal Prisma column is a legacy storage type, not a different currency scale. Do not divide or multiply a stored amount by 10, and do not reinterpret historical values without row-level provenance evidence.
+3. **Commercial policy is not a second tariff:** `mekanix.commercial-policy.v1` is a separate, versioned policy record for tax classification, commission rules, settlement, withdrawals, and related controls. Its current preview endpoint is explicitly non-executable. Its percentage defaults are draft preview values, not approval to charge tax or commission, and it must not change customer quote totals or move money.
+4. **Duplicate-field containment:** the rate-card schema currently still contains dormant tax/commission/VIP/discount policy fields while the commercial-policy schema contains overlapping policy fields. Do not activate or independently edit overlapping fields as competing authorities. Tax, commission, VIP activation, and settlement remain disabled. A compatibility-aware schema cleanup must first trace every reader, writer, API, snapshot, and test; then establish one owner per field and migrate consumers without changing approved tariff numbers or historical records.
+5. **Immutable quote/invoice pricing:** every accepted quote/order must retain the exact rate-card version and integer-IRR line breakdown used at calculation time. A later rate-card edit applies only to new calculations. Existing invoices and snapshots are never silently repriced.
+6. **No unapproved commercial assumptions:** do not activate tax, commission, discounts, extra-distance charges, VIP billing, payout timing, or cancellation/refund charges merely because a field or admin control exists. Use the existing explicit approval gates and owner-approved versioned policy.
+7. **Required consolidation tests:** prove identical IRR totals for CARE quote, booking, job/invoice pricing, admin preview, customer invoice, technician view, and exported reports for the same asset/service/rate-card version; reject Toman-labelled or fractional/unsafe monetary inputs; prove rate-card version changes affect only new quotes; and prove no hidden factor-of-10 conversion exists.
+
+### Current audit note — 2026-12-26
+
+- The shared rate-card engine and Persian IRR formatter are present on the candidate branch.
+- CARE quote explicitly calls the shared `calculatePrice` engine.
+- The legacy pricing module header contained an obsolete statement that amounts were “toman × 10”; that documentation has been corrected to state the integer-IRR contract. No numeric tariff, stored record, schema, or production setting was changed by that correction.
+- The rate card and commercial policy remain separate versioned records. The overlapping dormant fields are a consolidation task, not permission to enable any of them.
+- Production pricing still requires a persisted owner-approved rate card and its explicit environment gate. The in-code defaults are not a production fallback.
+
+### Additional source-of-price findings — 2026-12-26
+
+- The VIP payment initiation path currently reads `VipPlan.priceIrr`, while the rate card separately stores annual passenger/heavy VIP prices. These are two potential VIP price authorities. VIP remains disabled; before enabling it, decide whether the plan catalog is the authoritative SKU/term price or whether plans must be generated from the rate card, then remove the competing source and test the payment snapshot against the chosen authority.
+- `calculatePrice` previously read `ServicePackage.basePrice` and discarded it. That no-op database read has been removed; fixed service labor continues to come only from the versioned IRR rate card. The public `packageId` field remains deprecated for compatibility and does not change the calculation.
+- Invoice creation currently requires verified technician legacy fee fields as a provenance gate, but the fixed labor amount itself is calculated from the shared rate card. Do not use the legacy technician fee fields as an alternate invoice price source; their future role in technician compensation must be handled separately in the settlement design.
+

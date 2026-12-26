@@ -88,16 +88,24 @@ echo "Triggering scheduled event..."
 trigger_scheduled
 sleep 1
 
-assert_sql "SELECT CASE WHEN balance=10000 AND pendingBalance=0 THEN 'PASS' ELSE 'FAIL' END AS assertion FROM Wallet WHERE id='wallet-release-staging-wallet';" "PASS"
-assert_sql "SELECT CASE WHEN status='AVAILABLE' THEN 'PASS' ELSE 'FAIL' END AS assertion FROM WalletTransaction WHERE id='wallet-release-staging-txn';" "PASS"
-assert_sql "SELECT CASE WHEN COUNT(*)=1 THEN 'PASS' ELSE 'FAIL' END AS assertion FROM WalletLedger WHERE idempotencyKey='wallet-release:wallet-release-staging-txn:LEDGER';" "PASS"
+# The current safety contract intentionally pauses scheduled release while
+# legacy PREPAY rows lack verified receipts and invoice-credit settlement.
+# A scheduled tick must therefore leave the synthetic matured row untouched.
+assert_sql "SELECT CASE WHEN balance=0 AND pendingBalance=10000 THEN 'PASS' ELSE 'FAIL' END AS assertion FROM Wallet WHERE id='wallet-release-staging-wallet';" "PASS"
+assert_sql "SELECT CASE WHEN status='PENDING' THEN 'PASS' ELSE 'FAIL' END AS assertion FROM WalletTransaction WHERE id='wallet-release-staging-txn';" "PASS"
+assert_sql "SELECT CASE WHEN COUNT(*)=1 THEN 'PASS' ELSE 'FAIL' END AS assertion FROM WalletLedger WHERE idempotencyKey='wallet-release-staging:wallet-release-staging-txn:HOLD';" "PASS"
+assert_sql "SELECT CASE WHEN COUNT(*)=0 THEN 'PASS' ELSE 'FAIL' END AS assertion FROM WalletLedger WHERE idempotencyKey='wallet-release:wallet-release-staging-txn:LEDGER';" "PASS"
 assert_sql "SELECT CASE WHEN COUNT(*)=0 THEN 'PASS' ELSE 'FAIL' END AS assertion FROM WalletReleaseGuard;" "PASS"
+assert_sql "SELECT CASE WHEN COUNT(*)=0 THEN 'PASS' ELSE 'FAIL' END AS assertion FROM WalletReleaseWorkerState;" "PASS"
 
-echo "Triggering a second scheduled event to prove no duplicate RELEASE row..."
+echo "Triggering a second scheduled event to prove the pause remains idempotent..."
 trigger_scheduled
 sleep 1
-assert_sql "SELECT CASE WHEN balance=10000 AND pendingBalance=0 THEN 'PASS' ELSE 'FAIL' END AS assertion FROM Wallet WHERE id='wallet-release-staging-wallet';" "PASS"
-assert_sql "SELECT CASE WHEN COUNT(*)=1 THEN 'PASS' ELSE 'FAIL' END AS assertion FROM WalletLedger WHERE idempotencyKey='wallet-release:wallet-release-staging-txn:LEDGER';" "PASS"
+assert_sql "SELECT CASE WHEN balance=0 AND pendingBalance=10000 THEN 'PASS' ELSE 'FAIL' END AS assertion FROM Wallet WHERE id='wallet-release-staging-wallet';" "PASS"
+assert_sql "SELECT CASE WHEN status='PENDING' THEN 'PASS' ELSE 'FAIL' END AS assertion FROM WalletTransaction WHERE id='wallet-release-staging-txn';" "PASS"
+assert_sql "SELECT CASE WHEN COUNT(*)=1 THEN 'PASS' ELSE 'FAIL' END AS assertion FROM WalletLedger WHERE idempotencyKey='wallet-release-staging:wallet-release-staging-txn:HOLD';" "PASS"
+assert_sql "SELECT CASE WHEN COUNT(*)=0 THEN 'PASS' ELSE 'FAIL' END AS assertion FROM WalletLedger WHERE idempotencyKey='wallet-release:wallet-release-staging-txn:LEDGER';" "PASS"
 assert_sql "SELECT CASE WHEN COUNT(*)=0 THEN 'PASS' ELSE 'FAIL' END AS assertion FROM WalletReleaseGuard;" "PASS"
+assert_sql "SELECT CASE WHEN COUNT(*)=0 THEN 'PASS' ELSE 'FAIL' END AS assertion FROM WalletReleaseWorkerState;" "PASS"
 
-echo "✅ Actual scheduled Worker released one escrow transaction in local D1; replay created no duplicate ledger row."
+echo "✅ Scheduled Worker remains paused in local D1; no wallet, ledger, guard or cursor state changed."

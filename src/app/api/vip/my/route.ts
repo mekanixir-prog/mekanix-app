@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server";
 import { getDbForLib } from "@/lib/db-access";
+import { maskFinancialFields } from "@/lib/money/financial-read-mask";
 import { requireAuth } from "@/lib/api-helpers";
+import { withNoStore } from "@/lib/no-store";
 
 // Get the current active VIP subscription — userId derived from JWT session
-export async function GET(req: Request) {
+async function GETHandler(req: Request) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
 
@@ -23,5 +25,8 @@ export async function GET(req: Request) {
     orderBy: { createdAt: "desc" },
   });
 
-  return NextResponse.json({ subscription });
+  return NextResponse.json({ subscription: subscription ? { ...subscription, plan: maskFinancialFields(subscription.plan, ["priceIrr"]) } : subscription });
 }
+
+
+export const GET = withNoStore(GETHandler);

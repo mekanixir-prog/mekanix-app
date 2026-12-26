@@ -1,12 +1,13 @@
 import { NextResponse } from "next/server";
 import { getDbForLib } from "@/lib/db-access";
 import { requireAuth } from "@/lib/api-helpers";
+import { withNoStore } from "@/lib/no-store";
 
 // GET /api/care/bookings/status?key=...
 // Read-only proof used by the offline reconciliation center. A booking row
 // alone is not enough: its frozen pricing snapshot and creation event must
 // also be present and linked to the same booking.
-export async function GET(req: Request) {
+async function GETHandler(req: Request) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
 
@@ -63,3 +64,6 @@ export async function GET(req: Request) {
     booking: { id: booking.id, code: booking.code },
   });
 }
+
+
+export const GET = withNoStore(GETHandler);

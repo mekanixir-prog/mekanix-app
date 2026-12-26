@@ -509,3 +509,9 @@ The latest fully completed five-workflow checkpoint at commit `89ffc8674c8e788b1
 ## Owner decision update — 2026-11-03
 
 The product owner approved canonical integer IRR for all persisted accounting values and Toman-only display conversion (10 IRR = 1 Toman). The API findings above remain valid: the approval does not retroactively validate upstream values or make the current invoice, prepay, CARE, parts, wallet, or withdrawal writers safe. Each writer must enforce the approved unit and safe-integer contract before persistence or money movement. CARE may retain a separately named Toman input only with strict integer validation and exactly one conversion at its boundary. Payment and prepay simulators remain non-production only; the live payment attempt, verified callback, ledger fulfillment and payout reconciliation lifecycle is still incomplete.
+
+## CARE proposal unit correction — 2026-12-05
+
+The prior API-flow table describes the old Toman-facing CARE proposal contract and is superseded by PR #246. The API now accepts integer IRR directly; the server does not multiply by ten. The atomic writer persists the validated IRR amount, and the customer-facing display uses the shared Rial formatter. The exported Zod schema has also been aligned with the route's safe-integer IRR rules and supported enums.
+
+The numeric regression fixtures retain the original approved economic value while changing the input denomination to IRR. This unit correction does not rewrite existing proposal rows, prove the provenance of legacy records, authorize payment/settlement, or close Issue #81.

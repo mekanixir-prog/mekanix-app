@@ -6,16 +6,17 @@
 // We must resolve the Technician record via getTechnicianFromSession before filtering.
 import { NextResponse } from "next/server";
 import { getDbForLib } from "@/lib/db-access";
-import { requireAuth } from "@/lib/api-helpers";
+import { noStoreJson, noStoreResponse, requireAuth } from "@/lib/api-helpers";
 import { getTechnicianFromSession } from "@/lib/auth";
+import { maskFinancialFields } from "@/lib/money/financial-read-mask";
 
 export async function GET(req: Request) {
   const db = await getDbForLib();
   const session = await requireAuth(req);
-  if (session instanceof NextResponse) return session;
+  if (session instanceof NextResponse) return noStoreResponse(session);
 
   if (session.role !== "TECHNICIAN" && session.role !== "ADMIN") {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "این بخش فقط برای مکانیک‌ها قابل دسترسی است" },
       { status: 403 }
     );
@@ -27,7 +28,7 @@ export async function GET(req: Request) {
   if (session.role === "TECHNICIAN") {
     const technician = await getTechnicianFromSession(session);
     if (!technician) {
-      return NextResponse.json(
+      return noStoreJson(
         { error: "پروفایل مکانیک یافت نشد" },
         { status: 403 }
       );
@@ -60,5 +61,5 @@ export async function GET(req: Request) {
     },
     orderBy: { createdAt: "desc" },
   });
-  return NextResponse.json(missions);
+  return noStoreJson(missions.map((mission) => ({ ...mission, package: mission.package ? maskFinancialFields(mission.package, ["basePrice"]) : mission.package })));
 }

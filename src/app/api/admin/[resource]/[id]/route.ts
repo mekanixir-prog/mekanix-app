@@ -1,3 +1,4 @@
+import { withNoStore } from "@/lib/no-store";
 import { ADMIN_USER_SELECT } from "@/lib/user-select";
 import { NextResponse } from "next/server";
 import { getDbForLib } from "@/lib/db-access";
@@ -6,7 +7,7 @@ import { sanitizeInput, ALLOWED_FIELDS, FORBIDDEN_FIELDS } from "@/lib/auth";
 import { writeAuditLog } from "@/lib/admin-api";
 import { updateWithdrawalAtomically } from "@/lib/withdrawal-admin-atomic";
 import { isValidIranianSheba } from "@/lib/iranian-iban";
-import { getWithdrawalRecordIrrError } from "@/lib/money/withdrawal-record-provenance";
+import { isSafeStoredIrrAmount, maskFinancialFields, markFinancialRecordUnverifiedWhenFieldsChanged, TECHNICIAN_FEE_FIELDS } from "@/lib/money/financial-read-mask";
 
 // Mass-assignment protection: define per-resource whitelists.
 const RESOURCE_ALLOWED_FIELDS: Record<string, readonly string[]> = {
@@ -30,10 +31,8 @@ const VALID_USER_STATUSES = ["ACTIVE", "SUSPENDED", "PENDING"] as const;
 // Valid Payment status values, matching PaymentStatus enum.
 const VALID_PAYMENT_STATUSES = ["PENDING", "SUCCEEDED", "FAILED", "REFUNDED"] as const;
 
-// SEC-4: helper to wrap writeAuditLog in try/catch so audit failure never
-// blocks the mutation. Audit logs are best-effort — they MUST NOT break the
-// admin workflow (otherwise operators couldn't fix data when the audit
-// pipeline is degraded).
+// Post-mutation outcome records are best-effort: once a write has committed,
+// an audit outage cannot safely be represented as though the mutation rolled back.
 async function safeAudit(opts: {
   session: { adminId: string; username: string; role: string };
   action: string;
@@ -50,7 +49,27 @@ async function safeAudit(opts: {
   }
 }
 
-export async function PATCH(req: Request, { params }: { params: Promise<{ resource: string; id: string }> }) {
+// Sensitive admin mutations must have a durable attempt record before the
+// database write. If the audit store is unavailable, the mutation fails closed.
+async function requiredAuditAttempt(opts: {
+  session: { adminId: string; username: string; role: string };
+  action: string;
+  entity: string;
+  entityId?: string;
+  before?: unknown;
+  after?: unknown;
+  req?: Request;
+}): Promise<boolean> {
+  try {
+    await writeAuditLog({ ...opts, strict: true });
+    return true;
+  } catch (error) {
+    console.error(`[required audit attempt failed] ${opts.action}`, error);
+    return false;
+  }
+}
+
+async function PATCHHandler(req: Request, { params }: { params: Promise<{ resource: string; id: string }> }) {
   // Cookie-authenticated admin mutations must carry a same-origin signal.
   // Bearer-token AdminApp requests remain supported because this guard only
   // applies when the dedicated admin session cookie is present.
@@ -65,6 +84,18 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ resour
 
   const { resource, id } = await params;
 
+  // Payment status requires the verified provider/refund and ledger lifecycle.
+  // This generic CRUD endpoint cannot safely perform that reconciliation.
+  if (resource === "payments") {
+    return NextResponse.json(
+      {
+        error: "تغییر وضعیت پرداخت از این مسیر پشتیبانی نمی‌شود؛ ابتدا باید گردش بازپرداخت و تطبیق درگاه پیاده‌سازی شود",
+        code: "PAYMENT_STATUS_REQUIRES_RECONCILIATION",
+      },
+      { status: 409 },
+    );
+  }
+
   let body: Record<string, any>;
   try {
     const parsed: unknown = await req.json();
@@ -78,7 +109,9 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ resour
 
   // S3 FIX: validate user.status BEFORE stripping FORBIDDEN_FIELDS.
   const requestedUserStatus = body.status;
+  const requestedTechnicianVerified = body.verified;
   const requestedWithdrawalStatus = body.status;
+  const requestedPaymentStatus = body.status;
   const requestedWithdrawalAdminNotes = body.adminNotes;
   const requestedWithdrawalReference = body.transactionReference;
   if (resource === "customers" && requestedUserStatus !== undefined) {
@@ -93,9 +126,14 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ resour
     }
   }
 
-  // Mass-assignment: strip forbidden fields (defense in depth)
+  if (resource === "technicians" && requestedTechnicianVerified !== undefined && typeof requestedTechnicianVerified !== "boolean") {
+    return NextResponse.json({ error: "وضعیت تأیید تکنسین نامعتبر است" }, { status: 400 });
+  }
+
+  // Mass-assignment: strip forbidden fields. Technician verification is the
+  // only deliberate exception; it is admin-only and audited before mutation.
   for (const key of Object.keys(body)) {
-    if (FORBIDDEN_FIELDS.has(key)) {
+    if (FORBIDDEN_FIELDS.has(key) && !(resource === "technicians" && key === "verified")) {
       delete body[key];
     }
   }
@@ -106,9 +144,43 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ resour
   if (resource === "technicians") {
     const allowed = RESOURCE_ALLOWED_FIELDS.technicians ?? ALLOWED_FIELDS.technician;
     const safe = sanitizeInput(body, allowed);
-    // SEC-4: snapshot BEFORE the update for audit log.
+    // Capture the exact row before any sensitive change and fail closed if
+    // the record is missing or its required audit attempt cannot be persisted.
     const before = await db.technician.findUnique({ where: { id } });
-    result = await db.technician.update({ where: { id }, data: safe as any, include: { user: { select: ADMIN_USER_SELECT } } });
+    if (!before) return NextResponse.json({ error: "تکنسین پیدا نشد" }, { status: 404 });
+
+    const feeFieldsChanged = TECHNICIAN_FEE_FIELDS.some((field) => safe[field] !== undefined);
+    const verificationChanged = typeof safe.verified === "boolean" && safe.verified !== before.verified;
+    if (verificationChanged && !(await requiredAuditAttempt({
+      session: adminSession,
+      action: "ATTEMPT_CHANGE_TECHNICIAN_VERIFICATION",
+      entity: "technician",
+      entityId: id,
+      before: { id: before.id, verified: before.verified },
+      after: { id, verified: safe.verified },
+      req,
+    }))) {
+      return NextResponse.json(
+        { error: "ثبت سابقه حسابرسی ممکن نیست؛ تغییر تأیید تکنسین انجام نشد", code: "ADMIN_AUDIT_UNAVAILABLE" },
+        { status: 503 },
+      );
+    }
+    if (feeFieldsChanged && !(await requiredAuditAttempt({
+      session: adminSession,
+      action: "ATTEMPT_UPDATE_TECHNICIAN_FEES",
+      entity: "technician",
+      entityId: id,
+      before,
+      after: safe,
+      req,
+    }))) {
+      return NextResponse.json(
+        { error: "ثبت سابقه حسابرسی ممکن نیست؛ تغییر نرخ تکنسین انجام نشد", code: "ADMIN_AUDIT_UNAVAILABLE" },
+        { status: 503 },
+      );
+    }
+
+    result = await db.technician.update({ where: { id }, data: markFinancialRecordUnverifiedWhenFieldsChanged(safe, TECHNICIAN_FEE_FIELDS) as any, include: { user: { select: ADMIN_USER_SELECT } } });
     await safeAudit({ session: adminSession, action: "UPDATE_TECHNICIAN", entity: "technician", entityId: id, before, after: result, req });
   } else if (resource === "customers") {
     // Allow direct updates to customer record (company, taxId) — but block userId
@@ -127,11 +199,27 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ resour
           where: { id: customer.userId },
           select: { id: true, status: true },
         });
+        if (!userBefore) {
+          return NextResponse.json({ error: "حساب کاربر مرتبط با مشتری پیدا نشد" }, { status: 404 });
+        }
+        if (!(await requiredAuditAttempt({
+          session: adminSession,
+          action: "ATTEMPT_CHANGE_USER_STATUS",
+          entity: "user",
+          entityId: customer.userId,
+          before: userBefore,
+          after: { id: customer.userId, status: requestedUserStatus },
+          req,
+        }))) {
+          return NextResponse.json(
+            { error: "ثبت سابقه حسابرسی ممکن نیست؛ تغییر وضعیت کاربر انجام نشد", code: "ADMIN_AUDIT_UNAVAILABLE" },
+            { status: 503 },
+          );
+        }
         await db.user.update({
           where: { id: customer.userId },
           data: { status: requestedUserStatus as (typeof VALID_USER_STATUSES)[number] },
         });
-        // SEC-4: audit log the user status change (best-effort).
         await safeAudit({
           session: adminSession,
           action: "CHANGE_USER_STATUS",
@@ -152,7 +240,23 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ resour
     const safe = sanitizeInput(body, allowed);
     // SEC-4: snapshot BEFORE.
     const before = await db.serviceCategory.findUnique({ where: { id } });
-    result = await db.serviceCategory.update({ where: { id }, data: safe as any });
+    if (!before) return NextResponse.json({ error: "دسته‌بندی خدمات پیدا نشد" }, { status: 404 });
+    const priceChanged = safe.basePrice !== undefined;
+    if (priceChanged && !(await requiredAuditAttempt({
+      session: adminSession,
+      action: "ATTEMPT_UPDATE_CATEGORY_BASE_PRICE",
+      entity: "serviceCategory",
+      entityId: id,
+      before,
+      after: { basePrice: safe.basePrice },
+      req,
+    }))) {
+      return NextResponse.json(
+        { error: "ثبت سابقه حسابرسی ممکن نیست؛ تغییر قیمت پایه انجام نشد", code: "ADMIN_AUDIT_UNAVAILABLE" },
+        { status: 503 },
+      );
+    }
+    result = await db.serviceCategory.update({ where: { id }, data: { ...safe, ...(priceChanged ? { financialUnitStatus: "UNVERIFIED" } : {}) } as any });
     await safeAudit({ session: adminSession, action: "UPDATE_CATEGORY", entity: "serviceCategory", entityId: id, before, after: result, req });
   } else if (resource === "reviews") {
     const allowed = RESOURCE_ALLOWED_FIELDS.reviews ?? ALLOWED_FIELDS.review;
@@ -174,28 +278,27 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ resour
     const before = await db.withdrawalRequest.findUnique({
       where: { id },
       select: {
-        id: true, code: true, walletId: true, amount: true, method: true,
+        id: true, code: true, walletId: true, amount: true, financialUnitStatus: true, method: true,
         status: true, requestedAt: true, processedAt: true, reviewerId: true,
         adminNotes: true, txnId: true, shebaNumber: true,
-        wallet: { select: { technician: { select: { userId: true } } } },
+        wallet: { select: { financialUnitStatus: true, technician: { select: { userId: true } } } },
       },
     });
     if (!before) return NextResponse.json({ error: "درخواست برداشت پیدا نشد" }, { status: 404 });
 
-    // WithdrawalRequest has no persisted currency/provenance field. Existing
-    // rows may predate the IRR-only contract, so no admin approval, refund or
-    // payout may move money until all historical withdrawal units are reconciled.
-    const withdrawalIrrError = getWithdrawalRecordIrrError(Number(before.amount));
-    if (withdrawalIrrError === "WITHDRAWAL_IRR_PROVENANCE_UNVERIFIED") {
+    // A currency label or environment flag cannot substitute for the
+    // row-level attestation. No admin approval/refund/payout may move an
+    // unverified or unsafe withdrawal amount.
+    if (before.financialUnitStatus !== "VERIFIED_IRR" || !isSafeStoredIrrAmount(before.amount)) {
       return NextResponse.json(
-        { error: "سوابق برداشت هنوز از نظر واحد ریال تطبیق و تأیید نشده‌اند", code: withdrawalIrrError },
+        { error: "سوابق برداشت هنوز از نظر منشأ و واحد ریال تأیید نشده‌اند", code: "WITHDRAWAL_FINANCIAL_PROVENANCE_UNVERIFIED" },
         { status: 503 },
       );
     }
-    if (withdrawalIrrError === "WITHDRAWAL_AMOUNT_NOT_INTEGER_IRR") {
+    if (before.wallet.financialUnitStatus !== "VERIFIED_IRR") {
       return NextResponse.json(
-        { error: "مبلغ این برداشت عدد صحیح ریالی معتبر نیست؛ ابتدا باید سابقه مالی اصلاح و تطبیق شود", code: withdrawalIrrError },
-        { status: 409 },
+        { error: "وضعیت مالی کیف پول برای عملیات برداشت تأیید نشده است", code: "WALLET_FINANCIAL_PROVENANCE_UNVERIFIED" },
+        { status: 503 },
       );
     }
 
@@ -220,6 +323,26 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ resour
           { status: 409 }
         );
       }
+    }
+
+    // Financial state transitions require a durable audit record before
+    // touching the wallet/request. A degraded audit store must fail closed.
+    try {
+      await writeAuditLog({
+        session: adminSession,
+        action: `ATTEMPT_WITHDRAWAL_${action}`,
+        entity: "withdrawalRequest",
+        entityId: id,
+        before,
+        after: { requestedStatus: action, adminNotes, payoutReference },
+        req,
+        strict: true,
+      });
+    } catch {
+      return NextResponse.json(
+        { error: "ثبت سابقه حسابرسی ممکن نیست؛ عملیات برداشت انجام نشد", code: "WITHDRAWAL_AUDIT_UNAVAILABLE" },
+        { status: 503 },
+      );
     }
 
     const changed = await updateWithdrawalAtomically(db, {
@@ -278,7 +401,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ resour
     const allowed = RESOURCE_ALLOWED_FIELDS.payments ?? ALLOWED_FIELDS.review;
     const safe = sanitizeInput(body, allowed);
     // Validate payment status if provided
-    if (typeof body.status === "string" && !(VALID_PAYMENT_STATUSES as readonly string[]).includes(body.status)) {
+    if (typeof requestedPaymentStatus === "string" && !(VALID_PAYMENT_STATUSES as readonly string[]).includes(requestedPaymentStatus)) {
       return NextResponse.json(
         { error: `status باید یکی از ${VALID_PAYMENT_STATUSES.join("، ")} باشد` },
         { status: 400 }
@@ -286,10 +409,24 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ resour
     }
     // SEC-4: snapshot BEFORE.
     const before = await db.payment.findUnique({ where: { id } });
+    if (!before) return NextResponse.json({ error: "پرداخت یافت نشد" }, { status: 404 });
+    if (requestedPaymentStatus !== undefined) {
+      return NextResponse.json(
+        { error: "تغییر وضعیت پرداخت از ویرایش عمومی مدیر مجاز نیست؛ همهٔ انتقال‌ها باید از چرخهٔ پرداختِ دارای مدرک معتبر عبور کنند", code: "PAYMENT_STATUS_REQUIRES_VERIFIED_LIFECYCLE" },
+        { status: 409 },
+      );
+    }
     result = await db.payment.update({ where: { id }, data: safe as any });
     await safeAudit({ session: adminSession, action: "UPDATE_PAYMENT", entity: "payment", entityId: id, before, after: result, req });
   } else {
     return NextResponse.json({ error: "Unsupported resource" }, { status: 400 });
   }
+  if (resource === "technicians") result = maskFinancialFields(result, ["hourlyRate", "travelFeeBase", "inspectionFee", "inspectionFeeHeavy"]);
+  if (resource === "categories") result = maskFinancialFields(result, ["basePrice"]);
+  if (resource === "withdrawals") result = maskFinancialFields(result, ["amount"]);
+  if (resource === "payments") result = maskFinancialFields(result, ["amount"], "currency");
   return NextResponse.json(result);
 }
+
+
+export const PATCH = withNoStore(PATCHHandler);

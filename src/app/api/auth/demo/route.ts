@@ -1,3 +1,4 @@
+import { withNoStore } from "@/lib/no-store";
 import { NextResponse } from "next/server";
 import { getDbForLib } from "@/lib/db-access";
 import { AUTH_USER_SELECT } from "@/lib/user-select";
@@ -18,7 +19,7 @@ const TECHNICIAN_INCLUDE = {
   serviceAreas: true,
 } as const;
 
-export async function GET() {
+async function GETHandler() {
   // Hard block in production — no DB access at all. Return a bare 404 so an
   // attacker can't even fingerprint the route (no JSON body, no headers
   // beyond the default NextResponse ones).
@@ -41,3 +42,6 @@ export async function GET() {
   const admin = await db.user.findFirst({ where: { role: "ADMIN" }, select: AUTH_USER_SELECT });
   return NextResponse.json({ CUSTOMER: customer, TECHNICIAN: technician, ADMIN: admin });
 }
+
+
+export const GET = withNoStore(GETHandler);

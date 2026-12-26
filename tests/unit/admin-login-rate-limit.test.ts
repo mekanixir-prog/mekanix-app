@@ -1,5 +1,6 @@
 // @vitest-environment node
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createHmac } from "node:crypto";
 
 const mocks = vi.hoisted(() => ({
   rateLimit: vi.fn(),
@@ -57,6 +58,10 @@ beforeEach(() => {
   mocks.audit.mockResolvedValue(undefined);
 });
 
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
 describe("admin login distributed rate limiting", () => {
   it("fails closed with 503 before touching the admin database when the IP bucket is unavailable", async () => {
     mocks.rateLimit.mockResolvedValueOnce({ success: false, resetMs: 900_000, unavailable: true });
@@ -85,6 +90,32 @@ describe("admin login distributed rate limiting", () => {
     expect(accountBucket).not.toContain("operator");
     expect(mocks.ensureDefaultAdmin).toHaveBeenCalledTimes(1);
     expect(mocks.verifyPassword).toHaveBeenCalledWith("secret", "hash");
+  });
+
+  it("uses the dedicated admin secret for a keyed account bucket", async () => {
+    const secret = "test-admin-rate-limit-secret-32-bytes";
+    vi.stubEnv("ADMIN_JWT_SECRET", secret);
+
+    const response = await POST(request({ emailOrUsername: "operator@mekanix.ir", password: "secret" }));
+
+    expect(response.status).toBe(200);
+    const accountBucket = mocks.rateLimit.mock.calls[1][0] as string;
+    const expected = createHmac("sha256", secret)
+      .update("operator@mekanix.ir")
+      .digest("hex");
+    expect(accountBucket).toBe(`admin-login:account:${expected}`);
+  });
+
+  it("fails closed in production when the dedicated admin secret is missing", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("ADMIN_JWT_SECRET", "");
+
+    const response = await POST(request({ emailOrUsername: "operator@mekanix.ir", password: "secret" }));
+
+    expect(response.status).toBe(503);
+    expect(mocks.rateLimit).toHaveBeenCalledTimes(1);
+    expect(mocks.ensureDefaultAdmin).not.toHaveBeenCalled();
+    expect(mocks.findAdmin).not.toHaveBeenCalled();
   });
 
   it("returns 429 when the account-specific bucket is exhausted", async () => {
