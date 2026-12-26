@@ -49,6 +49,19 @@ describe("admin pricing rate-card compare-and-set", () => {
     mocks.updateMany.mockResolvedValue({ count: 0 });
   });
 
+  it("rejects a rate-card write without explicit IRR metadata", async () => {
+    const { currency: _currency, displayCurrency: _displayCurrency, ...missingUnit } = DEFAULT_PRICING_RATE_CARD;
+    const request = new Request("http://localhost/api/admin-panel/pricing", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ rateCard: missingUnit, expectedVersion: 1 }),
+    });
+    const response = await PUT(request);
+    expect(response.status).toBe(400);
+    expect(mocks.findUnique).not.toHaveBeenCalled();
+    expect(mocks.updateMany).not.toHaveBeenCalled();
+  });
+
   it("uses the original row as the CAS predicate and rejects a concurrent update", async () => {
     const request = new Request("http://localhost/api/admin-panel/pricing", {
       method: "PUT",
