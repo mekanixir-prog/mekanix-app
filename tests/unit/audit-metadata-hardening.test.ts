@@ -50,6 +50,8 @@ describe("audit metadata hardening", () => {
     const value = redactAuditSnapshot({
       status: "ACTIVE",
       technicianUserId: "tech-user-1",
+      customerUserId: "customer-user-1",
+      adminUserId: "admin-user-1",
       phoneNumber: "+989120000000",
       nationalCode: "0012345678",
       shebaNumber: "IR-secret",
@@ -63,11 +65,13 @@ describe("audit metadata hardening", () => {
 
     expect(value).toMatchObject({
       status: "ACTIVE",
-      technicianUserId: "tech-user-1",
       first: { label: "safe" },
       second: { label: "safe" },
       largeInteger: "9007199254740993",
     });
+    expect(value).not.toHaveProperty("technicianUserId");
+    expect(value).not.toHaveProperty("customerUserId");
+    expect(value).not.toHaveProperty("adminUserId");
     expect(value).not.toHaveProperty("phoneNumber");
     expect(value).not.toHaveProperty("nationalCode");
     expect(value).not.toHaveProperty("shebaNumber");

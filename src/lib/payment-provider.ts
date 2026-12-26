@@ -1,8 +1,9 @@
 // MEKANIX — Payment Gateway Abstraction
 //
-// Provider adapters only. They remain disabled until the persisted payment
-// lifecycle, server-side pricing, callback verification and idempotent
-// fulfillment are connected end-to-end. Amounts passed to providers are IRR.
+// The Zarinpal adapter is exposed only through the dedicated guarded Sandbox
+// PaymentAttempt routes. The generic provider selector remains simulator-only;
+// live activation waits for the full financial lifecycle and pre-release review.
+// Amounts passed to providers are integer IRR.
 
 export interface PaymentRequest {
   amount: number;
@@ -247,6 +248,24 @@ export function createZarinpalProviderForTesting(merchantId: string): {
   return createZarinpalProvider(merchantId);
 }
 
+/**
+ * Runtime access to the Zarinpal sandbox adapter only.
+ * This deliberately rejects Production and never switches to the live API host.
+ */
+export function getZarinpalSandboxProvider(
+  env: Record<string, string | undefined> = process.env,
+): { create: CreatePaymentFn; verify: VerifyPaymentFn } {
+  if (env.NODE_ENV !== "development" && env.NODE_ENV !== "test") {
+    throw new Error("Zarinpal sandbox adapter requires an explicit development or test runtime");
+  }
+  if (env.PAYMENT_PROVIDER?.trim().toLowerCase() !== "zarinpal") {
+    throw new Error("Set PAYMENT_PROVIDER=zarinpal to enable the Zarinpal sandbox");
+  }
+  const merchantId = env.ZARINPAL_MERCHANT_ID?.trim();
+  if (!merchantId) throw new Error("ZARINPAL_MERCHANT_ID is required for sandbox requests");
+  return createZarinpalProvider(merchantId);
+}
+
 let currentCreate = simulatorCreate;
 let currentVerify = simulatorVerify;
 let initialized = false;
@@ -264,7 +283,7 @@ export function initPaymentProvider(): void {
   const provider = process.env.PAYMENT_PROVIDER?.toLowerCase().trim();
   if (provider && provider !== "simulator") {
     throw new Error(
-      `Payment provider "${provider}" is not enabled yet. Complete sandbox certification and route integration before selecting a real provider.`
+      `Generic provider selection remains simulator-only. Zarinpal Sandbox is available only through the guarded PaymentAttempt routes; live activation is deferred.`
     );
   }
 

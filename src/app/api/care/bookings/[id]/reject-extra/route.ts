@@ -3,6 +3,7 @@ import { CareRecordValidationError, readCareJsonRequest } from "@/lib/care-recor
 import { maskFinancialFields } from "@/lib/money/financial-read-mask";
 import { getDbForLib } from "@/lib/db-access";
 import { requireAuth } from "@/lib/api-helpers";
+import { withNoStore } from "@/lib/no-store";
 import {
   requireBookingOwner,
   isValidTransition,
@@ -13,7 +14,7 @@ import {
   decideCareExtraApprovalAtomically,
 } from "@/lib/care-extra-approval-atomic";
 
-export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
+async function POSTHandler(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
   const { id } = await ctx.params;
@@ -90,3 +91,6 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     throw error;
   }
 }
+
+
+export const POST = withNoStore(POSTHandler);

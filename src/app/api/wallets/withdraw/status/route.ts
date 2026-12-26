@@ -1,11 +1,12 @@
 import { NextResponse } from "next/server";
 import { getDbForLib } from "@/lib/db-access";
 import { requireAuth } from "@/lib/api-helpers";
+import { withNoStore } from "@/lib/no-store";
 import { getTechnicianFromSession } from "@/lib/auth";
 import { isSafeStoredIrrAmount, maskFinancialFields } from "@/lib/money/financial-read-mask";
 
 // Read-only reconciliation lookup. It never creates or mutates a wallet/request.
-export async function GET(req: Request) {
+async function GETHandler(req: Request) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
   if (session.role !== "TECHNICIAN") {
@@ -129,3 +130,6 @@ export async function GET(req: Request) {
     },
   });
 }
+
+
+export const GET = withNoStore(GETHandler);

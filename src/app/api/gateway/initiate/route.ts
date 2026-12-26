@@ -2,12 +2,13 @@ import { isPaymentSimulatorRouteEnabled } from "@/lib/payment-simulator-guard";
 import { NextResponse } from "next/server";
 import { getDbForLib } from "@/lib/db-access";
 import { requireAuth } from "@/lib/api-helpers";
+import { withNoStore } from "@/lib/no-store";
 import { isSafeStoredIrrAmount } from "@/lib/money/financial-read-mask";
 
 // VIP-only local simulator initiation.
 // The client identifies a plan; the server owns the amount and purpose.
 // Real provider initiation remains disabled until the authoritative lifecycle is wired.
-export async function POST(req: Request) {
+async function POSTHandler(req: Request) {
   if (!isPaymentSimulatorRouteEnabled()) {
     return new NextResponse(null, { status: 404 });
   }
@@ -145,3 +146,6 @@ function initiationResponse(log: { code: string; referenceId: string | null; amo
   });
 }
 
+
+
+export const POST = withNoStore(POSTHandler);

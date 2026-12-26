@@ -1,8 +1,23 @@
 # MEKANIX — Financial Core Unification Plan
 
-**Status:** Integrated financial-core branch on `feat/financial-core-unification-final`.
-**Baseline:** `fix/prepay-receipt-credit-safety-gate` at `34d33a1f44f30ce8cfa6ea70b9243d7d1585f25d` (latest verified PR #288 head). The integrated branch is 0 commits behind this baseline and carries 42 changed files.
+**Status:** Canonical financial/security integration candidate is PR #292 on `feat/financial-billing-case-phase-c` (Draft, targets `main`). PRs #294–#297 are consolidated into this candidate; no merge to `main` has occurred.
+**Historical baseline:** `fix/prepay-receipt-credit-safety-gate` at `34d33a1f44f30ce8cfa6ea70b9243d7d1585f25d` (PR #288). The earlier `feat/financial-core-unification-final` snapshot is historical, not the current integration branch.
 **Scope:** Unify the financial source of truth and implementation sequence across the current PR stack. This document does not authorize production operations, a production migration, historical backfill, provider activation, payout, refund, money movement, merge or deployment.
+
+
+
+## 0. Current consolidated status — 2026-12-26
+
+- Canonical candidate: PR #292, branch `feat/financial-billing-case-phase-c`; this remains Draft and has not been merged into `main`.
+- Security follow-ups #294, #295 and #296, plus the Zarinpal Sandbox foundation #297, are now part of the #292 candidate. The four child branch heads are preserved as integration parents.
+- Monetary denomination remains integer IRR only. Settlement policy remains gross-first: gross invoice value enters settlement clearing once, then approved allocations are journaled separately.
+- PaymentAttempt/PaymentReceipt is evidence-only. Browser callback status is untrusted; only server-side provider verification can record a receipt. A receipt does not mark an invoice paid or create a settlement, advance application, wallet credit, VIP activation, Journal, refund or payout.
+- Initiation fails closed if legacy Payment/prepayment evidence, CustomerAdvance, InvoicePaymentApplication or AdvanceApplication makes the remaining payable amount ambiguous. The transactional `amountDue` and advance-application service is still a required next phase.
+- Exact-head PR #297 validation before integration: CI 1,487 passed / 0 failed / 54 skipped; PostgreSQL 1,541 passed / 0 failed / 0 skipped; Production Readiness, Cloudflare, CodeQL, Secret Scan and Docker E2E passed. The full 10/50/100 VU load profile is a mandatory gate on the integrated #292 head.
+- External Zarinpal Sandbox transaction was not executed (no merchant credentials/public callback URL configured). Live provider activation and all Production operations remain deferred.
+- The dependency audit finding for `parse5@8.0.1` was fixed by pinning `8.1.1` and synchronizing Bun's lockfile; frozen install and dependency audit passed.
+
+The detailed historical phase notes below are retained for provenance; this status section supersedes their older branch/check snapshots.
 
 ## 1. Canonical branch strategy
 
@@ -61,7 +76,7 @@ The selected application baseline still has the following source-level limitatio
 - Current application financial fields are Prisma `Decimal`, not `BigInt`. The BigInt contracts in the design docs are a candidate for new financial persistence, not a description of current schema.
 - The legacy prepayment writer has been removed/blocked by #288. The prepayment endpoint is fail-closed; old status evidence is reconciliation-required, not receipt proof.
 - #288's `calculateAdvanceApplication` is pure arithmetic only. It does not verify a receipt, persist an application, lock a balance or provide concurrency control.
-- The invoice writer still issues the gross invoice. The payment route has a non-production simulator and is not a real provider verification flow.
+- The invoice writer still issues the gross invoice. The generic legacy payment route remains simulator-only. The dedicated Zarinpal Sandbox route in PR #297 now creates a server-owned PaymentAttempt and records a provider-verified PaymentReceipt, but it does not calculate a transactional amount due or trigger fulfillment; it fails closed when legacy payments, prepayments or customer advances/applications exist.
 - The V1/V2 journal branches provide isolated validation/adapter evidence, not a production application writer or a live chart of accounts.
 - The current V2 PostgreSQL adapter in #282 is test-only and uses a test-owned guard-revision table. It is not a production registry or adapter.
 

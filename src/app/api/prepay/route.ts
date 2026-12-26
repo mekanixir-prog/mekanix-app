@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/api-helpers";
+import { withNoStore } from "@/lib/no-store";
 
 /**
  * Prepayment is intentionally unavailable until the verified receipt,
@@ -10,7 +11,7 @@ import { requireAuth } from "@/lib/api-helpers";
  * earnings at prepayment time, before final invoice settlement. Do not restore
  * it behind an environment flag: the domain contract must be implemented first.
  */
-export async function POST(req: Request) {
+async function POSTHandler(req: Request) {
   // Keep the simulator unavailable in production.
   if (process.env.NODE_ENV === "production") {
     return new NextResponse(null, { status: 404 });
@@ -33,3 +34,6 @@ export async function POST(req: Request) {
     { status: 503 },
   );
 }
+
+
+export const POST = withNoStore(POSTHandler);

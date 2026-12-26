@@ -201,3 +201,43 @@ Do not enable live provider credentials or mark a payment as settled until provi
 The owner confirms integer IRR for all MEKANIX monetary input, persistence, API contracts, calculations, and Persian presentation. The earlier Toman-only Persian display convention is superseded. No conversion to Toman is permitted in UI or admin workflows; no conversion from Toman is permitted at the CARE or part-price input boundaries. Provider-facing values remain exact persisted integer IRR.
 
 This does not authorize live payment, settlement, wallet credit, payout, or any production deployment. The approved Issue #99 rate-card baseline remains unchanged in canonical integer IRR; this clarification changes only input/display denomination. Ambiguous historical database records remain unverified and must not be converted or relabelled without record-level evidence.
+
+
+## 11. Owner decision and initial implementation — 2026-12-21
+
+### Provider selection
+
+The owner selected **Zarinpal** as the first provider to implement. The current stage is the Zarinpal Sandbox only. Live merchant credentials, live API host, real transactions and Production activation are deferred until the pre-release window and a separate launch review.
+
+### Implemented in Draft PR #297 (pending exact-head CI and independent review)
+
+- Add a dedicated immutable integer-IRR `PaymentAttempt` record. It owns the internal order ID, idempotency key and request fingerprint, authenticated payer, BillingCase/invoice target, purpose, provider, amount/unit provenance, authority, reference, expiry and lifecycle state.
+- Add equivalent additive SQLite/D1 and PostgreSQL migrations. No legacy `PaymentGatewayLog` amount conversion, relabeling or backfill is performed.
+- Add database constraints for immutable attempt identity, ownership/case binding, positive safe-integer IRR, unique order/idempotency/authority/provider-reference identities, one active attempt slot per invoice and receipt-to-attempt uniqueness. Provider authority/reference/evidence become immutable after first write.
+- Add authenticated Sandbox initiation. The client supplies only the invoice ID and Idempotency-Key. The server resolves payer, BillingCase, invoice amount and IRR provenance before persisting the attempt and contacting the provider.
+- Add a Zarinpal callback route that treats browser parameters as untrusted, calls the provider verification API server-to-server with the persisted authority and amount, and writes a normalized immutable `PaymentReceipt` only after successful verification.
+- Keep the callback response and initiation response no-store. Never persist raw callback payloads or card data.
+
+### Deliberately deferred fulfillment
+
+A verified receipt is evidence that the provider accepted the payment; it is not yet a completed invoice settlement. This initial stage does **not** mark the Invoice paid, create a legacy `Payment` row, create an `InvoicePaymentApplication`, create a `CustomerAdvance`, activate VIP, credit a wallet, create technician earnings, or post Journal entries. These operations remain blocked until their own purpose-specific transactional services and commercial policies are implemented and reviewed.
+
+### Sandbox configuration
+
+The route requires all of the following:
+- `NODE_ENV` is explicitly `development` or `test`; unknown/unset values fail closed;
+- `PAYMENT_PROVIDER=zarinpal`;
+- `ZARINPAL_MERCHANT_ID` is a Sandbox merchant identifier;
+- `MEKANIX_PUBLIC_BASE_URL` is an HTTPS public base URL (localhost is permitted for local testing).
+
+The adapter uses only `https://sandbox.zarinpal.com`. It must not be changed to the live host as part of this implementation. Production returns 404 from both new routes regardless of configured secrets.
+
+### Remaining gates
+
+1. Run Prisma validation, SQLite/D1 migration probes, PostgreSQL migration/constraint probes and full CI on the exact PR head.
+2. Run provider contract tests with a Zarinpal Sandbox merchant account; retain redacted evidence (no secrets).
+3. Add end-to-end duplicate callback, wrong authority, amount mismatch, timeout, late callback and persistence-failure tests.
+4. Implement purpose-specific invoice application and fulfillment/outbox only after a separately reviewed financial transaction contract.
+5. Keep Live provider activation, Production migrations, deployment and real money movement disabled until pre-release authorization.
+
+**Current status:** code added in Draft PR #297; sandbox credentials and callback domain have not been supplied/configured in this conversation, so no external Sandbox transaction has been executed or certified.

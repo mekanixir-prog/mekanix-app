@@ -2,6 +2,7 @@ import { isPaymentSimulatorRouteEnabled } from "@/lib/payment-simulator-guard";
 import { NextResponse } from "next/server";
 import { getDbForLib } from "@/lib/db-access";
 import { requireAuth } from "@/lib/api-helpers";
+import { withNoStore } from "@/lib/no-store";
 import { createVipSubscriptionAtomically } from "@/lib/vip-subscription-atomic";
 import { isSafeStoredIrrAmount, maskFinancialFields } from "@/lib/money/financial-read-mask";
 
@@ -15,7 +16,7 @@ import { isSafeStoredIrrAmount, maskFinancialFields } from "@/lib/money/financia
 // 2. requireAuth — userId derived from session, never from body.
 // 3. paymentId validated server-side: must exist, belong to caller, have
 //    status SUCCEEDED, and cover plan price. Closes the free-VIP bypass.
-export async function POST(req: Request) {
+async function POSTHandler(req: Request) {
   // 1. Production guard — fail closed. This route is dev-only simulation
   //    until a real payment gateway integration exists.
   if (!isPaymentSimulatorRouteEnabled()) {
@@ -191,3 +192,6 @@ export async function POST(req: Request) {
 
   return NextResponse.json({ ok: true, subscription: sub ? { ...sub, plan: maskFinancialFields(sub.plan, ["priceIrr"]) } : sub });
 }
+
+
+export const POST = withNoStore(POSTHandler);

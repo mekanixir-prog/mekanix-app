@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getDbForLib } from "@/lib/db-access";
 import { requireAuth } from "@/lib/api-helpers";
+import { withNoStore } from "@/lib/no-store";
 import { getTechnicianFromSession } from "@/lib/auth";
 import { releaseWalletTransaction } from "@/lib/wallet-release";
 import { shouldUseLegacyWalletReleaseFallback } from "@/lib/wallet-release-policy";
@@ -9,7 +10,7 @@ import { maskWalletMoney } from "@/lib/money/read-provenance";
 // GET /api/wallets
 // Returns the wallet + recent transactions for the authenticated technician.
 // technicianId is derived from the session — the query param is IGNORED (BOLA protection).
-export async function GET(req: Request) {
+async function GETHandler(req: Request) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
 
@@ -71,3 +72,6 @@ export async function GET(req: Request) {
 
   return NextResponse.json(fresh ? maskWalletMoney(fresh) : null);
 }
+
+
+export const GET = withNoStore(GETHandler);

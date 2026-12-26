@@ -1,7 +1,7 @@
 # Financial PR Overlap Reconciliation
 
 **Working branch:** `feat/financial-billing-case-phase-c`  
-**Review PR:** #292 (Draft, targets #291's financial-core branch)  
+**Review PR:** #292 (Draft, targets `main`; financial/security integration candidate)  
 **Purpose:** Record which previously overlapping PR changes coexist in the current integrated tree, distinguish file overlap from semantic conflict, and track the actual correction.
 
 ## 1. PR topology
@@ -64,3 +64,21 @@ PR #292 corrects it by:
 **NO-GO / DRAFT.** No PR in this chain is approved for merge or deployment by this audit. No production migration, provider activation, payout, refund, or money movement was performed.
 
 Release requires exact-head green CI, D1 and PostgreSQL migration/constraint tests, atomicity/concurrency tests, all API/UI/E2E paths, independent review, and separate authorization for production operations.
+
+
+## 6. 2026-12-26 — Consolidated child PR integration
+
+The four open child PRs were reviewed against the same #292 parent tree and combined into the #292 candidate using one non-force, multi-parent integration commit. Their branch heads are included as additional parents so their changes remain traceable in Git history.
+
+| PR | Branch | Files | Exact-head checks | Decision |
+|---|---|---:|---|---|
+| #294 | `security/otp-no-store-consolidated` | 8 | 8/8 success | Integrated into #292 |
+| #295 | `fix/care-no-store-consolidated` | 8 | 10/10 success | Integrated into #292 |
+| #296 | `security/private-api-no-store-followup` | 66 | 8/8 success | Integrated into #292 |
+| #297 | `feat/zarinpal-payment-attempt-foundation` | 21 | CI 1,487 passed / 0 failed / 54 skipped; PostgreSQL 1,541 passed / 0 failed / 0 skipped; Production Readiness, Cloudflare, CodeQL, Secret Scan and Docker E2E success | Integrated into #292; sandbox transaction remains untested |
+
+Only one file overlapped across child PRs: `docs/MEKANIX_SOURCE_OF_TRUTH.md` (#296 and #297). The merged document preserves #297's PaymentAttempt/receipt contract and incorporates the updated security coverage from #296. No application-source file conflict was found among the four child PRs.
+
+The #297 Docker run passed browser E2E, HTTP business flow, k6 smoke (420 requests, 0 failed, p95 9.4ms), ZAP (four informational alerts only; no Low/Medium/High alerts), and PostgreSQL outage/fail-closed recovery. The full 10/50/100 VU profile was skipped on #297 by workflow condition and is required on the integrated #292 candidate.
+
+**Release status remains NO-GO / DRAFT.** The integration commit is a child of #292's existing head and does not touch `main`. Exact-head CI, PostgreSQL, Cloudflare, security and full-load validation must pass on the new #292 head. No production migration, provider Live activation, real payment, payout, refund or money movement was performed.

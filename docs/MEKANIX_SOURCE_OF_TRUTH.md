@@ -252,18 +252,26 @@ Issue باز [#293](https://github.com/mekanixir-prog/mekanix-app/issues/293) ا
 
 این موارد در شاخه کاندید #292 هستند؛ تا پیش از Merge به main نباید آن‌ها را قابلیت منتشرشده Production معرفی کرد.
 
-### 5.3 آنچه هنوز عملیاتی و تکمیل‌شده محسوب نمی‌شود
+### 5.3 وضعیت PaymentAttempt و زرین‌پال — به‌روزرسانی 2026-12-21
 
-- تأیید واقعی Provider از سرور به سرور و سرویس کامل ورود Receipt.
-- ایجاد عملیاتی CustomerAdvance از رسید معتبر و قابل اثبات.
-- اعمال اتمیک و idempotent اعتبار روی Invoice نهایی در تمام مسیرهای موردنیاز.
-- تکمیل چرخه نهایی Settlement و Adapterهای Journal/Posting در سطح Production.
-- زنجیره کامل Refund و Cancellation با تأیید Provider و اسناد جبرانی.
-- تطبیق سوابق واقعی قدیمی و تصمیم درباره مانده‌های مبهم.
-- بررسی موجودی واقعی کیف پول‌ها، بدهی واقعی به تکنسین‌ها یا اعتبار واقعی مشتریان.
-- اثبات عملیاتی با Provider واقعی و داده واقعی در Staging/Production.
+در شاخه `feat/zarinpal-payment-attempt-foundation` و PR Draft #297، پیاده‌سازی کد روی SHA `6cee4a19cfc25631b5b7d7df63089fe77130423a` انجام شده و تغییرات بعدی این سند فقط وضعیت اعتبارسنجی را ثبت می‌کنند. Secret Scan، CodeQL و Cloudflare Build روی SHA کد موفق شدند؛ CI، PostgreSQL CI و Docker E2E در snapshot آن زمان در صف اجرا بودند. وضعیت: **Implemented / Partially validated; not release-ready**:
 
-بنابراین وجود Schema، Migration، تابع محاسباتی یا قرارداد معماری به معنی فعال بودن قابلیت مالی نیست.
+- مدل مستقل `PaymentAttempt` با `orderId`، `idempotencyKey`، Fingerprint، پرداخت‌کننده، BillingCase، فاکتور، Purpose، مبلغ BigInt ریال، Authority، Reference، وضعیت و زمان انقضا.
+- Migration افزایشی و هم‌ارز SQLite/D1 و PostgreSQL؛ بدون تبدیل یا Backfill داده‌های `PaymentGatewayLog` قدیمی.
+- قفل تغییرناپذیری هویت و مبلغ Attempt در سطح دیتابیس؛ قید یکتایی شناسه سفارش، Idempotency، Authority، شناسه مرجع Provider و Active Invoice Slot؛ شواهد Provider پس از ثبت قابل تغییر نیستند.
+- مسیر Sandbox زرین‌پال برای ایجاد تلاش پرداخت فقط با مبلغ فاکتور معتبر و سمت‌سرور؛ کلاینت فقط `invoiceId` و هدر Idempotency-Key را می‌فرستد.
+- Callback به‌عنوان ورودی غیرقابل اعتماد و تأیید مجدد سمت سرور با API زرین‌پال Sandbox؛ ثبت `PaymentReceipt` فقط پس از Verification موفق و به‌شکل اتمیک.
+- Callback خام و اطلاعات کارت ذخیره نمی‌شوند. اطلاعات پذیرنده فقط از متغیر محیطی گرفته می‌شود.
+- Guard صریح، تمام مسیرهای Sandbox را در Production می‌بندد؛ Endpointهای قدیمی Simulator نیز دست‌نخورده و fail-closed باقی می‌مانند.
+
+**محدوده عمداً تکمیل‌نشده در این مرحله:**
+
+- پس از ثبت Receipt، فاکتور هنوز Paid نمی‌شود و `Payment`، `InvoicePaymentApplication`، `CustomerAdvance` یا Outbox fulfillment ساخته نمی‌شود.
+- فعال‌سازی VIP، کیف پول، اعتبار مشتری، تسویه تکنسین، Journal، Refund و Payout به این مسیر متصل نیست.
+- اگر Provider تأیید کند ولی ثبت رسید کامل نشود، Attempt به بررسی نیاز دارد؛ تلاش پرداخت جدید نباید ساخته شود.
+- این پیاده‌سازی Sandbox است؛ اتصال Live، Merchant ID واقعی، تنظیم Secrets و تراکنش واقعی فقط در مرحله پیش از انتشار و پس از Gateهای مالی و تأیید جداگانه انجام می‌شود.
+
+بنابراین این PR هسته Attempt و ثبت رسید تأییدشده را اضافه می‌کند، نه چرخه کامل تسویه یا قابلیت فعال Production.
 
 ### 5.4 قواعد غیرقابل‌نقض پیش‌پرداخت
 
@@ -438,6 +446,8 @@ Wallet / WalletTransaction / WalletLedger فعلی، زیر‌دفتر کیف پ
 | 2026-12-21 | #295 جایگزین متمرکز CARE no-store برای #287 | Open / Draft |
 | 2026-12-21 | تغییرات منتخب #245 در #292؛ ادامه پوشش در Issue #293 | بخشی انجام شده؛ Issue باز |
 | 2026-12-21 | پیش‌پرداخت تا تکمیل Provider verification و چرخه Receipt/Advance/Application غیرفعال بماند | Fail-closed |
+| 2026-12-21 | انتخاب زرین‌پال به‌عنوان Provider اول؛ Sandbox اکنون، Live فقط پیش از انتشار | تصمیم مالک؛ Live deferred |
+| 2026-12-21 | افزودن PaymentAttempt و مسیر Sandbox زرین‌پال در PR #297 | Implemented؛ آزمون دقیق SHA و بازبینی در انتظار |
 
 هر تصمیم جدید باید با تاریخ، مالک تصمیم، دامنه اثر، سند/PR/Issue، وضعیت اجرا و آزمون مرتبط به این جدول اضافه شود.
 
@@ -445,7 +455,7 @@ Wallet / WalletTransaction / WalletLedger فعلی، زیر‌دفتر کیف پ
 
 در snapshot این سند:
 
-- هیچ‌یک از #292، #294 یا #295 Merge نشده‌اند.
+- هیچ‌یک از #292، #294، #295، #296 یا #297 Merge نشده‌اند.
 - main با SHA ثبت‌شده در بخش 2 تغییر نکرده است.
 - Migration تولیدی اجرا نشده است.
 - هیچ Provider واقعی در این بررسی فعال نشده است.
@@ -508,3 +518,44 @@ Wallet / WalletTransaction / WalletLedger فعلی، زیر‌دفتر کیف پ
 ---
 
 **پایان سند مرجع MEKANIX — هر کار طراحی یا مالی جدید باید از بخش 0 آغاز شود.**
+
+---
+
+## پیوست وضعیت تجمیع امنیت و پرداخت — 2026-12-26
+
+این پیوست، Snapshot تاریخی بخش 5.3 و پیوست امنیتی 2026-12-21 را با وضعیت تازه مخزن به‌روزرسانی می‌کند. در تعارض، این پیوست و SHAهای ذکرشده مرجع وضعیت فعلی‌اند.
+
+### تعیین تکلیف شاخه‌های وابسته
+
+- PR #294 — امنیت OTP، Session و ورود مدیر: 8 فایل؛ 8 از 8 Check موفق. فقط کنترل‌های Cache و پاسخ‌های no-store؛ بدون تغییر محاسبات مالی.
+- PR #295 — مسیرهای CARE و مأموریت تکنسین: 8 فایل؛ 10 از 10 Check موفق. تغییرات پاسخ no-store و حفظ ماسک قیمت؛ منطق نرخ‌گذاری و مبلغ فاکتور را تغییر نمی‌دهد.
+- PR #296 — پوشش API خصوصی و Redaction: 66 فایل؛ 8 از 8 Check موفق. Wrapper مشترک روی 57 Route خصوصی/مدیریتی، تست پوشش Route و ماسک شناسه‌های حساس AuditLog. تنها هم‌پوشانی فایل با #297، همین سند مرجع بود که در این نسخه با محتوای پرداخت #297 و پیوست امنیتی حاضر ادغام شده است.
+- PR #297 — زرین‌پال Sandbox و PaymentAttempt: 21 فایل؛ تغییرات زیر در SHA `cb5250411844cb6a0b4baa48f4f9a1becc65d217` اعتبارسنجی شده‌اند.
+
+هر چهار شاخه در کاندید تجمیعی PR #292 قرار گرفته‌اند؛ این تجمیع فقط روی شاخه Draft #292 است و به معنی Merge به `main` یا انتشار Production نیست.
+
+### اصلاحات مالی و امنیت پرداخت در #297
+
+- پارامتر مرورگر `Status` دیگر برای لغو Attempt یا آزاد کردن قفل Invoice استفاده نمی‌شود. حتی Callback با `Status=NOK` باید با Authority ذخیره‌شده و Verification سمت سرور بررسی شود.
+- نتیجه نامشخص/ناموفق Verification به `REVIEW_REQUIRED` می‌رود و قفل Attempt حفظ می‌شود؛ Callback بعدی می‌تواند Verification را دوباره انجام دهد. Callback تکراری، هم‌زمان یا دیررس نباید اثر مالی مضاعف ایجاد کند.
+- شروع پرداخت در حضور پیش‌پرداخت قدیمی، هر Payment قدیمی برای Invoice، CustomerAdvance یا سابقه InvoicePaymentApplication/AdvanceApplication با خطای تطبیق مالی متوقف می‌شود. تا زمان وجود سرویس تراکنشی محاسبه `amountDue`، دریافت دوباره مبلغ ناخالص مجاز نیست.
+- D1 مقدار `alreadyRecorded` را از نتیجه واقعی INSERT می‌خواند؛ اگر D1 تعداد تغییرات را گزارش نکند، عملیات fail-closed می‌شود.
+- Receipt فقط مدرک دریافت تأییدشده است؛ Invoice را Paid نمی‌کند و هیچ Fulfillment، CustomerAdvance، Wallet، VIP، Settlement، Journal، Refund یا Payout ایجاد نمی‌کند.
+- آسیب‌پذیری جدید `parse5@8.0.1` در مسیر jsdom با Pin/Override نسخه اصلاح‌شده `8.1.1` و Lockfile همسان رفع شد؛ frozen install و dependency audit موفق‌اند.
+
+### اعتبارسنجی دقیق SHA #297
+
+- CI: 1,487 تست موفق، صفر شکست، 54 مورد Skip در مسیر SQLite؛ آزمون‌های PostgreSQL در Workflow جداگانه اجرا شده‌اند.
+- PostgreSQL CI: 1,541 تست موفق، صفر شکست و صفر Skip؛ Migration، قیود مالی، Backup/Restore و Build موفق.
+- Production Readiness، Cloudflare Build، CodeQL و Secret Scan: موفق.
+- Docker E2E: Docker health، PostgreSQL، Redis auth، OTP fail-closed، Browser E2E، HTTP business flow، k6 smoke، ZAP baseline و PostgreSQL outage/fail-closed recovery موفق.
+- k6 smoke: 420 درخواست، صفر درخواست ناموفق، حداکثر 5 VU و p95 حدود 9.4ms؛ 525 Check موفق.
+- ZAP: 4 هشدار صرفاً Informational، بدون Alert با ریسک Low/Medium/High.
+- پروفایل کامل بار 10/50/100 VU در #297 اجرا نشد؛ این Gate باید روی SHA نهایی کاندید #292 اجرا شود.
+
+### محدودیت‌های انتشار
+
+- هیچ تراکنش خارجی زرین‌پال Sandbox در این محیط انجام نشده؛ Merchant credential و Callback URL عمومی تنظیم نشده‌اند.
+- Live merchant، Live host، تراکنش واقعی و فعال‌سازی Production صریحاً خارج از دامنه‌اند.
+- چرخه کامل amount-due، اعمال Advance، تسویه ناخالص، تخصیص، Journal، Refund و Payout هنوز پیاده‌سازی/تأیید نشده است.
+- SHA نهایی پس از تجمیع #292 باید دوباره تمام Workflowهای مربوط، از جمله پروفایل بار 10/50/100، را اجرا کند.

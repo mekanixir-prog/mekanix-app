@@ -23,11 +23,12 @@
 
 import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/api-helpers";
+import { withNoStore } from "@/lib/no-store";
 import { getServiceById } from "@/lib/service-unified";
 import { getTechnicianFromSession } from "@/lib/auth";
 import { maskFinancialFields, maskInvoiceFinancialData } from "@/lib/money/financial-read-mask";
 
-export async function GET(
+async function GETHandler(
   req: Request,
   ctx: { params: Promise<{ id: string }> }
 ) {
@@ -76,3 +77,6 @@ export async function GET(
     findings: service.findings?.map((finding: any) => ({ ...finding, approvals: finding.approvals?.map((approval: any) => maskFinancialFields(approval, ["partPrice", "laborPrice", "totalPrice"])) })),
   });
 }
+
+
+export const GET = withNoStore(GETHandler);

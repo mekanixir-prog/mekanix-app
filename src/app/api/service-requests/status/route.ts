@@ -1,11 +1,12 @@
 import { NextResponse } from "next/server";
 import { getDbForLib } from "@/lib/db-access";
 import { requireAuth } from "@/lib/api-helpers";
+import { withNoStore } from "@/lib/no-store";
 import { getCustomerFromSession } from "@/lib/auth";
 
 // Read-only proof used by offline reconciliation. A request is committed only
 // when its required vehicle relation exists and belongs to the same customer.
-export async function GET(req: Request) {
+async function GETHandler(req: Request) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
 
@@ -51,3 +52,6 @@ export async function GET(req: Request) {
     request: { id: request.id, code: request.code },
   });
 }
+
+
+export const GET = withNoStore(GETHandler);

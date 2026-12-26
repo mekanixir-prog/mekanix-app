@@ -2,6 +2,7 @@ import { PARTICIPANT_USER_SELECT } from "@/lib/user-select";
 import { NextResponse } from "next/server";
 import { getDbForLib } from "@/lib/db-access";
 import { requireAuth } from "@/lib/api-helpers";
+import { withNoStore } from "@/lib/no-store";
 import { getCustomerFromSession, getTechnicianFromSession } from "@/lib/auth";
 import { wantsLite, liteResponse } from "@/lib/lite-response";
 import { maskJobFinancialData } from "@/lib/money/financial-read-mask";
@@ -18,7 +19,7 @@ const include = {
   tracking: { orderBy: { ts: "asc" } },
 } as const;
 
-export async function GET(req: Request) {
+async function GETHandler(req: Request) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
 
@@ -58,3 +59,6 @@ export async function GET(req: Request) {
   ));
   return NextResponse.json(liteResponse(maskedList, lite));
 }
+
+
+export const GET = withNoStore(GETHandler);

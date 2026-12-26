@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import type { JobStatus as PrismaJobStatus } from "@prisma/client";
 import { getDbForLib } from "@/lib/db-access";
 import { requireAuth } from "@/lib/api-helpers";
+import { withNoStore } from "@/lib/no-store";
 import { requireJobParticipant, getTechnicianFromSession } from "@/lib/auth";
 import { calculatePrice } from "@/lib/pricing";
 import { getCommercialPolicyInvoiceSnapshot } from "@/lib/commercial-policy-invoice-snapshot";
@@ -33,7 +34,7 @@ const HOLD_HOURS = 12;
 
 // The role transition matrix is shared with the atomic Prisma/D1 write boundary.
 
-export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
+async function PATCHHandler(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
 
@@ -468,3 +469,6 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
 
   return NextResponse.json(maskJobFinancialData(job as unknown as Record<string, unknown>));
 }
+
+
+export const PATCH = withNoStore(PATCHHandler);

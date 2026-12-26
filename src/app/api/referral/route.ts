@@ -1,11 +1,12 @@
 import { NextResponse } from "next/server";
 import { getDbForLib } from "@/lib/db-access";
 import { requireAuth } from "@/lib/api-helpers";
+import { withNoStore } from "@/lib/no-store";
 import { isSafeStoredIrrAmount, maskFinancialFields, sumVerifiedPositiveIrrAmounts } from "@/lib/money/financial-read-mask";
 
 // GET: list user's referrals + stats.
 // referrerId is derived from the session — the `userId` query param is IGNORED (BOLA protection).
-export async function GET(req: Request) {
+async function GETHandler(req: Request) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
 
@@ -39,7 +40,7 @@ export async function GET(req: Request) {
 
 // POST: get-or-create a referral code for the authenticated user.
 // referrerId is derived from the session — NEVER from request body.
-export async function POST(req: Request) {
+async function POSTHandler(req: Request) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
 
@@ -62,7 +63,7 @@ export async function POST(req: Request) {
 
 // PATCH: claim a reward. The referralId must belong to the authenticated user (referrer).
 // Prevents self-referral: the referrer and referredUser must be different.
-export async function PATCH(req: Request) {
+async function PATCHHandler(req: Request) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
 
@@ -112,3 +113,8 @@ export async function PATCH(req: Request) {
     { status: 409 },
   );
 }
+
+
+export const GET = withNoStore(GETHandler);
+export const POST = withNoStore(POSTHandler);
+export const PATCH = withNoStore(PATCHHandler);

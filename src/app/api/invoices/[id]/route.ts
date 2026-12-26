@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getDbForLib } from "@/lib/db-access";
 import { requireAuth } from "@/lib/api-helpers";
+import { withNoStore } from "@/lib/no-store";
 import { requireJobParticipant } from "@/lib/auth";
 import { maskInvoiceMoney } from "@/lib/money/read-provenance";
 import { JobStatusConflictError, transitionJobStatusAtomically } from "@/lib/job-status-atomic";
@@ -10,7 +11,7 @@ import { inspectLegacyPrepayEvidence } from "@/lib/prepay-reconciliation";
 // Amounts and currency are server-authoritative. PAID is written only by the
 // verified payment lifecycle. InvoiceStatus currently has no CANCELLED value;
 // unsupported cancellation is rejected rather than sending an invalid Prisma enum.
-export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
+async function PATCHHandler(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
 
@@ -169,3 +170,6 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   });
   return NextResponse.json(maskInvoiceMoney(updated));
 }
+
+
+export const PATCH = withNoStore(PATCHHandler);

@@ -94,14 +94,14 @@ This checklist tracks all 31 phases required to take MEKANIX from the dev sandbo
 
 | # | Item | Status | Evidence |
 |---|------|--------|----------|
-| 6.1 | Payment provider abstraction | ✅ | `src/lib/payment-provider.ts` (Zarinpal + IDPay + simulator dev) |
-| 6.2 | Provider initialization + live checkout wiring | ⚠️ | Zarinpal/IDPay adapters exist, but `/api/gateway/*` is still simulator-only and hard-404s in production; provider adapters are not connected to production checkout/callback/verify |
-| 6.3 | Simulator flow live | 🛠️ | Simulator works only in development/test; production routes intentionally return 404 |
-| 6.4 | Zarinpal create + verify | ⚠️ | Provider adapter methods exist, but end-to-end order binding, callback handling, locked-amount verification, and production route wiring remain pending |
-| 6.5 | IDPay create + verify | ⚠️ | Adapter is incomplete: verification currently does not preserve the original `order_id`; end-to-end callback and production route wiring remain pending |
-| 6.6 | Live payment test (real card) | ⬜ | Needs real `ZARINPAL_MERCHANT_ID` or `IDPAY_API_KEY` + sandbox card |
-| 6.7 | Idempotent verify (no double-spend) | ⚠️ | Simulator verification has idempotency protection; provider callback/verification flow is not yet wired |
-| 6.8 | Payment status surfaced in `/api/health` and `/api/ready` | 🛠️ | Provider configuration, live-readiness, and integration-wired status are surfaced; `/api/ready` deliberately remains blocked until production checkout is wired |
+| 6.1 | Payment provider abstraction | ✅ | `src/lib/payment-provider.ts`; Zarinpal sandbox adapter remains isolated from the generic simulator selector |
+| 6.2 | Provider initialization + live checkout wiring | ⚠️ | Dedicated Sandbox routes exist in Draft PR #297; Live checkout, Production callback and fulfillment remain disabled until pre-release |
+| 6.3 | Simulator flow live | 🛠️ | Simulator works only in development/test; legacy simulator routes intentionally return 404 outside their explicit guard |
+| 6.4 | Zarinpal Sandbox create + verify | 🛠️ | `PaymentAttempt`, server-priced invoice initiation, persisted Authority, server-to-server callback verification and immutable `PaymentReceipt` ingestion are implemented in Draft PR #297; exact-head CI and external Sandbox round-trip evidence are separate gates |
+| 6.5 | IDPay create + verify | ⬜ | Not selected; no production checkout route is enabled |
+| 6.6 | Live payment test (real card) | ⬜ | Deliberately deferred until the pre-release window; no Live merchant credential or real transaction is authorized now |
+| 6.7 | Idempotent verify (no double-spend) | 🛠️ | PaymentAttempt order/idempotency/authority/provider-reference constraints and atomic receipt ingestion are implemented; invoice application and financial fulfillment remain separate |
+| 6.8 | Payment status surfaced in `/api/health` and `/api/ready` | 🛠️ | Provider configuration and live-readiness are surfaced; `/api/ready` remains blocked because Production checkout/fulfillment is not activated |
 
 ---
 

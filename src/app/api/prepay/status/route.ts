@@ -1,12 +1,13 @@
 import { NextResponse } from "next/server";
 import { getDbForLib } from "@/lib/db-access";
 import { requireAuth } from "@/lib/api-helpers";
+import { withNoStore } from "@/lib/no-store";
 import { requireJobParticipant } from "@/lib/auth";
 import { validatePrepayRecordSet } from "@/lib/prepay-reconciliation";
 
 // Read-only legacy-record inspection. These rows document the old simulator
 // writer only; they are not proof of a provider-verified receipt or settlement.
-export async function GET(req: Request) {
+async function GETHandler(req: Request) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
 
@@ -106,3 +107,6 @@ export async function GET(req: Request) {
     reason: job.prepayPaid ? "FINANCIAL_RECORD_MISSING" : "ORPHAN_FINANCIAL_RECORDS",
   }, { status: 409 });
 }
+
+
+export const GET = withNoStore(GETHandler);

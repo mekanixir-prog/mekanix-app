@@ -1,13 +1,14 @@
 import { NextResponse } from "next/server";
 import { getDbForLib } from "@/lib/db-access";
 import { requireAuth } from "@/lib/api-helpers";
+import { withNoStore } from "@/lib/no-store";
 import { requireBookingParticipant, requireAssignedTechnician } from "@/lib/care-auth";
 import { getTechnicianFromSession } from "@/lib/auth";
 import { maskFinancialFields } from "@/lib/money/financial-read-mask";
 import { CareRecordConflictError, CareRecordIdempotencyConflictError, CareRecordNotFoundError, createCareFindingAtomically } from "@/lib/care-record-atomic";
 import { CareRecordValidationError, getCareRecordIdempotency, readCareJsonRequest, validateFindingPayload } from "@/lib/care-record-validation";
 
-export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }) {
+async function GETHandler(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const db = await getDbForLib();
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
@@ -21,7 +22,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
   })));
 }
 
-export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
+async function POSTHandler(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const db = await getDbForLib();
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
@@ -50,3 +51,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     throw error;
   }
 }
+
+
+export const GET = withNoStore(GETHandler);
+export const POST = withNoStore(POSTHandler);

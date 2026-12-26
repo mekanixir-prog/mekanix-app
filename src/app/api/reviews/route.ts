@@ -2,13 +2,14 @@ import { PARTICIPANT_USER_SELECT } from "@/lib/user-select";
 import { NextResponse } from "next/server";
 import { getDbForLib } from "@/lib/db-access";
 import { requireAuth } from "@/lib/api-helpers";
+import { withNoStore } from "@/lib/no-store";
 import { requireJobParticipant, getCustomerFromSession } from "@/lib/auth";
 
 // POST /api/reviews
 // Only the owning customer may review the assigned technician after a job is
 // completed and customer-approved. The database unique key on (jobId, fromUserId)
 // is the final concurrency guard; P2002 is normalized to a 409 response.
-export async function POST(req: Request) {
+async function POSTHandler(req: Request) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
 
@@ -105,3 +106,6 @@ export async function POST(req: Request) {
   });
   return NextResponse.json(review);
 }
+
+
+export const POST = withNoStore(POSTHandler);

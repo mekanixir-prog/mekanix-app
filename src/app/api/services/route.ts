@@ -19,11 +19,12 @@
 
 import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/api-helpers";
+import { withNoStore } from "@/lib/no-store";
 import { getServicesForUser, getServiceStats } from "@/lib/service-unified";
 import { wantsLite, liteResponse } from "@/lib/lite-response";
 import { maskFinancialFields, maskInvoiceFinancialData } from "@/lib/money/financial-read-mask";
 
-export async function GET(req: Request) {
+async function GETHandler(req: Request) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
 
@@ -64,3 +65,6 @@ export async function GET(req: Request) {
   }));
   return NextResponse.json(liteResponse(maskedServices, lite));
 }
+
+
+export const GET = withNoStore(GETHandler);

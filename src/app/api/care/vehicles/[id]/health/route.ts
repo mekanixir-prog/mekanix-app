@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
 import { getDbForLib } from "@/lib/db-access";
 import { requireAuth } from "@/lib/api-helpers";
+import { withNoStore } from "@/lib/no-store";
 import { requireVehicleOwner } from "@/lib/auth";
 
-export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }) {
+async function GETHandler(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const db = await getDbForLib();
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
@@ -24,3 +25,6 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     reports,
   });
 }
+
+
+export const GET = withNoStore(GETHandler);
