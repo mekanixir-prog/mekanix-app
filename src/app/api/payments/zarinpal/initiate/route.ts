@@ -6,6 +6,7 @@ import { toSafeIntegerIrr } from "@/lib/money/provenance";
 import { getClientId, rateLimitAsync, RATE_LIMITS } from "@/lib/rate-limit";
 import { getZarinpalSandboxProvider } from "@/lib/payment-provider";
 import { isZarinpalSandboxEnabled } from "@/lib/zarinpal-sandbox-guard";
+import { inspectLegacyPrepayEvidence } from "@/lib/prepay-reconciliation";
 
 
 function json(body: unknown, status = 200) {
@@ -64,6 +65,57 @@ export async function POST(req: Request) {
   const billingCase = await db.billingCase.findUnique({ where: { invoiceId: invoice.id } });
   if (!billingCase || billingCase.customerId !== invoice.job.request.customer.id) {
     return json({ error: "پرونده مالی فاکتور با مالک آن تطبیق ندارد", code: "BILLING_CASE_MISMATCH" }, 409);
+  }
+
+  // This route currently charges the immutable gross invoice total. Until the
+  // transactional amount-due service is implemented, any historical payment,
+  // customer advance, or invoice application makes the remaining balance
+  // ambiguous. Fail closed rather than charging the gross amount again.
+  const legacyPrepayEvidence = await inspectLegacyPrepayEvidence(
+    db,
+    invoice.jobId,
+    invoice.job.prepayPaid === true,
+  );
+  if (legacyPrepayEvidence.required) {
+    return json({
+      error: "سابقه پیش‌پرداخت قدیمی باید پیش از دریافت وجه فاکتور تطبیق داده شود",
+      code: "PREPAY_RECONCILIATION_REQUIRED",
+      reason: legacyPrepayEvidence.reason,
+    }, 409);
+  }
+
+  const [legacyPayment, invoicePaymentApplication, advanceApplication, customerAdvance] = await Promise.all([
+    db.payment.findUnique({
+      where: { invoiceId: invoice.id },
+      select: { id: true, status: true },
+    }),
+    db.invoicePaymentApplication.findFirst({
+      where: { invoiceId: invoice.id },
+      select: { id: true },
+    }),
+    db.advanceApplication.findFirst({
+      where: { invoiceId: invoice.id },
+      select: { id: true },
+    }),
+    db.customerAdvance.findFirst({
+      where: { billingCaseId: billingCase.id },
+      select: { id: true },
+    }),
+  ]);
+
+  if (legacyPayment) {
+    return json({
+      error: "برای این فاکتور سابقه پرداخت قدیمی وجود دارد؛ تطبیق مالی پیش از دریافت مجدد الزامی است",
+      code: "LEGACY_PAYMENT_RECONCILIATION_REQUIRED",
+      paymentStatus: legacyPayment.status,
+    }, 409);
+  }
+
+  if (invoicePaymentApplication || advanceApplication || customerAdvance) {
+    return json({
+      error: "برای این پرونده سابقه اعتبار یا اعمال پرداخت وجود دارد؛ محاسبه مانده قابل پرداخت هنوز فعال نیست",
+      code: "INVOICE_BALANCE_RECONCILIATION_REQUIRED",
+    }, 409);
   }
 
   const fingerprint = await requestFingerprint({
