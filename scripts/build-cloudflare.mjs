@@ -113,17 +113,17 @@ function patchOpenNext(manifestPath) {
     content = readFileSync(manifestPath, "utf8");
   } catch (error) {
     if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") {
-      console.log("  \\u26a0\\ufe0f  load-manifest.js not found, skipping patch");
+      console.log("  \u26a0\\ufe0f  load-manifest.js not found, skipping patch");
       return;
     }
     throw error;
   }
   if (content.includes("preview-props")) {
-    console.log("  \\u26a0\\ufe0f  Patch already applied, skipping");
+    console.log("  \u26a0\\ufe0f  Patch already applied, skipping");
     return;
   }
   if (!content.includes(GLOB_BEFORE)) {
-    console.log("  \\u26a0\\ufe0f  Glob pattern not found in load-manifest.js, skipping patch");
+    console.log("  \u26a0\\ufe0f  Glob pattern not found in load-manifest.js, skipping patch");
     return;
   }
 
@@ -148,7 +148,7 @@ function patchOpenNext(manifestPath) {
     try { unlinkSync(tempPath); } catch { /* best-effort cleanup */ }
     throw error;
   }
-  console.log("  \\u2705 Patch applied atomically (preview-props.json glob)");
+  console.log("  \u2705 Patch applied atomically (preview-props.json glob)");
 }
 
 // ═════════════════════════════════════════════════════════════════════════
