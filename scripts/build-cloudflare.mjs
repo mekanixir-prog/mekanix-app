@@ -119,7 +119,8 @@ function patchOpenNext(manifestPath) {
   }
 
   try {
-    // lgtm [js/file-system-race]
+    // codeql[js/file-system-race]
+
     // fstat and subsequent read/write use the same open descriptor; no path is re-resolved.
     if (!fstatSync(fd).isFile()) {
       console.log("  \\u26a0\\ufe0f  load-manifest.js is not a regular file, skipping patch");
