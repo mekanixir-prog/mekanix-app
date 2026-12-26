@@ -20,11 +20,13 @@ function decodeStored(value: string | null | undefined): Stored {
     throw new Error("ساختار سیاست مالی نامعتبر است");
   }
   const current = stored.current as CommercialPolicy;
+  if (current.currency !== "IRR" || current.displayCurrency !== "IRR") throw new Error("واحد سیاست تجاری جاری صریحاً IRR نیست؛ از بازبرچسب‌گذاری خودکار جلوگیری شد");
   const clean = validateCommercialPolicy(current);
   if (!Number.isSafeInteger(current.version) || current.version < 1) throw new Error("نسخه سیاست مالی نامعتبر است");
   return {
     current: { ...clean, schemaVersion: 1, version: current.version, currency: "IRR", displayCurrency: "IRR", effectiveAt: current.effectiveAt, updatedAt: current.updatedAt, updatedBy: current.updatedBy },
-    history: stored.history.slice(0, 20).map((entry) => ({ ...(entry as CommercialPolicy), currency: "IRR", displayCurrency: "IRR" })),
+    // Preserve historical unit metadata; never relabel old policy snapshots as IRR.
+    history: stored.history.slice(0, 20) as CommercialPolicy[],
   };
 }
 
