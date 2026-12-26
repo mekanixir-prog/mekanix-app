@@ -40,6 +40,7 @@ const concurrentValue = JSON.stringify({
 describe("admin pricing rate-card compare-and-set", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.findUnique.mockReset();
     mocks.getAdminFromRequest.mockResolvedValue(session);
     mocks.hasValidAdminCookieCsrf.mockReturnValue(true);
     mocks.writeAuditLog.mockResolvedValue(undefined);
