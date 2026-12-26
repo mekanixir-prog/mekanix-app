@@ -82,3 +82,59 @@ Only one file overlapped across child PRs: `docs/MEKANIX_SOURCE_OF_TRUTH.md` (#2
 The #297 Docker run passed browser E2E, HTTP business flow, k6 smoke (420 requests, 0 failed, p95 9.4ms), ZAP (four informational alerts only; no Low/Medium/High alerts), and PostgreSQL outage/fail-closed recovery. The full 10/50/100 VU profile was skipped on #297 by workflow condition and is required on the integrated #292 candidate.
 
 **Release status remains NO-GO / DRAFT.** The integration commit is a child of #292's existing head and does not touch `main`. Exact-head CI, PostgreSQL, Cloudflare, security and full-load validation must pass on the new #292 head. No production migration, provider Live activation, real payment, payout, refund or money movement was performed.
+
+
+## 7. 2026-12-26 — Exact-head review and next financial gates
+
+**Current PR:** #292, Draft, `feat/financial-billing-case-phase-c` → `main`.  
+**Reviewed head at snapshot:** `7d3c2ed7cdd2ac17f82c325729649dbee20295bd`.
+
+### PR disposition
+
+- Only PR #292 is currently open in this repository.
+- #294–#297 are closed as merged into the #292 integration branch, not into `main`.
+- #246 (IRR contract), #259 (admin mutation audit), #288 (legacy prepayment containment), and #291 (receipt/advance + posting foundation) are closed unmerged intermediate stack stages. Their resulting changes are represented in the #292 candidate; do not cherry-pick or reopen them independently.
+- #289/#290 are superseded financial-core attempts and are not merge candidates.
+- #268 is a design-contract predecessor; its settlement/refund decisions are retained in the current canonical contract documents.
+- #279–#282 are intermediate Posting Envelope V2 validation/orchestration experiments. The current #292 tree contains the pure V2 contract and orchestration boundary, but not a production D1/PostgreSQL journal adapter.
+
+### Exact-head CI snapshot
+
+At the reviewed SHA:
+- CI, TypeScript/lint/test, production-readiness, dependency audit, secret scan, Cloudflare build, and PostgreSQL migration/build passed.
+- Docker E2E was still running its full 10/50/100 VU k6 profile; do not reuse the previous SHA's load results as exact-head evidence.
+- The previous integrated SHA `1e3aba772d745dcce354dd0775b3c35c1d7a465f` completed full 10/50/100 VU load, ZAP baseline and PostgreSQL outage/recovery successfully. Re-run results are required for the reviewed head.
+- CodeQL analysis itself completed successfully, but the PR security gate still reported one High alert. The diagnostic output shows open CodeQL alerts:
+  - `js/insufficient-password-hash` in `src/app/api/admin-panel/auth/login/route.ts`. On `main`, the reported line hashes the login identifier (username/email) with SHA-256; on the candidate, it is the HMAC-based `createAdminAccountRateLimitKey(identifier, secret)` call. The actual password is separately verified by `bcrypt.compare` in `verifyPassword`. This appears to be a taint-flow/line-mapping false positive, but it is not dismissed; obtain an independent CodeQL trace review and clear the PR gate.
+  - `js/file-system-race` in `scripts/build-cloudflare.mjs` on `main` is a pre-existing High alert. The candidate already changes the manifest patcher to open once, use the same file descriptor for read/write, and request `O_NOFOLLOW` where supported. Confirm the CodeQL alert is resolved on the candidate and separately track any remaining mainline finding.
+- No alert was dismissed or security gate bypassed.
+
+### Financial logic review — accepted invariants and incomplete lifecycle
+
+The candidate preserves these non-negotiable rules:
+1. All monetary values and persisted financial records use integer IRR with verified provenance; never convert to toman or floating-point amounts.
+2. Customer payment is collected against server-derived invoice amounts and trusted ownership/BillingCase identity.
+3. A verified pre-invoice advance is a customer liability, not technician income, platform revenue or commission.
+4. An advance can be consumed only against the final invoice under the same BillingCase, with append-only idempotent application evidence.
+5. The gross invoice settlement must be recorded first into the settlement/clearing account; commissions, tax and beneficiary shares are separate subsequent postings under an explicitly approved immutable policy version.
+6. No receipt/callback alone may mark an invoice paid, activate VIP, credit a wallet, create technician earnings, release escrow, or trigger payout/refund.
+
+Current implementation is still a guarded foundation, not a complete settlement product:
+- Zarinpal is Sandbox-only; the attempt and verified receipt are evidence records. No real Sandbox round-trip has been certified yet.
+- Invoice initiation fails closed when legacy payments, receipts, advances or applications make the due balance ambiguous; a transactional amount-due service is still required.
+- The legacy prepay endpoint remains disabled.
+- BillingCase and receipt/advance persistence and pure Posting Envelope V2 validation/orchestration exist, but the production journal/outbox persistence adapters, gross-first allocation workflow, approved chart/policy registry, refund/cancellation execution, and legacy reconciliation/cutover are not complete.
+- No real payment, provider Live activation, production migration, payout, refund, or deployment has been performed.
+
+### Required next sequence
+
+1. Finish exact-head Docker E2E (full k6 profile, ZAP and PostgreSQL outage/recovery) and resolve/triage CodeQL High without suppressions or gate bypass.
+2. Independently review the Zarinpal verification and receipt transaction paths, BillingCase ownership, idempotency, and D1/PostgreSQL parity.
+3. Implement a transactionally consistent amount-due and advance-application service; keep prepay blocked until it is complete.
+4. Implement the approved gross-first settlement posting flow: gross receipt into settlement/clearing first, then separately balanced allocation journals under a versioned owner-approved policy.
+5. Implement concrete D1 and PostgreSQL journal/outbox adapters with same-key replay/conflict, failure-injection and concurrency parity tests.
+6. Implement cancellation/refund/credit disposition and legacy payment/prepay reconciliation.
+7. Run real Zarinpal Sandbox request → callback → server verification → persisted receipt → invoice/advance application round-trip using sandbox credentials; this is still not Production Live.
+8. Only after independent financial review and exact final-head gates pass, prepare a separate merge approval for #292. No automatic merge or production operation is authorized.
+
+**Decision: #292 remains Draft / NO-GO for merge to main.**
