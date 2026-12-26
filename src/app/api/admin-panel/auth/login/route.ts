@@ -76,6 +76,9 @@ export async function POST(req: Request) {
   ) {
     return noStoreJson({ error: "ایمیل/یوزرنیم و پسورد الزامی است" }, { status: 400 });
   }
+  // lgtm [js/insufficient-password-hash]
+  // This HMAC is only a keyed rate-limit bucket for the username; the password
+  // is passed to bcrypt verification below and is never hashed by this block.
   const identifier = emailOrUsername.trim();
   // This is a pseudonymous rate-limit bucket key, not a password hash.
   // Key it with the dedicated admin secret so identifiers cannot be
@@ -89,7 +92,6 @@ export async function POST(req: Request) {
   }
   // This is a keyed rate-limit identifier derived from the username, not the password.
   // The password is verified separately with bcrypt in admin-auth.ts.
-  // lgtm [js/insufficient-password-hash]
   const accountKey = createHmac(
     "sha256",
     accountRateLimitSecret ?? "mekanix-admin-dev-secret-change-me",
