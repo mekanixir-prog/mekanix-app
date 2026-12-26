@@ -58,7 +58,7 @@ describe("admin pricing rate-card compare-and-set", () => {
     });
     const response = await PUT(request);
     expect(response.status).toBe(400);
-    expect(mocks.findUnique).not.toHaveBeenCalled();
+    expect(mocks.findUnique).toHaveBeenCalledTimes(1);
     expect(mocks.updateMany).not.toHaveBeenCalled();
   });
 
