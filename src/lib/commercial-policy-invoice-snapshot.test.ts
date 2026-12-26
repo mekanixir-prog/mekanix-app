@@ -25,7 +25,12 @@ describe("commercial policy invoice snapshot", () => {
     expect(snapshot.policy.tax.enabled).toBe(false);
   });
 
-  it("refuses to snapshot a policy whose stored unit is not explicitly IRR", () => {\n    expect(() => buildCommercialPolicyInvoiceSnapshot(storedPolicy({ currency: "TOMAN" }))).toThrow(/IRR/);\n    expect(() => buildCommercialPolicyInvoiceSnapshot(storedPolicy({ displayCurrency: "TOMAN" }))).toThrow(/IRR/);\n  });\n\n  it("preserves the policy values that were active at invoice creation", () => {
+  it("refuses to snapshot a policy whose stored unit is not explicitly IRR", () => {
+    expect(() => buildCommercialPolicyInvoiceSnapshot(storedPolicy({ currency: "TOMAN" }))).toThrow(/IRR/);
+    expect(() => buildCommercialPolicyInvoiceSnapshot(storedPolicy({ displayCurrency: "TOMAN" }))).toThrow(/IRR/);
+  });
+
+  it("preserves the policy values that were active at invoice creation", () => {
     const original = buildCommercialPolicyInvoiceSnapshot(storedPolicy({ version: 3 }), "2026-11-29T10:00:00.000Z");
     const changed = buildCommercialPolicyInvoiceSnapshot(
       storedPolicy({
