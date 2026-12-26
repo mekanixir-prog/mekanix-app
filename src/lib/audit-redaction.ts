@@ -45,13 +45,17 @@ export function redactAuditSnapshot(value: unknown): unknown {
     try {
       if (Array.isArray(current)) return current.slice(0, MAX_ARRAY_ITEMS).map((item) => visit(item, depth + 1));
 
-      const result: Record<string, unknown> = {};
+      const entries: Array<[string, unknown]> = [];
       for (const [key, nested] of Object.entries(current as Record<string, unknown>).slice(0, MAX_OBJECT_KEYS)) {
+        // Never allow attacker-controlled prototype meta-properties into audit
+        // snapshots. Object.fromEntries creates data properties rather than
+        // invoking the legacy __proto__ setter on a normal object.
+        if (key === "__proto__" || key === "constructor" || key === "prototype") continue;
         if (isSensitiveAuditKey(key)) continue;
         const redacted = visit(nested, depth + 1);
-        if (redacted !== undefined) result[key] = redacted;
+        if (redacted !== undefined) entries.push([key, redacted]);
       }
-      return result;
+      return Object.fromEntries(entries);
     } finally {
       ancestors.delete(current);
     }
