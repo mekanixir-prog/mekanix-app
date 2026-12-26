@@ -34,6 +34,7 @@ export function buildCommercialPolicyInvoiceSnapshot(
   }
 
   const current = stored.current;
+  if (current.currency !== "IRR" || current.displayCurrency !== "IRR") throw new Error("واحد سیاست تجاری برای Snapshot فاکتور صریحاً IRR نیست");
   if (typeof current.version !== "number" || !Number.isSafeInteger(current.version) ||
       current.version < 1 || current.version > 1_000_000 ||
       typeof current.effectiveAt !== "string" ||
