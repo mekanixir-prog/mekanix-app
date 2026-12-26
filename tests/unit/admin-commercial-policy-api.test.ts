@@ -65,6 +65,15 @@ describe("admin commercial policy API", () => {
     expect(mocks.audit).not.toHaveBeenCalled();
   });
 
+  it("rejects a policy write without explicit IRR metadata", async () => {
+    mocks.admin.mockResolvedValue(root);
+    const { currency: _currency, displayCurrency: _displayCurrency, ...missingUnit } = DEFAULT_COMMERCIAL_POLICY;
+    const response = await PUT(request({ policy: missingUnit, expectedVersion: 1 }));
+    expect(response.status).toBe(400);
+    expect(mocks.findUnique).not.toHaveBeenCalled();
+    expect(mocks.audit).not.toHaveBeenCalled();
+  });
+
   it("persists a versioned policy only after strict audit succeeds", async () => {
     mocks.admin.mockResolvedValue(root);
     const response = await PUT(request({ policy: DEFAULT_COMMERCIAL_POLICY, expectedVersion: 1 }));
