@@ -58,7 +58,13 @@ export async function PUT(req: Request) {
     if (typeof expectedVersion !== "number" || !Number.isSafeInteger(expectedVersion) || expectedVersion < 1) {
       return NextResponse.json({ error: "نسخه مورد انتظار نامعتبر است" }, { status: 400 });
     }
-    const clean = validateCommercialPolicy((body as { policy: unknown }).policy);
+    const submittedPolicy = (body as { policy: unknown }).policy;
+    if (!submittedPolicy || typeof submittedPolicy !== "object" || Array.isArray(submittedPolicy) ||
+        (submittedPolicy as Record<string, unknown>).currency !== "IRR" ||
+        (submittedPolicy as Record<string, unknown>).displayCurrency !== "IRR") {
+      return NextResponse.json({ error: "سیاست تجاری ارسالی باید صریحاً با واحد IRR ثبت شده باشد" }, { status: 400 });
+    }
+    const clean = validateCommercialPolicy(submittedPolicy);
     const db = await getDbForLib();
     const existing = await db.platformSetting.findUnique({ where: { key: COMMERCIAL_POLICY_KEY } });
     const before = decodeStored(existing?.value);
