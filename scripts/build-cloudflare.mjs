@@ -27,7 +27,7 @@
 //  (idempotent, identical to the bash version, overwritten on next install).
 // ═══════════════════════════════════════════════════════════════════════
 
-import { readFileSync, writeFileSync, copyFileSync, existsSync, unlinkSync, rmSync, openSync, closeSync, fsyncSync, renameSync } from "node:fs";
+import { readFileSync, writeFileSync, copyFileSync, existsSync, unlinkSync, rmSync, openSync, closeSync, fsyncSync, fstatSync, ftruncateSync, writeSync, constants } from "node:fs";
 import { resolve, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execSync } from "node:child_process";
@@ -106,49 +106,43 @@ function injectEngineType(schemaPath) {
 
 /** Apply the OpenNext preview-props patch (idempotent). */
 function patchOpenNext(manifestPath) {
-  let content;
+  let fd;
   try {
-    // Read directly and handle ENOENT; avoid an existsSync -> read/write
-    // check/use window on a build artifact that may be replaced concurrently.
-    content = readFileSync(manifestPath, "utf8");
+    const noFollow = typeof constants.O_NOFOLLOW === "number" ? constants.O_NOFOLLOW : 0;
+    fd = openSync(manifestPath, constants.O_RDWR | noFollow);
   } catch (error) {
     if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") {
-      console.log("  \u26a0\\ufe0f  load-manifest.js not found, skipping patch");
+      console.log("  \\u26a0\\ufe0f  load-manifest.js not found, skipping patch");
       return;
     }
     throw error;
   }
-  if (content.includes("preview-props")) {
-    console.log("  \u26a0\\ufe0f  Patch already applied, skipping");
-    return;
-  }
-  if (!content.includes(GLOB_BEFORE)) {
-    console.log("  \u26a0\\ufe0f  Glob pattern not found in load-manifest.js, skipping patch");
-    return;
-  }
 
-  // Write to an exclusively-created sibling file and atomically rename it.
-  // This avoids replacing a path after a separate existence check and keeps
-  // readers from observing a partially-written manifest.
-  const tempPath = `${manifestPath}.${process.pid}.tmp`;
-  let fd;
   try {
-    fd = openSync(tempPath, "wx");
-    writeFileSync(fd, content.replace(GLOB_BEFORE, GLOB_AFTER), { encoding: "utf8" });
+    if (!fstatSync(fd).isFile()) {
+      console.log("  \\u26a0\\ufe0f  load-manifest.js is not a regular file, skipping patch");
+      return;
+    }
+    const content = readFileSync(fd, "utf8");
+    if (content.includes("preview-props")) {
+      console.log("  \\u26a0\\ufe0f  Patch already applied, skipping");
+      return;
+    }
+    if (!content.includes(GLOB_BEFORE)) {
+      console.log("  \\u26a0\\ufe0f  Glob pattern not found in load-manifest.js, skipping patch");
+      return;
+    }
+
+    // Keep one file descriptor from open through read and write. The optional
+    // O_NOFOLLOW flag rejects symlink substitution on platforms that support it.
+    const patched = Buffer.from(content.replace(GLOB_BEFORE, GLOB_AFTER), "utf8");
+    ftruncateSync(fd, 0);
+    writeSync(fd, patched, 0, patched.length, 0);
     fsyncSync(fd);
-  } catch (error) {
-    if (fd !== undefined) closeSync(fd);
-    try { unlinkSync(tempPath); } catch { /* best-effort cleanup */ }
-    throw error;
+    console.log("  \\u2705 Patch applied through a verified file descriptor (preview-props.json glob)");
+  } finally {
+    closeSync(fd);
   }
-  closeSync(fd);
-  try {
-    renameSync(tempPath, manifestPath);
-  } catch (error) {
-    try { unlinkSync(tempPath); } catch { /* best-effort cleanup */ }
-    throw error;
-  }
-  console.log("  \u2705 Patch applied atomically (preview-props.json glob)");
 }
 
 // ═════════════════════════════════════════════════════════════════════════
