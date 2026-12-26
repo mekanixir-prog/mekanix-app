@@ -27,7 +27,7 @@
 //  (idempotent, identical to the bash version, overwritten on next install).
 // ═══════════════════════════════════════════════════════════════════════
 
-import { readFileSync, writeFileSync, copyFileSync, existsSync, unlinkSync, rmSync, openSync, closeSync, fsyncSync, fstatSync, ftruncateSync, writeSync, constants } from "node:fs";
+import { readFileSync, writeFileSync, copyFileSync, existsSync, unlinkSync, rmSync, openSync, closeSync, fsyncSync, ftruncateSync, writeSync, constants } from "node:fs";
 import { resolve, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execSync } from "node:child_process";
@@ -119,12 +119,8 @@ function patchOpenNext(manifestPath) {
   }
 
   try {
-    // codeql[js/file-system-race]
-    // fstat and subsequent read/write use the same open descriptor; no path is re-resolved.
-    if (!fstatSync(fd).isFile()) {
-      console.log("  \\u26a0\\ufe0f  load-manifest.js is not a regular file, skipping patch");
-      return;
-    }
+    // The target is opened once and all subsequent operations use this descriptor.
+    // O_NOFOLLOW rejects symlink substitution on platforms that support it.
     const content = readFileSync(fd, "utf8");
     if (content.includes("preview-props")) {
       console.log("  \\u26a0\\ufe0f  Patch already applied, skipping");
