@@ -63,3 +63,9 @@ The following ownership rules apply to all new pricing work:
 - The rate card and commercial policy remain separate versioned records. The overlapping dormant fields are a consolidation task, not permission to enable any of them.
 - Production pricing still requires a persisted owner-approved rate card and its explicit environment gate. The in-code defaults are not a production fallback.
 
+### Additional source-of-price findings — 2026-12-26
+
+- The VIP payment initiation path currently reads `VipPlan.priceIrr`, while the rate card separately stores annual passenger/heavy VIP prices. These are two potential VIP price authorities. VIP remains disabled; before enabling it, decide whether the plan catalog is the authoritative SKU/term price or whether plans must be generated from the rate card, then remove the competing source and test the payment snapshot against the chosen authority.
+- `calculatePrice` previously read `ServicePackage.basePrice` and discarded it. That no-op database read has been removed; fixed service labor continues to come only from the versioned IRR rate card. The public `packageId` field remains deprecated for compatibility and does not change the calculation.
+- Invoice creation currently requires verified technician legacy fee fields as a provenance gate, but the fixed labor amount itself is calculated from the shared rate card. Do not use the legacy technician fee fields as an alternate invoice price source; their future role in technician compensation must be handled separately in the settlement design.
+
