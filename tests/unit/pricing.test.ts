@@ -35,6 +35,13 @@ describe("fixed-fee pricing engine", () => {
     expect(result.breakdown.assetClass).toBe("passenger");
   });
 
+  it("keeps the fixed rate card authoritative when a legacy packageId is supplied", async () => {
+    const result = await calculatePrice({ ...base, packageId: "legacy-package" });
+    expect(result.labor).toBe(8_000_000);
+    expect(result.total).toBe(19_100_000);
+    expect(dbMock.servicePackage.findUnique).not.toHaveBeenCalled();
+  });
+
   it("uses fixed heavy-equipment rates, not hourly multipliers", async () => {
     const result = await calculatePrice({ ...base, vehicleType: "EXCAVATOR" });
     expect(result.labor).toBe(35_000_000);
