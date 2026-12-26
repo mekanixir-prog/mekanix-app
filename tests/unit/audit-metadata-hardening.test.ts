@@ -80,6 +80,23 @@ describe("audit metadata hardening", () => {
     expect(value.items).toHaveLength(50);
   });
 
+  it("does not copy prototype mutation keys into audit snapshots", () => {
+    const hostile = JSON.parse(
+      '{"__proto__":{"polluted":true},"constructor":{"prototype":{"polluted":true}},"prototype":{"polluted":true},"safe":{"__proto__":{"nestedPolluted":true},"value":"ok"}}',
+    ) as Record<string, unknown>;
+
+    const value = redactAuditSnapshot(hostile) as Record<string, unknown>;
+    const safe = value.safe as Record<string, unknown>;
+
+    expect(safe.value).toBe("ok");
+    expect(Object.prototype.hasOwnProperty.call(value, "__proto__")).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(value, "constructor")).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(value, "prototype")).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(safe, "__proto__")).toBe(false);
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+    expect(({} as Record<string, unknown>).nestedPolluted).toBeUndefined();
+  });
+
   it("serializes dates and bounds strings and object traversal", () => {
     const date = new Date("2026-11-30T06:00:00.000Z");
     const value = redactAuditSnapshot({
