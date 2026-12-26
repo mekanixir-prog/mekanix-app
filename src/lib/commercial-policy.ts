@@ -139,7 +139,7 @@ function stringList(value: unknown, name: string): string[] {
 }
 
 export function validateCommercialPolicy(value: unknown): Omit<CommercialPolicy, "schemaVersion" | "version" | "currency" | "displayCurrency" | "effectiveAt" | "updatedAt" | "updatedBy"> {
-  if (!record(value) || !record(value.tax) || !record(value.commission) || !record(value.settlement) || !record(value.withdrawals) || !record(value.vip) || !record(value.discounts)) {
+  if (!record(value) || ("currency" in value && value.currency !== "IRR") || ("displayCurrency" in value && value.displayCurrency !== "IRR") || !record(value.tax) || !record(value.commission) || !record(value.settlement) || !record(value.withdrawals) || !record(value.vip) || !record(value.discounts)) {
     throw new TypeError("ساختار سیاست مالی نامعتبر است");
   }
   const tax = value.tax;
@@ -243,6 +243,7 @@ export async function getCommercialPolicy() {
   try { stored = JSON.parse(row.value); } catch { throw new Error("سیاست مالی ذخیره‌شده خراب است"); }
   if (!record(stored) || !record(stored.current)) throw new Error("ساختار سیاست مالی ذخیره‌شده نامعتبر است");
   const current = stored.current;
+  if (current.currency !== "IRR" || current.displayCurrency !== "IRR") throw new Error("واحد سیاست تجاری ذخیره‌شده صریحاً IRR نیست");
   const clean = validateCommercialPolicy(current);
   return {
     ...clean,
