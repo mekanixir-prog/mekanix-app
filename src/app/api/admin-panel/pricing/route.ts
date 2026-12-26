@@ -49,7 +49,13 @@ export async function PUT(req: Request) {
     if (before.current.version !== expectedVersion) {
       return NextResponse.json({ error: "نرخ‌نامه توسط مدیر دیگری تغییر کرده است؛ صفحه را تازه‌سازی کنید" }, { status: 409 });
     }
-    const clean = validatePricingRateCard((body as { rateCard: unknown }).rateCard);
+    const submittedRateCard = (body as { rateCard: unknown }).rateCard;
+    if (!submittedRateCard || typeof submittedRateCard !== "object" || Array.isArray(submittedRateCard) ||
+        (submittedRateCard as Record<string, unknown>).currency !== "IRR" ||
+        (submittedRateCard as Record<string, unknown>).displayCurrency !== "IRR") {
+      return NextResponse.json({ error: "نرخ‌نامه ارسالی باید صریحاً با واحد IRR ثبت شده باشد" }, { status: 400 });
+    }
+    const clean = validatePricingRateCard(submittedRateCard);
     const now = new Date().toISOString();
     const current: PricingRateCard = {
       ...clean, schemaVersion: 1, version: before.current.version + 1, currency: "IRR", displayCurrency: "IRR",
