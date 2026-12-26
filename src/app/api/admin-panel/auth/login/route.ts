@@ -87,6 +87,9 @@ export async function POST(req: Request) {
       { status: 503 },
     );
   }
+  // This is a keyed rate-limit identifier derived from the username, not the password.
+  // The password is verified separately with bcrypt in admin-auth.ts.
+  // lgtm [js/insufficient-password-hash]
   const accountKey = createHmac(
     "sha256",
     accountRateLimitSecret ?? "mekanix-admin-dev-secret-change-me",
