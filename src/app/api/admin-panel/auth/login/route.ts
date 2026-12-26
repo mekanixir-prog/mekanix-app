@@ -76,7 +76,8 @@ export async function POST(req: Request) {
   ) {
     return noStoreJson({ error: "ایمیل/یوزرنیم و پسورد الزامی است" }, { status: 400 });
   }
-  // lgtm [js/insufficient-password-hash]
+  // codeql[js/insufficient-password-hash]
+
   // This HMAC is only a keyed rate-limit bucket for the username; the password
   // is passed to bcrypt verification below and is never hashed by this block.
   const identifier = emailOrUsername.trim();
