@@ -11,8 +11,9 @@ function decodeStored(row: StoredSettingRow): Stored {
   if (!row) return { current: DEFAULT_PRICING_RATE_CARD, history: [] };
   const value = JSON.parse(row.value) as Partial<Stored>;
   if (!value.current || !Array.isArray(value.history)) throw new Error("ساختار نرخ‌نامه نامعتبر است");
-  const normalizeUnit = (card: PricingRateCard): PricingRateCard => ({ ...card, currency: "IRR", displayCurrency: "IRR" });
-  return { current: normalizeUnit(value.current), history: value.history.slice(0, 20).map(normalizeUnit) };
+  if (value.current.currency !== "IRR" || value.current.displayCurrency !== "IRR") throw new Error("واحد نرخ‌نامه جاری صریحاً IRR نیست؛ از بازبرچسب‌گذاری خودکار جلوگیری شد");
+  // Historical versions are returned unchanged; the admin UI shows metadata only.
+  return { current: value.current, history: value.history.slice(0, 20) };
 }
 
 async function read(db: Awaited<ReturnType<typeof getDbForLib>>): Promise<Stored> {
