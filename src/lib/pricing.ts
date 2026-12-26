@@ -1,9 +1,30 @@
-// Pricing Engine — calculates service prices per ARCHITECTURE.md §12.
+// Pricing Engine — calculates service prices per the canonical MEKANIX IRR rate card.
 //
-// FinalPrice = Labor + Parts + Travel + Emergency - Discount
+// FinalPrice = Labor + Parts + Travel + Inspection + Emergency - Discount + Tax
 //
-// All amounts are in IRR (Iranian Rial) minor units (toman × 10).
+// All monetary inputs, intermediate results, and returned amounts are integer IRR.
+// There are no minor-unit, Toman, or implicit currency-scale conversions.
 //
+// ─────────────────────────────────────────────────────────────────────────────
+// Decimal-safe money math (v2.1)
+// ─────────────────────────────────────────────────────────────────────────────
+// Decimal is used internally to avoid floating-point precision loss when
+// composing percentages and distance-based charges. Money is rounded to a
+// whole IRR before crossing the public/persistence boundary; the result remains
+// a safe integer IRR amount. Legacy Prisma Decimal columns are retained for
+// compatibility and do not change the unit or scale of the stored value.
+//
+// Schema mapping (PricingSnapshot Prisma model):
+//   servicePrice  ← labor                (the package-derived service fee)
+//   visitPrice    ← travel               (on-site visit / travel fee)
+//   laborPrice    ← labor
+//   partsPrice    ← parts
+//   discount      ← discount
+//   taxRate       ← taxRate
+//   taxTotal      ← taxTotal
+//   total         ← total                (subtotal after discount + taxTotal)
+//   currency      ← currency             ("IRR")
+//   pricingVersion← pricingVersion      (versioned IRR rate-card identifier)
 // ─────────────────────────────────────────────────────────────────────────────
 // Decimal-safe money math (v2.1)
 // ─────────────────────────────────────────────────────────────────────────────
