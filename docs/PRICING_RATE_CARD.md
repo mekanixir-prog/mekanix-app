@@ -42,3 +42,24 @@ Emergency surcharge is 30% of fixed labor only. Parts are separately quoted and 
 - Production calculation remains fail-closed until MEKANIX_PRICING_IRR_APPROVED=true and a persisted rate-card record exists; production never falls back to the illustrative in-code defaults. Live payment, commission settlement, tax, and VIP activation remain separate release gates.
 
 External market reference only: Sanjagh mobile-mechanic price listing (September 1405) reported figures in Toman. This reference is not used as the approved MEKANIX IRR rate card.
+
+## Canonical pricing ownership and integration boundaries
+
+The following ownership rules apply to all new pricing work:
+
+1. **Customer-facing tariff source:** `mekanix.pricing.rate-card.v1` is the versioned source for dispatch, inspection, included distance, extra-distance tariff, fixed labor by supported asset/service class, and the approved annual VIP price baseline. The pricing engine in `src/lib/pricing.ts` consumes this rate card. CARE quote and booking must continue to use that same server-side engine; no client-side copy of tariff values is authoritative.
+2. **Currency contract:** every price input, stored tariff, calculated line, quote, invoice line, receipt, and report is a safe integer IRR amount. A decimal Prisma column is a legacy storage type, not a different currency scale. Do not divide or multiply a stored amount by 10, and do not reinterpret historical values without row-level provenance evidence.
+3. **Commercial policy is not a second tariff:** `mekanix.commercial-policy.v1` is a separate, versioned policy record for tax classification, commission rules, settlement, withdrawals, and related controls. Its current preview endpoint is explicitly non-executable. Its percentage defaults are draft preview values, not approval to charge tax or commission, and it must not change customer quote totals or move money.
+4. **Duplicate-field containment:** the rate-card schema currently still contains dormant tax/commission/VIP/discount policy fields while the commercial-policy schema contains overlapping policy fields. Do not activate or independently edit overlapping fields as competing authorities. Tax, commission, VIP activation, and settlement remain disabled. A compatibility-aware schema cleanup must first trace every reader, writer, API, snapshot, and test; then establish one owner per field and migrate consumers without changing approved tariff numbers or historical records.
+5. **Immutable quote/invoice pricing:** every accepted quote/order must retain the exact rate-card version and integer-IRR line breakdown used at calculation time. A later rate-card edit applies only to new calculations. Existing invoices and snapshots are never silently repriced.
+6. **No unapproved commercial assumptions:** do not activate tax, commission, discounts, extra-distance charges, VIP billing, payout timing, or cancellation/refund charges merely because a field or admin control exists. Use the existing explicit approval gates and owner-approved versioned policy.
+7. **Required consolidation tests:** prove identical IRR totals for CARE quote, booking, job/invoice pricing, admin preview, customer invoice, technician view, and exported reports for the same asset/service/rate-card version; reject Toman-labelled or fractional/unsafe monetary inputs; prove rate-card version changes affect only new quotes; and prove no hidden factor-of-10 conversion exists.
+
+### Current audit note — 2026-12-26
+
+- The shared rate-card engine and Persian IRR formatter are present on the candidate branch.
+- CARE quote explicitly calls the shared `calculatePrice` engine.
+- The legacy pricing module header contained an obsolete statement that amounts were “toman × 10”; that documentation has been corrected to state the integer-IRR contract. No numeric tariff, stored record, schema, or production setting was changed by that correction.
+- The rate card and commercial policy remain separate versioned records. The overlapping dormant fields are a consolidation task, not permission to enable any of them.
+- Production pricing still requires a persisted owner-approved rate card and its explicit environment gate. The in-code defaults are not a production fallback.
+
