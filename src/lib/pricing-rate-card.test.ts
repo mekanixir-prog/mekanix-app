@@ -4,7 +4,8 @@ vi.mock("@/lib/db-access", () => ({
   getDbForLib: vi.fn(async () => ({ platformSetting: { findUnique } })),
 }));
 import { DEFAULT_PRICING_RATE_CARD, getPricingRateCard, normalizeVehicleAssetClass, validatePricingRateCard } from "@/lib/pricing-rate-card";
-describe("MEKANIX editable rate card", () => {\n  beforeEach(() => findUnique.mockReset());
+describe("MEKANIX editable rate card", () => {
+  beforeEach(() => findUnique.mockReset());
   const editable = () => {
     const { schemaVersion, version, currency, displayCurrency, effectiveAt, updatedAt, updatedBy, ...rest } = DEFAULT_PRICING_RATE_CARD;
     return rest;
@@ -16,7 +17,11 @@ describe("MEKANIX editable rate card", () => {\n  beforeEach(() => findUnique.mo
     expect(normalizeVehicleAssetClass("EXCAVATOR")).toBe("heavy");
   });
   it("accepts the complete baseline", () => { expect(validatePricingRateCard(editable()).emergencySurchargeBps).toBe(3000); });
-  it("rejects an explicitly non-IRR unit instead of relabeling its amounts", () => {\n    expect(() => validatePricingRateCard({ ...editable(), currency: "TOMAN" })).toThrow();\n    expect(() => validatePricingRateCard({ ...editable(), displayCurrency: "TOMAN" })).toThrow();\n  });\n  it("fails closed when a persisted rate card is missing explicit IRR metadata", async () => {
+  it("rejects an explicitly non-IRR unit instead of relabeling its amounts", () => {
+    expect(() => validatePricingRateCard({ ...editable(), currency: "TOMAN" })).toThrow();
+    expect(() => validatePricingRateCard({ ...editable(), displayCurrency: "TOMAN" })).toThrow();
+  });
+  it("fails closed when a persisted rate card is missing explicit IRR metadata", async () => {
     findUnique.mockResolvedValue({
       value: JSON.stringify({ current: { ...DEFAULT_PRICING_RATE_CARD, currency: "TOMAN" }, history: [] }),
     });
