@@ -3,7 +3,7 @@ import { getDbForLib } from "@/lib/db-access";
 import { verifyPassword, createAdminToken, ensureDefaultAdmin, isSameOriginRequest, setAdminSessionCookie } from "@/lib/admin-auth";
 import { rateLimitAsync, getClientId } from "@/lib/rate-limit";
 import { writeAuditLog } from "@/lib/admin-api";
-import { createHash } from "node:crypto";
+import { createHmac } from "node:crypto";
 
 // SEC-13: Mitigate user enumeration on admin login.
 //   - Unified error message + status for "user not found" and "wrong password"
@@ -77,7 +77,20 @@ export async function POST(req: Request) {
     return noStoreJson({ error: "ایمیل/یوزرنیم و پسورد الزامی است" }, { status: 400 });
   }
   const identifier = emailOrUsername.trim();
-  const accountKey = createHash("sha256").update(identifier.toLowerCase()).digest("hex");
+  // This is a pseudonymous rate-limit bucket key, not a password hash.
+  // Key it with the dedicated admin secret so identifiers cannot be
+  // dictionary-reversed from a leaked shared rate-limit store.
+  const accountRateLimitSecret = process.env.ADMIN_JWT_SECRET;
+  if (!accountRateLimitSecret && process.env.NODE_ENV === "production") {
+    return noStoreJson(
+      { error: "سرویس احراز هویت موقتاً در دسترس نیست؛ لطفاً بعداً تلاش کنید" },
+      { status: 503 },
+    );
+  }
+  const accountKey = createHmac(
+    "sha256",
+    accountRateLimitSecret ?? "mekanix-admin-dev-secret-change-me",
+  ).update(identifier.toLowerCase()).digest("hex");
   const accountLimit = await rateLimitAsync(`admin-login:account:${accountKey}`, LOGIN_RATE_LIMIT.max, LOGIN_RATE_LIMIT.windowMs);
   if (accountLimit.unavailable) {
     return noStoreJson(
