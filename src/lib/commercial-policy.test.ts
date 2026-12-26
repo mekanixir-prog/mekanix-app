@@ -27,7 +27,12 @@ describe("MEKANIX commercial policy", () => {
     expect(DEFAULT_COMMERCIAL_POLICY.displayCurrency).toBe("IRR");
   });
 
-  it("rejects explicitly non-IRR policy metadata instead of relabeling it", () => {\n    expect(() => validateCommercialPolicy({ ...editable(), currency: "TOMAN" })).toThrow();\n    expect(() => validateCommercialPolicy({ ...editable(), displayCurrency: "TOMAN" })).toThrow();\n  });\n\n  it("accepts valid editable commercial values without changing the fixed settlement contract", () => {
+  it("rejects explicitly non-IRR policy metadata instead of relabeling it", () => {
+    expect(() => validateCommercialPolicy({ ...editable(), currency: "TOMAN" })).toThrow();
+    expect(() => validateCommercialPolicy({ ...editable(), displayCurrency: "TOMAN" })).toThrow();
+  });
+
+  it("accepts valid editable commercial values without changing the fixed settlement contract", () => {
     const candidate = editable();
     candidate.commission.passengerRateBps = 1500;
     candidate.settlement.disputeWindowHours = 72;
