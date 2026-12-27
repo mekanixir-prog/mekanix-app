@@ -64,7 +64,7 @@ export function CustomerInvoice({ customer }: { customer: DemoUser }) {
       if (active) setLoading(false);
     });
     return () => { active = false; };
-  }, [params.jobId]);
+  }, [params.jobId, t, isFa]);
 
   const refreshBalance = async () => {
     if (!invoice) return;
