@@ -31,8 +31,6 @@ type RawDb = RawTx & {
 };
 const prisma = new PrismaClient() as unknown as RawDb;
 
-const activeStatuses = ["INITIATION_PENDING", "REDIRECT_READY", "CALLBACK_RECEIVED", "VERIFYING", "REVIEW_REQUIRED"];
-
 async function ensureTables(db: RawDb) {
   await db.$executeRawUnsafe(`CREATE TABLE ${table.billingCase} ("id" TEXT PRIMARY KEY, "updatedAt" TIMESTAMPTZ NOT NULL)`);
   await db.$executeRawUnsafe(`CREATE TABLE ${table.invoice} ("id" TEXT PRIMARY KEY, "billingCaseId" TEXT NOT NULL REFERENCES ${table.billingCase}("id"), "totalIrr" BIGINT NOT NULL CHECK ("totalIrr" >= 0))`);
