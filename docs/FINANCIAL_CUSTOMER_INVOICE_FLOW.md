@@ -54,7 +54,7 @@ This flow does not post gross-first settlement journals, split technician/platfo
 
 ## Remaining work
 
-1. PostgreSQL concurrency/failure-injection tests for application vs reservation and callback vs reservation.
+1. PostgreSQL concurrency/failure-injection tests for application vs reservation and callback vs reservation; D1/SQLite now covers callback receipt classification under the shared fence.
 2. External Zarinpal Sandbox round-trip with real Sandbox credentials.
 3. Gross-first settlement posting and D1/PostgreSQL journal/outbox parity.
 4. Cancellation/refund/credit disposition and legacy payment/prepayment reconciliation.
