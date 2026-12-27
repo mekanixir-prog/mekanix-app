@@ -79,3 +79,11 @@ The following ownership rules apply to all new pricing work:
 - `ServiceCategory.basePrice` seed values (70–220) are unverified legacy placeholders, not approved tariffs. The public category API already returns them as `null / UNVERIFIED`; the admin category screen no longer exposes a base-price editor, and the generic category mutation allowlist no longer accepts `basePrice`. Service prices must be edited only through the versioned IRR rate card.
 - Legacy seeded VIP `VipPlan.priceIrr` values (9, 19, 39) are unverified demo values, not approved prices. They remain masked and cannot authorize checkout. The approved VIP baseline remains the rate-card values of 18,000,000 IRR for passenger and 60,000,000 IRR for heavy equipment, but VIP stays disabled until the old three-tier plan catalogue and its extra benefits are reconciled with the owner-approved annual, free-periodic-visits-only model. Do not copy or convert the demo values.
 - `ServicePackage.basePrice` is not a second tariff authority; the pricing engine no longer reads it for totals. It remains a legacy schema field pending a compatibility-safe removal.
+
+### CARE package legacy-field write containment — 2026-12-27
+
+- `ServicePackage.basePrice` is not a tariff source and is not read by `calculatePrice`.
+- The admin package-creation endpoint now writes the legacy field as zero regardless of any client-supplied `basePrice`; the submitted value cannot create a second price authority.
+- A regression test covers a forged, large client-supplied value and asserts that the stored package input remains zero.
+- Existing historical package values are not rewritten. Read APIs continue to mask unverified values.
+- CARE quote, booking and invoice totals continue to come from the versioned IRR rate card; any package-specific charge would require an explicit owner-approved rate-card field and a new versioned snapshot contract.
