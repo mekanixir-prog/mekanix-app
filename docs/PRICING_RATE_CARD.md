@@ -87,3 +87,10 @@ The following ownership rules apply to all new pricing work:
 - A regression test covers a forged, large client-supplied value and asserts that the stored package input remains zero.
 - Existing historical package values are not rewritten. Read APIs continue to mask unverified values.
 - CARE quote, booking and invoice totals continue to come from the versioned IRR rate card; any package-specific charge would require an explicit owner-approved rate-card field and a new versioned snapshot contract.
+
+### Customer tariff vs technician compensation boundary — 2026-12-27
+
+- New customer invoices now require the production-approved canonical IRR rate card, verified IRR part rows, and the existing prepayment reconciliation guard.
+- Legacy technician `hourlyRate`, `travelFeeBase`, and inspection-fee fields are no longer a prerequisite for calculating or issuing a customer invoice: the invoice amount is computed from the shared rate card, verified parts, and the job-scoped dispatch inputs.
+- Technician fee provenance remains independently guarded and masked. It must be resolved before any technician-compensation calculation, wallet credit, settlement allocation, or payout; this change does not authorize those operations.
+- Added/updated unit coverage to prove that customer invoice pricing approval does not depend on the technician compensation verification flag.
