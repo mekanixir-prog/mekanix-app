@@ -46,6 +46,9 @@ function makePrismaDb(purpose: "CUSTOMER_ADVANCE" | "INVOICE_PAYMENT", invoiceId
     callbackReceivedAt: verifiedInput.verifiedAt,
   };
   const tx = {
+    billingCase: {
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+    },
     paymentAttempt: {
       findUnique: vi.fn().mockResolvedValue(attempt),
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
@@ -78,6 +81,10 @@ describe("verified Zarinpal receipt classification", () => {
     const result = await recordZarinpalVerifiedReceiptAtomically(db as never, verifiedInput);
 
     expect(result).toEqual({ receiptId: "receipt-1", alreadyRecorded: false });
+    expect(tx.billingCase.updateMany).toHaveBeenCalledWith({
+      where: { id: "billing-case-1", customerId: "customer-1" },
+      data: { updatedAt: verifiedInput.verifiedAt },
+    });
     expect(tx.customerAdvance.upsert).toHaveBeenCalledWith({
       where: { receiptId: "receipt-1" },
       create: {
@@ -141,8 +148,10 @@ describe("verified Zarinpal receipt classification", () => {
         };
       },
       batch: vi.fn(async (items: Array<{ sql: string }>) => {
-        expect(items).toHaveLength(6);
+        expect(items).toHaveLength(8);
         return [
+          { meta: { changes: 1 } },
+          { meta: { changes: 0 } },
           { meta: { changes: 1 } },
           { meta: { changes: 1 } },
           { meta: { changes: 0 } },
@@ -158,6 +167,8 @@ describe("verified Zarinpal receipt classification", () => {
 
     expect(result).toEqual({ receiptId: "receipt-1", alreadyRecorded: false });
     const sql = statements.map((statement) => statement.sql).join("\\n");
+    expect(sql).toContain('UPDATE "BillingCase" SET "updatedAt"');
+    expect(sql).toContain('SELECT CASE WHEN changes() = 1');
     expect(sql).toContain('INSERT INTO "CustomerAdvance"');
     expect(sql).toContain('INSERT INTO "InvoicePaymentApplication"');
     expect(sql).toContain('FROM "CustomerAdvance" ca');
