@@ -27,6 +27,7 @@ export function CustomerInvoice({ customer }: { customer: DemoUser }) {
   const [paymentIdempotencyKey, setPaymentIdempotencyKey] = useState<string | null>(null);
   const invoiceFinancialReady = invoice?.financialUnitStatus === "VERIFIED_IRR" && invoice.currency === "IRR";
   const invoicePayable = !!invoice && ["SENT", "APPROVED", "OVERDUE"].includes(invoice.status);
+  const hasActivePaymentAttempt = !!balance?.activePaymentAttemptStatus;
   const money = (value: number) => {
     const amount = Number(value);
     if (!invoiceFinancialReady || !Number.isSafeInteger(amount)) return "—";
@@ -83,7 +84,7 @@ export function CustomerInvoice({ customer }: { customer: DemoUser }) {
   };
 
   const applyAdvance = async () => {
-    if (!invoice || !balance || balance.unappliedAdvanceIrr <= 0 || balance.amountDueIrr <= 0) return;
+    if (!invoice || !balance || hasActivePaymentAttempt || balance.unappliedAdvanceIrr <= 0 || balance.amountDueIrr <= 0) return;
     setApplyingAdvance(true);
     try {
       const result = await api.applyInvoiceAdvance(invoice.id);
@@ -110,6 +111,10 @@ export function CustomerInvoice({ customer }: { customer: DemoUser }) {
     }
     if (!invoiceFinancialReady) {
       toast.error(isFa ? "واحد پول فاکتور تأیید نشده است؛ پرداخت متوقف شد." : "Invoice currency is not verified; payment is blocked.");
+      return;
+    }
+    if (hasActivePaymentAttempt) {
+      toast.error(isFa ? "یک تلاش پرداخت فعال یا نیازمند بررسی وجود دارد؛ پرداخت جدید ایجاد نکنید." : "An active or review-required payment attempt exists; do not create another payment.");
       return;
     }
     if (!balance || balance.amountDueIrr <= 0) {
@@ -274,6 +279,14 @@ export function CustomerInvoice({ customer }: { customer: DemoUser }) {
           {balanceLoading && <div className="mt-3 flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="size-4 animate-spin" />{isFa ? "در حال دریافت مانده مالی…" : "Loading verified balance…"}</div>}
           {balanceError && <div role="alert" className="mt-3 rounded-lg border border-amber/30 bg-amber/5 p-3 text-xs text-muted-foreground">{balanceError}</div>}
 
+          {hasActivePaymentAttempt && (
+            <div role="alert" className="mt-3 rounded-lg border border-amber/30 bg-amber/5 p-3 text-xs text-muted-foreground">
+              {isFa
+                ? "یک تلاش پرداخت قبلی هنوز فعال یا در حال بررسی است. برای جلوگیری از پرداخت تکراری، تلاش جدید ایجاد نکنید."
+                : "A previous payment attempt is still active or under review. Do not start another payment."}
+            </div>
+          )}
+
           {balance && (
             <div className="mt-3 rounded-lg border border-border bg-muted/20 p-3">
               <div className="space-y-2 text-sm">
@@ -295,14 +308,14 @@ export function CustomerInvoice({ customer }: { customer: DemoUser }) {
             {isFa ? "پرداخت از مسیر تأیید سمت سرور زرین‌پال انجام می‌شود." : "Payment uses server-side Zarinpal verification."}
           </div>
 
-          {invoicePayable && balance && balance.amountDueIrr > 0 && balance.unappliedAdvanceIrr > 0 && (
+          {invoicePayable && !hasActivePaymentAttempt && balance && balance.amountDueIrr > 0 && balance.unappliedAdvanceIrr > 0 && (
             <Button onClick={applyAdvance} disabled={applyingAdvance || paying || !invoiceFinancialReady} variant="outline" className="mt-3 w-full">
               {applyingAdvance ? <Loader2 className="mr-2 size-4 animate-spin" /> : <Wallet className="mr-2 size-4" />}
               {isFa ? "اعمال پیش‌پرداخت در این فاکتور" : "Apply customer advance to this invoice"} · {money(Math.min(balance.amountDueIrr, balance.unappliedAdvanceIrr))}
             </Button>
           )}
 
-          {invoicePayable && balance && balance.amountDueIrr > 0 && balance.unappliedAdvanceIrr === 0 && (
+          {invoicePayable && !hasActivePaymentAttempt && balance && balance.amountDueIrr > 0 && balance.unappliedAdvanceIrr === 0 && (
             <Button onClick={approveAndPay} disabled={paying || balanceLoading || !invoiceFinancialReady} className="mt-3 w-full bg-amber text-black hover:bg-amber/90">
               {paying ? <Loader2 className="mr-2 size-4 animate-spin" /> : <Lock className="mr-2 size-4" />}
               {isFa ? "پرداخت مانده با زرین‌پال" : "Pay remaining balance with Zarinpal"} · {money(balance.amountDueIrr)}
