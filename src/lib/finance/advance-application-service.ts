@@ -114,6 +114,22 @@ async function applyWithPrisma(
   for (let attemptNumber = 0; attemptNumber < 3; attemptNumber += 1) {
     try {
       return await db.$transaction(async (tx) => {
+        const preflight = await getInvoiceAmountDueSnapshot(tx, invoiceId);
+        if (preflight.amountDueIrr === 0) {
+          return { status: "NO_AMOUNT_DUE", snapshot: preflight, applicationsCreated: 0, appliedAmountIrr: 0 };
+        }
+        if (preflight.unappliedAdvanceIrr === 0) {
+          return { status: "NO_AVAILABLE_ADVANCE", snapshot: preflight, applicationsCreated: 0, appliedAmountIrr: 0 };
+        }
+        const lock = await tx.billingCase.updateMany({
+          where: { id: preflight.billingCaseId },
+          data: { updatedAt: new Date() },
+        });
+        if (lock.count !== 1) {
+          throw new AdvanceApplicationPersistenceError("INVOICE_BALANCE_UNAVAILABLE");
+        }
+        // Re-read all evidence only after taking the shared BillingCase write
+        // fence used by payment-attempt reservation.
         let snapshot = await getInvoiceAmountDueSnapshot(tx, invoiceId);
         const activeAttempt = await tx.paymentAttempt.findUnique({
           where: { activeInvoiceId: invoiceId },
@@ -287,6 +303,13 @@ async function applyWithD1(
 
   let batchResults: Awaited<ReturnType<typeof d1.batch>> = [];
   if (statements.length > 0) {
+    const lockBillingCase = d1.prepare(
+      'UPDATE "BillingCase" SET "updatedAt" = ? WHERE "id" = ?'
+    ).bind(now, snapshot.billingCaseId);
+    const assertBillingCaseLock = d1.prepare(
+      'SELECT CASE WHEN changes() = 1 THEN 1 ELSE json_extract(\'not-json\', \'$\') END'
+    );
+    statements.unshift(lockBillingCase, assertBillingCaseLock);
     try {
       batchResults = await d1.batch(statements);
     } catch (error) {
@@ -298,7 +321,7 @@ async function applyWithD1(
   }
 
   for (let index = 0; index < applicationKeys.length; index += 1) {
-    if (batchResults[index * 2]?.meta?.changes === 1) applicationsCreated += 1;
+    if (batchResults[2 + index * 2]?.meta?.changes === 1) applicationsCreated += 1;
   }
   if (applicationKeys.length > 0) {
     const persisted = await db.advanceApplication.findMany({
