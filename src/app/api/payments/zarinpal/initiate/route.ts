@@ -6,7 +6,7 @@ import { getClientId, rateLimitAsync, RATE_LIMITS } from "@/lib/rate-limit";
 import { getZarinpalSandboxProvider } from "@/lib/payment-provider";
 import { isZarinpalSandboxEnabled } from "@/lib/zarinpal-sandbox-guard";
 import { inspectLegacyPrepayEvidence } from "@/lib/prepay-reconciliation";
-import { getInvoiceAmountDueSnapshot } from "@/lib/finance/invoice-amount-due";
+import { getInvoiceAmountDueSnapshot, type InvoiceAmountDueSnapshot } from "@/lib/finance/invoice-amount-due";
 
 
 function json(body: unknown, status = 200) {
@@ -90,7 +90,7 @@ export async function POST(req: Request) {
     }, 409);
   }
 
-  let amountDue;
+  let amountDue: InvoiceAmountDueSnapshot;
   try {
     amountDue = await getInvoiceAmountDueSnapshot(db, invoice.id);
   } catch (error) {
