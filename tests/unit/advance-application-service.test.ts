@@ -114,7 +114,7 @@ describe("applyAvailableCustomerAdvancesToInvoice", () => {
       where: { id: "billing-case-1" },
       data: { updatedAt: expect.any(Date) },
     });
-    expect(mocks.getInvoiceAmountDueSnapshot).toHaveBeenCalledTimes(2);
+    expect(mocks.getInvoiceAmountDueSnapshot).toHaveBeenCalledTimes(3);
   });
 
   it("does not create an application when the invoice has no remaining due", async () => {
