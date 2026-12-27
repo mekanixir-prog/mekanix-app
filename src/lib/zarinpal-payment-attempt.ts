@@ -164,9 +164,9 @@ export async function recordZarinpalVerifiedReceiptAtomically(
       'SELECT CASE WHEN EXISTS (' +
       'SELECT 1 FROM "PaymentAttempt" a JOIN "PaymentReceipt" r ON r."paymentAttemptId" = a."id" ' +
       'WHERE a."orderId" = ? AND (' +
-      '(a."purpose" = \'CUSTOMER_ADVANCE\' AND r."purpose" = \'CUSTOMER_ADVANCE\' AND EXISTS (' +
+      '(a."purpose" = \'CUSTOMER_ADVANCE\' AND a."invoiceId" IS NULL AND r."invoiceId" IS NULL AND r."purpose" = \'CUSTOMER_ADVANCE\' AND EXISTS (' +
       'SELECT 1 FROM "CustomerAdvance" ca WHERE ca."receiptId" = r."id" AND ca."customerId" = r."customerId" AND ca."billingCaseId" = r."billingCaseId")) ' +
-      'OR (a."purpose" = \'INVOICE_PAYMENT\' AND r."purpose" = \'INVOICE_PAYMENT\' AND r."invoiceId" IS NOT NULL AND EXISTS (' +
+      'OR (a."purpose" = \'INVOICE_PAYMENT\' AND r."purpose" = \'INVOICE_PAYMENT\' AND r."invoiceId" IS NOT NULL AND r."invoiceId" = a."invoiceId" AND EXISTS (' +
       'SELECT 1 FROM "InvoicePaymentApplication" ipa WHERE ipa."receiptId" = r."id" AND ipa."invoiceId" = r."invoiceId" ' +
       'AND ipa."amountIrr" = r."amountIrr" AND ipa."idempotencyKey" = ?)))' +
       ') THEN 1 ELSE json_extract(\'not-json\', \'$\') END'
