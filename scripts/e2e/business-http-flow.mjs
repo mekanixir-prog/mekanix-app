@@ -122,7 +122,7 @@ const seedSql = [
     [sql(ids.otherTechnicianSession), sql(ids.otherTechnicianUser), sql(otherTechnicianSession.tokenHash), sql(expiresAt)].join(", ") + ");",
   'INSERT INTO "PlatformSetting" ("key", "value", "description", "updatedAt", "updatedBy") VALUES (' +
     [sql("mekanix.pricing.rate-card.v1"), sql(JSON.stringify(rateCardValue)), sql("Isolated HTTP E2E owner-approved v2 tariff fixture"), "NOW()", sql("MEKANIX_HTTP_E2E")].join(", ") + ", (" +
-    [sql("mekanix.commercial-policy.v1"), sql(JSON.stringify(commercialPolicyValue)), sql("Isolated HTTP E2E v2 commercial-policy fixture"), "NOW()", sql("MEKANIX_HTTP_E2E")].join(", ") + ");"
+    [sql("mekanix.commercial-policy.v1"), sql(JSON.stringify(commercialPolicyValue)), sql("Isolated HTTP E2E v2 commercial-policy fixture"), "NOW()", sql("MEKANIX_HTTP_E2E")].join(", ") + ");",
   "COMMIT;",
 ].join("\n");
 
