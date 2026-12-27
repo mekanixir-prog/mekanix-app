@@ -115,6 +115,13 @@ async function applyWithPrisma(
     try {
       return await db.$transaction(async (tx) => {
         let snapshot = await getInvoiceAmountDueSnapshot(tx, invoiceId);
+        const activeAttempt = await tx.paymentAttempt.findUnique({
+          where: { activeInvoiceId: invoiceId },
+          select: { orderId: true, status: true },
+        });
+        if (activeAttempt) {
+          throw new AdvanceApplicationPersistenceError("ADVANCE_APPLICATION_CONFLICT");
+        }
         if (snapshot.amountDueIrr === 0) {
           return { status: "NO_AMOUNT_DUE", snapshot, applicationsCreated: 0, appliedAmountIrr: 0 };
         }
@@ -193,6 +200,13 @@ async function applyWithD1(
   d1: NonNullable<Awaited<ReturnType<typeof getD1Binding>>>,
 ): Promise<ApplyAvailableAdvancesResult> {
   const snapshot = await getInvoiceAmountDueSnapshot(db, invoiceId);
+  const activeAttempt = await db.paymentAttempt.findUnique({
+    where: { activeInvoiceId: invoiceId },
+    select: { orderId: true, status: true },
+  });
+  if (activeAttempt) {
+    throw new AdvanceApplicationPersistenceError("ADVANCE_APPLICATION_CONFLICT");
+  }
   if (snapshot.amountDueIrr === 0) {
     return { status: "NO_AMOUNT_DUE", snapshot, applicationsCreated: 0, appliedAmountIrr: 0 };
   }
@@ -245,6 +259,7 @@ async function applyWithD1(
       'AND ? <= (CAST(i."total" AS NUMERIC) ' +
       '- COALESCE((SELECT SUM(ipa."amountIrr") FROM "InvoicePaymentApplication" ipa WHERE ipa."invoiceId" = i."id"), 0) ' +
       '- COALESCE((SELECT SUM(aa."amountIrr") FROM "AdvanceApplication" aa WHERE aa."invoiceId" = i."id"), 0)) ' +
+      'AND NOT EXISTS (SELECT 1 FROM "PaymentAttempt" pa WHERE pa."activeInvoiceId" = i."id") ' +
       'AND NOT EXISTS (SELECT 1 FROM "AdvanceApplication" prior WHERE prior."idempotencyKey" = ?) ' +
       'ON CONFLICT("idempotencyKey") DO NOTHING'
     ).bind(
