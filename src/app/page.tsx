@@ -1,4 +1,5 @@
 "use client";
+import { useEffect } from "react";
 import { useApp } from "@/lib/store";
 import { Splash } from "@/components/mek/splash/splash";
 import { ModeSelect } from "@/components/mek/splash/mode-select";
@@ -8,6 +9,27 @@ import { AdminApp } from "@/components/mek/admin/admin-app";
 import { Onboarding } from "@/components/mek/onboarding";
 
 export default function Home() {
+  useEffect(() => {
+    const query = new URLSearchParams(window.location.search);
+    const jobId = query.get("jobId");
+    if (!jobId) return;
+
+    const openInvoiceWhenReady = () => {
+      const state = useApp.getState();
+      if (state.bootStage !== "app" || state.portal !== "customer") return;
+      state.go("invoice", { jobId });
+      query.delete("jobId");
+      query.delete("paymentStatus");
+      const remaining = query.toString();
+      window.history.replaceState({}, "", remaining ? `/?${remaining}` : "/");
+      unsubscribe();
+    };
+
+    const unsubscribe = useApp.subscribe(openInvoiceWhenReady);
+    openInvoiceWhenReady();
+    return unsubscribe;
+  }, []);
+
   const bootStage = useApp((s) => s.bootStage);
   const portal = useApp((s) => s.portal);
   const role = useApp((s) => s.role);
