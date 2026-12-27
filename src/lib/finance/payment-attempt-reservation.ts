@@ -125,6 +125,12 @@ async function reserveWithPrisma(
           throw new InvoicePaymentReservationError("BILLING_CASE_MISMATCH");
         }
 
+        // Recheck the payable state after taking the shared fence.
+        const lockedIdentity = await assertInvoiceIdentity(tx, input);
+        if (lockedIdentity.billingCase.id !== identity.billingCase.id) {
+          throw new InvoicePaymentReservationError("BILLING_CASE_MISMATCH");
+        }
+
         // Re-read after the shared BillingCase write fence. Advance application
         // uses the same fence before inserting any application rows.
         const snapshot = await getInvoiceAmountDueSnapshot(tx, input.invoiceId);
