@@ -972,6 +972,7 @@ const DICT: Record<Lang, Record<string, string>> = {
     "tech.dashboard.completed": "Completed",
     "tech.dashboard.earnings": "Earnings",
     "tech.dashboard.revenue": "Revenue",
+    "tech.dashboard.settlementPending": "Available after verified technician settlement",
     "tech.dashboard.lifetimeJobs": "Lifetime jobs",
     "tech.dashboard.incoming": "Incoming Requests",
     "tech.dashboard.incomingSub": "New jobs matched to your expertise",
