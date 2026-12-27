@@ -557,6 +557,8 @@ const DICT: Record<Lang, Record<string, string>> = {
     // ── Fees (inline display on technician cards / booking summary) ──
     "fees.inspectionFee": "Inspection fee",
     "fees.quoteRequired": "Price to be confirmed",
+    "fees.pricingBasis": "Pricing basis",
+    "fees.centralRateCard": "MEKANIX central rate card by asset and service",
     "fees.travelFee": "Travel fee",
     "fees.totalEstimate": "Total estimate",
     "fees.inspectionFeeHeavy": "Heavy inspection fee",
