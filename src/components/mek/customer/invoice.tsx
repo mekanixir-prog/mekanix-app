@@ -133,6 +133,21 @@ export function CustomerInvoice({ customer }: { customer: DemoUser }) {
     }
   };
 
+  useEffect(() => {
+    if (!invoice) return;
+    const refreshWhenFocused = () => {
+      api.getInvoiceBalance(invoice.id).then((snapshot) => {
+        setBalance(snapshot);
+        setBalanceError(null);
+      }).catch((error) => {
+        setBalance(null);
+        setBalanceError(error instanceof Error ? error.message : (isFa ? "مانده مالی قابل دریافت نیست" : "Invoice balance is unavailable"));
+      });
+    };
+    window.addEventListener("focus", refreshWhenFocused);
+    return () => window.removeEventListener("focus", refreshWhenFocused);
+  }, [invoice?.id]);
+
   if (loading) return <div className="grid h-64 place-items-center"><Loader2 className="size-8 animate-spin text-amber" /></div>;
   if (!job) return null;
 
