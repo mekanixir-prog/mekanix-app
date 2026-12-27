@@ -75,7 +75,7 @@ export async function GET(req: Request) {
   if (verifying.count === 0) {
     const current = await db.paymentAttempt.findUnique({ where: { id: attempt.id }, include: { receipt: true } });
     if (current?.status === "VERIFIED" && current.receipt) {
-      return json({ ok: true, status: "VERIFIED", receiptId: current.receipt.id, alreadyRecorded: true, fulfillment: "NOT_APPLIED" });
+      return callbackResultRedirect(url, "verified", current.invoiceId ?? null);
     }
     return json({ error: "تلاش پرداخت هم‌زمان در حال پردازش است", code: "ATTEMPT_VERIFY_IN_PROGRESS" }, 409);
   }
@@ -112,7 +112,7 @@ export async function GET(req: Request) {
   });
 
   try {
-    const result = await recordZarinpalVerifiedReceiptAtomically(db, {
+    await recordZarinpalVerifiedReceiptAtomically(db, {
       orderId: attempt.orderId,
       authority,
       amountIrr: Number(attempt.amountIrr),
