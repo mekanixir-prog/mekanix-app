@@ -87,6 +87,7 @@ async function assertInvoiceIdentity(
   if (!invoice) throw new InvoicePaymentReservationError("INVOICE_NOT_FOUND");
   if (
     !invoice.billingCase ||
+    !invoice.job ||
     invoice.billingCase.invoiceId !== invoice.id ||
     invoice.billingCase.customerId !== input.customerId
   ) {
