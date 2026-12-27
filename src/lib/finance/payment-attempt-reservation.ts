@@ -216,6 +216,7 @@ async function reserveWithPrisma(
           include: { billingCase: { select: { customerId: true } } },
         });
         if (winner && sameRequest(winner, input)) return asReserved(winner, "REUSED");
+        const identity = await assertInvoiceIdentity(db, input);
         const active = await db.paymentAttempt.findFirst({
           where: {
             billingCaseId: identity.billingCase.id,
