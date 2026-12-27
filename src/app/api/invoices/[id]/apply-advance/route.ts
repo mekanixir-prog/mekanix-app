@@ -87,7 +87,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ id: str
 
   try {
     const result = await applyAvailableCustomerAdvancesToInvoice(db, invoice.id);
-    const activePaymentAttempt = await db.paymentAttempt.findUnique({
+    const activePaymentAttempt = await db.paymentAttempt.findFirst({
       where: {
         billingCaseId: result.snapshot.billingCaseId,
         OR: [
