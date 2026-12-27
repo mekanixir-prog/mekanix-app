@@ -12,6 +12,10 @@ vi.mock("@/lib/idempotency", () => ({
   requestFingerprint: mocks.requestFingerprint,
 }));
 
+vi.mock("@/lib/prepay-reconciliation", () => ({
+  inspectLegacyPrepayEvidence: vi.fn(async () => ({ required: false })),
+}));
+
 vi.mock("@/lib/finance/invoice-amount-due", () => ({
   getInvoiceAmountDueSnapshot: vi.fn(async (_db: unknown, invoiceId: string) => {
     const sqlite = activeDatabase;
@@ -60,8 +64,21 @@ function makeDatabase(options: { beforeBatch?: () => void } = {}) {
       "invoiceId" TEXT NOT NULL UNIQUE,
       "updatedAt" TEXT NOT NULL
     );
+    CREATE TABLE "Job" (
+      "id" TEXT PRIMARY KEY,
+      "prepayPaid" INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE "WalletTransaction" (
+      "id" TEXT PRIMARY KEY,
+      "idempotencyKey" TEXT NOT NULL UNIQUE
+    );
+    CREATE TABLE "WalletLedger" (
+      "id" TEXT PRIMARY KEY,
+      "idempotencyKey" TEXT NOT NULL UNIQUE
+    );
     CREATE TABLE "Invoice" (
       "id" TEXT PRIMARY KEY,
+      "jobId" TEXT NOT NULL,
       "total" NUMERIC NOT NULL,
       "currency" TEXT NOT NULL,
       "financialUnitStatus" TEXT NOT NULL,
@@ -133,8 +150,9 @@ function makeDatabase(options: { beforeBatch?: () => void } = {}) {
   sqlite.prepare('INSERT INTO "BillingCase" VALUES (?,?,?,?)').run(
     "billing-case-1", "customer-1", "invoice-1", "2026-12-27T08:00:00.000Z",
   );
-  sqlite.prepare('INSERT INTO "Invoice" VALUES (?,?,?,?,?)').run(
-    "invoice-1", 100_000, "IRR", "VERIFIED_IRR", "SENT",
+  sqlite.prepare('INSERT INTO "Job" VALUES (?,?)').run("job-1", 0);
+  sqlite.prepare('INSERT INTO "Invoice" VALUES (?,?,?,?,?,?)').run(
+    "invoice-1", "job-1", 100_000, "IRR", "VERIFIED_IRR", "SENT",
   );
 
   const d1 = {
@@ -186,8 +204,8 @@ function makeDatabase(options: { beforeBatch?: () => void } = {}) {
     invoice: {
       findUnique: vi.fn(async ({ where }: any) => {
         const row = sqlite.prepare(
-          'SELECT i."id",i."status",i."currency",i."financialUnitStatus",bc."id" AS "billingCaseId",bc."customerId",bc."invoiceId" ' +
-          'FROM "Invoice" i JOIN "BillingCase" bc ON bc."invoiceId" = i."id" WHERE i."id" = ?'
+          'SELECT i."id",i."status",i."currency",i."financialUnitStatus",bc."id" AS "billingCaseId",bc."customerId",bc."invoiceId",j."id" AS "jobId",j."prepayPaid" ' +
+          'FROM "Invoice" i JOIN "BillingCase" bc ON bc."invoiceId" = i."id" JOIN "Job" j ON j."id" = i."jobId" WHERE i."id" = ?'
         ).get(where.id) as any;
         return row ? {
           id: row.id,
@@ -195,6 +213,7 @@ function makeDatabase(options: { beforeBatch?: () => void } = {}) {
           currency: row.currency,
           financialUnitStatus: row.financialUnitStatus,
           billingCase: { id: row.billingCaseId, customerId: row.customerId, invoiceId: row.invoiceId },
+          job: { id: row.jobId, prepayPaid: Boolean(row.prepayPaid) },
         } : null;
       }),
     },
