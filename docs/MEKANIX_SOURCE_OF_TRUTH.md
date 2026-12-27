@@ -606,3 +606,9 @@ Wallet / WalletTransaction / WalletLedger فعلی، زیر‌دفتر کیف پ
 - The rate-card document records the same change and its regression-test requirement.
 - Still open: reconcile the legacy three-tier VIP catalogue with the approved annual two-asset-class benefit model; classify or quarantine historical technician compensation, wallet, part, and invoice records; trace all money-rendering components and report aggregates; and prove the same versioned price snapshot across quote, booking, invoice and exports.
 - No migration, historical-row conversion, VIP activation, tax/commission activation, merge to `main`, or production money movement was performed by this update.
+
+### Pricing boundary refinement — 2026-12-27
+
+- Customer invoice pricing is gated by the canonical IRR rate card and verified part-price provenance; legacy technician compensation fields are not customer tariff inputs and no longer block a customer invoice whose amount is computed from the rate card.
+- Technician fee provenance remains masked and must be independently verified before any technician wage/compensation, settlement allocation, wallet credit or payout implementation.
+- This is a separation of customer tariff from technician compensation, not approval of any wage, commission, or payout amount.
