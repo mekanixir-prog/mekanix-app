@@ -144,7 +144,7 @@ async function applyWithPrisma(
 
           const sequence = (advance.applications?.length ?? 0) + 1;
           const idempotencyKey = applicationKey(advance.id, invoiceId, sequence);
-          const created = await tx.advanceApplication.create({
+          await tx.advanceApplication.create({
             data: {
               advanceId: advance.id,
               invoiceId,
