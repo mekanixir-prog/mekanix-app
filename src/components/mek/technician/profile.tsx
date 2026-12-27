@@ -8,6 +8,7 @@ import { TECH_LEVELS, SERVICE_CATEGORIES } from "@/lib/constants";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { ShieldCheck, BadgeCheck, Plus, Star } from "lucide-react";
 import { toast } from "sonner";
