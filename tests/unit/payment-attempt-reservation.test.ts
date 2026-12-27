@@ -255,7 +255,6 @@ describe("reserveZarinpalInvoicePaymentAttempt", () => {
       paymentAttempt: {
         findUnique: vi.fn()
           .mockResolvedValueOnce(null)
-          .mockResolvedValueOnce(null)
           .mockResolvedValueOnce(persisted),
         findFirst: vi.fn().mockResolvedValue(null),
       },
