@@ -58,13 +58,16 @@ async function GETHandler(req: Request, { params }: { params: Promise<{ id: stri
     }, { status: 409 });
   }
 
-  const activePaymentAttempt = await db.paymentAttempt.findUnique({
-    where: { activeInvoiceId: invoice.id },
-    select: { status: true, expiresAt: true, providerAuthority: true },
-  });
-
   try {
     const snapshot = await getInvoiceAmountDueSnapshot(db, invoice.id);
+    const activePaymentAttempt = await db.paymentAttempt.findFirst({
+      where: {
+        billingCaseId: snapshot.billingCaseId,
+        status: { in: ["INITIATION_PENDING", "REDIRECT_READY", "CALLBACK_RECEIVED", "VERIFYING", "REVIEW_REQUIRED"] },
+      },
+      orderBy: { createdAt: "desc" },
+      select: { status: true, expiresAt: true, providerAuthority: true },
+    });
     const activePaymentUrl =
       activePaymentAttempt?.status === "REDIRECT_READY" &&
       activePaymentAttempt.providerAuthority &&
