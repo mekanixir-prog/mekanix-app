@@ -67,7 +67,7 @@ function prismaDb(advances = [advance()]) {
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     paymentAttempt: {
-      findUnique: vi.fn().mockResolvedValue(null),
+      findFirst: vi.fn().mockResolvedValue(null),
     },
     customerAdvance: {
       findMany: vi.fn().mockResolvedValue(advances),
