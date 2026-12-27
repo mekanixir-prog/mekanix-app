@@ -149,12 +149,12 @@ export async function GET(req: Request) {
       verificationEvidenceHash: evidenceHash,
       verifiedAt,
     });
-    return callbackResultRedirect(url, "verified", attempt.invoiceId ?? null, attempt.invoice?.jobId ?? null);
+    return callbackForAttempt(url, "verified", attempt);
   } catch {
     await db.paymentAttempt.updateMany({
       where: { id: attempt.id, status: "VERIFYING" },
       data: { status: "REVIEW_REQUIRED", failureCode: "VERIFIED_RECEIPT_PERSISTENCE_REQUIRES_RECONCILIATION" },
     }).catch(() => undefined);
-    return callbackResultRedirect(url, "review_required", attempt.invoiceId ?? null, attempt.invoice?.jobId ?? null);
+    return callbackForAttempt(url, "review_required", attempt);
   }
 }
