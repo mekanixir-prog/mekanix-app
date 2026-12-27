@@ -85,6 +85,12 @@ describe("verified Zarinpal receipt classification", () => {
       where: { id: "billing-case-1", customerId: "customer-1" },
       data: { updatedAt: verifiedInput.verifiedAt },
     });
+    expect(tx.billingCase.updateMany.mock.invocationCallOrder[0])
+      .toBeLessThan(tx.paymentAttempt.updateMany.mock.invocationCallOrder[0]);
+    expect(tx.billingCase.updateMany).toHaveBeenCalledWith({
+      where: { id: "billing-case-1", customerId: "customer-1" },
+      data: { updatedAt: verifiedInput.verifiedAt },
+    });
     expect(tx.customerAdvance.upsert).toHaveBeenCalledWith({
       where: { receiptId: "receipt-1" },
       create: {
@@ -167,6 +173,8 @@ describe("verified Zarinpal receipt classification", () => {
 
     expect(result).toEqual({ receiptId: "receipt-1", alreadyRecorded: false });
     const sql = statements.map((statement) => statement.sql).join("\\n");
+    expect(sql).toContain('UPDATE "BillingCase" SET "updatedAt"');
+    expect(sql).toContain('SELECT CASE WHEN changes() = 1');
     expect(sql).toContain('UPDATE "BillingCase" SET "updatedAt"');
     expect(sql).toContain('SELECT CASE WHEN changes() = 1');
     expect(sql).toContain('INSERT INTO "CustomerAdvance"');
