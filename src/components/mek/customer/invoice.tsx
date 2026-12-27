@@ -128,6 +128,7 @@ export function CustomerInvoice({ customer }: { customer: DemoUser }) {
       window.location.assign(payment.paymentUrl);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : (isFa ? "شروع پرداخت ناموفق بود" : "Payment initiation failed"));
+      setPaymentIdempotencyKey(null);
       setPaying(false);
     }
   };
