@@ -89,8 +89,14 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ id: str
     const result = await applyAvailableCustomerAdvancesToInvoice(db, invoice.id);
     const activePaymentAttempt = await db.paymentAttempt.findUnique({
       where: { activeInvoiceId: invoice.id },
-      select: { status: true, expiresAt: true },
+      select: { status: true, expiresAt: true, providerAuthority: true },
     });
+    const activePaymentUrl =
+      activePaymentAttempt?.status === "REDIRECT_READY" &&
+      activePaymentAttempt.providerAuthority &&
+      activePaymentAttempt.expiresAt > new Date()
+        ? `https://sandbox.zarinpal.com/pg/StartPay/${encodeURIComponent(activePaymentAttempt.providerAuthority)}`
+        : null;
     return NextResponse.json({
       ok: true,
       status: result.status,
@@ -107,6 +113,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ id: str
       settlementStatus: "NOT_SETTLED",
       activePaymentAttemptStatus: activePaymentAttempt?.status ?? null,
       activePaymentAttemptExpiresAt: activePaymentAttempt?.expiresAt?.toISOString?.() ?? null,
+      activePaymentUrl,
     });
   } catch (error) {
     if (error instanceof AdvanceApplicationPersistenceError) {
