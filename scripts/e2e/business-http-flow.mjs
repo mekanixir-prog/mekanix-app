@@ -59,7 +59,7 @@ const otherTechnicianSession = await makeSession(ids.otherTechnicianUser, "TECHN
 
 const rateCardValue = {
   current: {
-    schemaVersion: 1,
+    schemaVersion: 2,
     version: 1,
     currency: "IRR",
     displayCurrency: "IRR",
@@ -75,10 +75,26 @@ const rateCardValue = {
       heavy: { diagnostic: 35000000, electrical: 30000000, cooling: 40000000, brakes: 50000000, periodic: 50000000, engine_minor: 60000000, engine_major: 180000000, transmission: 120000000, hydraulic: 80000000, undercarriage: 90000000 },
     },
     emergencySurchargeBps: 3000,
-    tax: { enabled: false, rateBps: 0 },
-    commission: { enabled: false, rateBps: 0, appliesTo: "LABOR_ONLY" },
-    vip: { enabled: false, annualPassengerPriceIrr: 18000000, annualHeavyPriceIrr: 60000000, freePeriodicVisitsPerYear: 4, coversVisitAndInspection: true, excludesRepairsAndParts: true },
-    discounts: { maxManualDiscountBps: 1000 },
+  },
+};
+
+// The production pricing engine requires a separately persisted v2 commercial
+// policy. This fixture is deliberately non-executable for tax/commission/VIP.
+const commercialPolicyValue = {
+  current: {
+    schemaVersion: 2,
+    version: 1,
+    currency: "IRR",
+    displayCurrency: "IRR",
+    effectiveAt: "2026-11-29T00:00:00.000Z",
+    updatedAt: "2026-11-29T00:00:00.000Z",
+    updatedBy: "MEKANIX_HTTP_E2E_APPROVED_FIXTURE",
+    tax: { enabled: false, defaultRateBps: 1000, calculation: "PER_LINE", taxableServiceCodes: [], exemptServiceCodes: [], invoiceScope: "SEPARATE_INVOICES" },
+    commission: { enabled: false, passengerRateBps: 1200, heavyRateBps: 1000, base: "LABOR_AFTER_DISCOUNT", includesEmergencySurcharge: true, excludesParts: true, excludesDispatchAndInspection: true, excludesTax: true, excludesThirdPartyAmounts: true },
+    settlement: { enabled: false, disputeWindowHours: 48, payoutCadence: "WEEKLY", payoutDelayBusinessDays: 3, holdDisputedAmountOnly: true, rollingReserveBps: 0 },
+    withdrawals: { enabled: false, minimumIrr: 1000000, maximumIrr: 0, cadence: "WEEKLY", feeMode: "ACTUAL_PROVIDER_FEE" },
+    vip: { enabled: false, annualPassengerPriceIrr: 18000000, annualHeavyPriceIrr: 60000000, freePeriodicVisitsPerYear: 4, coversVisitAndInspection: true, excludesRepairsAndParts: true, autoRenew: false, refundMode: "PRORATED_UNUSED_FULL_MONTHS_LESS_USED_VISITS" },
+    discounts: { maxManualDiscountBps: 1000, commissionBase: "AFTER_DISCOUNT", requireReason: true, requireAudit: true },
   },
 };
 
@@ -105,7 +121,8 @@ const seedSql = [
     [sql(ids.otherCustomerSession), sql(ids.otherCustomerUser), sql(otherCustomerSession.tokenHash), sql(expiresAt)].join(", ") + "), (" +
     [sql(ids.otherTechnicianSession), sql(ids.otherTechnicianUser), sql(otherTechnicianSession.tokenHash), sql(expiresAt)].join(", ") + ");",
   'INSERT INTO "PlatformSetting" ("key", "value", "description", "updatedAt", "updatedBy") VALUES (' +
-    [sql("mekanix.pricing.rate-card.v1"), sql(JSON.stringify(rateCardValue)), sql("Isolated HTTP E2E owner-approved rate-card fixture"), "NOW()", sql("MEKANIX_HTTP_E2E")].join(", ") + ");",
+    [sql("mekanix.pricing.rate-card.v1"), sql(JSON.stringify(rateCardValue)), sql("Isolated HTTP E2E owner-approved v2 tariff fixture"), "NOW()", sql("MEKANIX_HTTP_E2E")].join(", ") + ", (" +
+    [sql("mekanix.commercial-policy.v1"), sql(JSON.stringify(commercialPolicyValue)), sql("Isolated HTTP E2E v2 commercial-policy fixture"), "NOW()", sql("MEKANIX_HTTP_E2E")].join(", ") + ");"
   "COMMIT;",
 ].join("\n");
 
