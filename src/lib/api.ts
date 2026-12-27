@@ -59,6 +59,8 @@ export type InvoiceBalanceSnapshot = {
   currency: "IRR";
   invoiceStatus: string;
   financialUnitStatus: string;
+  activePaymentAttemptStatus: string | null;
+  activePaymentAttemptExpiresAt: string | null;
 };
 export type ApplyAdvanceResult = InvoiceBalanceSnapshot & {
   ok: boolean;
