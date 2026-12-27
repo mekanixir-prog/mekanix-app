@@ -60,6 +60,9 @@ function advance(overrides: Record<string, unknown> = {}) {
 
 function prismaDb(advances = [advance()]) {
   const tx = {
+    invoice: {
+      findUnique: vi.fn().mockResolvedValue({ status: "SENT" }),
+    },
     billingCase: {
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
@@ -131,6 +134,15 @@ describe("applyAvailableCustomerAdvancesToInvoice", () => {
     expect(result.status).toBe("NO_AMOUNT_DUE");
     expect(tx.advanceApplication.create).not.toHaveBeenCalled();
     expect(mocks.getInvoiceAmountDueSnapshot).toHaveBeenCalledTimes(1);
+  });
+
+  it("blocks advance application when the invoice is no longer payable", async () => {
+    const { db, tx } = prismaDb();
+    tx.invoice.findUnique.mockResolvedValue({ status: "PAID" });
+
+    await expect(applyAvailableCustomerAdvancesToInvoice(db as never, "invoice-1"))
+      .rejects.toMatchObject({ code: "ADVANCE_APPLICATION_CONFLICT" });
+    expect(tx.advanceApplication.create).not.toHaveBeenCalled();
   });
 
   it("does not create an application when there is no available verified advance", async () => {
