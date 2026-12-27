@@ -15,7 +15,7 @@ Advance application, payment-attempt reservation and verified callback receipt i
 - D1: UPDATE BillingCase is the first statement in the same D1 batch as the conditional financial insert or verified-receipt classification, followed by a changes() assertion.
 - Zarinpal callback receipt ingestion acquires the same fence before clearing the active attempt and inserting the receipt/application; therefore a concurrent advance application or new payment reservation cannot pass between attempt completion and receipt classification.
 
-This is an internal serialization fence. Any future operation that changes invoice amount due, applies an advance, or reserves a payment attempt must acquire the same BillingCase fence first.
+This is an internal serialization fence. Any future operation that changes invoice amount due, applies an advance, or reserves a payment attempt must acquire the same BillingCase fence first. Active-attempt checks are BillingCase-wide, not invoice-only: a pre-invoice CUSTOMER_ADVANCE attempt with activeInvoiceId=null also blocks invoice payment and advance application.
 
 ## Payment-attempt reservation
 
