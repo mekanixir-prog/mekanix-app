@@ -17,13 +17,13 @@ function PaymentCallbackContent() {
   const search = useSearchParams();
   const status = search.get("status");
   const invoiceId = search.get("invoiceId");
+  const jobId = search.get("jobId");
 
   const backToInvoice = () => {
-    if (window.history.length > 1) {
-      window.history.back();
-    } else {
-      window.location.assign("/");
-    }
+    const target = new URL("/", window.location.origin);
+    if (jobId) target.searchParams.set("jobId", jobId);
+    if (status) target.searchParams.set("paymentStatus", status);
+    window.location.assign(target.toString());
   };
 
   const verified = status === "verified";
