@@ -163,7 +163,11 @@ describe("applyAvailableCustomerAdvancesToInvoice", () => {
     const { db, tx } = prismaDb();
     tx.paymentAttempt.findFirst.mockResolvedValue({
       orderId: "active-order",
-      status: "REDIRECT_READY",
+      status: "VERIFYING",
+      purpose: "CUSTOMER_ADVANCE",
+      invoiceId: null,
+      activeInvoiceId: null,
+      billingCaseId: "billing-case-1",
     });
 
     await expect(applyAvailableCustomerAdvancesToInvoice(db as never, "invoice-1"))
