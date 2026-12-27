@@ -34,7 +34,7 @@ function safeAmount(value: unknown): number {
 }
 
 function sumAmounts(values: readonly unknown[]): number {
-  let total = 0n;
+  let total = BigInt(0);
   for (const value of values) {
     const parsed = safeAmount(value);
     total += BigInt(parsed);
@@ -158,10 +158,6 @@ async function applyWithPrisma(
           appliedAmountIrr += amountToApply;
           due -= amountToApply;
           invoiceAdvanceApplied += amountToApply;
-          advance.applications = [
-            ...(advance.applications ?? []),
-            { id: created.id, advanceId: advance.id, invoiceId, amountIrr: BigInt(amountToApply) },
-          ];
         }
 
         snapshot = await getInvoiceAmountDueSnapshot(tx, invoiceId);
@@ -273,10 +269,6 @@ async function applyWithD1(
     appliedAmountIrr += amountToApply;
     due -= amountToApply;
     invoiceAdvanceApplied += amountToApply;
-    advance.applications = [
-      ...(advance.applications ?? []),
-      { advanceId: advance.id, invoiceId, amountIrr: BigInt(amountToApply) },
-    ];
   }
 
   if (statements.length > 0) {
