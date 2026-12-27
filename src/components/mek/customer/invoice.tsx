@@ -146,7 +146,7 @@ export function CustomerInvoice({ customer }: { customer: DemoUser }) {
     };
     window.addEventListener("focus", refreshWhenFocused);
     return () => window.removeEventListener("focus", refreshWhenFocused);
-  }, [invoice?.id]);
+  }, [invoice?.id, isFa]);
 
   if (loading) return <div className="grid h-64 place-items-center"><Loader2 className="size-8 animate-spin text-amber" /></div>;
   if (!job) return null;
