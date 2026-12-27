@@ -40,7 +40,7 @@ The customer-facing apply-advance API and invoice UI are implemented in child PR
 ## Remaining tests / limits
 
 - Prisma/PostgreSQL concurrent reservation-vs-application race.
-- D1 batch race and rollback/failure injection against a real local D1-compatible SQLite schema.
+- D1/SQLite sequential and failure-injection tests now pass for same-case advance-then-reserve, stale balance rejection, active-attempt blocking and transaction rollback. True concurrent transaction scheduling still needs coverage.
 - Callback completion vs new reservation ordering.
 - Confirmed partial payments, repeated idempotency keys and stale amount due.
 - PostgreSQL concurrency/failure-injection for application vs reservation and callback vs reservation.
