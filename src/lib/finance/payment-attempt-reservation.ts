@@ -165,7 +165,10 @@ async function reserveWithPrisma(
         const activeAttempt = await tx.paymentAttempt.findFirst({
           where: {
             billingCaseId: snapshot.billingCaseId,
-            status: { in: [...ACTIVE_PAYMENT_ATTEMPT_STATUSES] },
+            OR: [
+              { status: { in: [...ACTIVE_PAYMENT_ATTEMPT_STATUSES] } },
+              { activeInvoiceId: invoiceId },
+            ],
           },
           select: { orderId: true, status: true },
         });
@@ -220,7 +223,10 @@ async function reserveWithPrisma(
         const active = await db.paymentAttempt.findFirst({
           where: {
             billingCaseId: identity.billingCase.id,
-            status: { in: [...ACTIVE_PAYMENT_ATTEMPT_STATUSES] },
+            OR: [
+              { status: { in: [...ACTIVE_PAYMENT_ATTEMPT_STATUSES] } },
+              { activeInvoiceId: input.invoiceId },
+            ],
           },
           select: { orderId: true, status: true },
         });
@@ -315,7 +321,7 @@ async function reserveWithD1(
     'AND CAST(i."total" AS NUMERIC) - COALESCE((SELECT SUM(ipa."amountIrr") FROM "InvoicePaymentApplication" ipa WHERE ipa."invoiceId" = i."id"),0) ' +
     '- COALESCE((SELECT SUM(aa."amountIrr") FROM "AdvanceApplication" aa WHERE aa."invoiceId" = i."id"),0) = ? ' +
     'AND NOT EXISTS (SELECT 1 FROM "PaymentAttempt" pa WHERE pa."billingCaseId" = bc."id" ' +
-    'AND pa."status" IN (\'INITIATION_PENDING\',\'REDIRECT_READY\',\'CALLBACK_RECEIVED\',\'VERIFYING\',\'REVIEW_REQUIRED\')) ' +
+    'AND (pa."status" IN (\'INITIATION_PENDING\',\'REDIRECT_READY\',\'CALLBACK_RECEIVED\',\'VERIFYING\',\'REVIEW_REQUIRED\') OR pa."activeInvoiceId" = i."id")) ' +
     'AND NOT EXISTS (SELECT 1 FROM "CustomerAdvance" ca JOIN "PaymentReceipt" r ON r."id" = ca."receiptId" ' +
     'WHERE ca."billingCaseId" = bc."id" AND r."purpose" = \'CUSTOMER_ADVANCE\' AND r."invoiceId" IS NULL ' +
     'AND r."currency" = \'IRR\' AND r."verifiedAt" IS NOT NULL ' +
