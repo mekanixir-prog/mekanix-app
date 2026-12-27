@@ -14,18 +14,22 @@ export default function Home() {
     const jobId = query.get("jobId");
     if (!jobId) return;
 
+    let opened = false;
+    let unsubscribe = () => {};
     const openInvoiceWhenReady = () => {
+      if (opened) return;
       const state = useApp.getState();
       if (state.bootStage !== "app" || state.portal !== "customer") return;
+      opened = true;
+      unsubscribe();
       state.go("invoice", { jobId });
       query.delete("jobId");
       query.delete("paymentStatus");
       const remaining = query.toString();
       window.history.replaceState({}, "", remaining ? `/?${remaining}` : "/");
-      unsubscribe();
     };
 
-    const unsubscribe = useApp.subscribe(openInvoiceWhenReady);
+    unsubscribe = useApp.subscribe(openInvoiceWhenReady);
     openInvoiceWhenReady();
     return unsubscribe;
   }, []);
