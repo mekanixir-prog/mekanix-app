@@ -10,7 +10,6 @@ const mocks = vi.hoisted(() => ({
   messageCreate: vi.fn(),
   calculatePrice: vi.fn(),
   partsVerified: vi.fn(),
-  technicianVerified: vi.fn(),
   policyApproved: vi.fn(),
   serviceCode: vi.fn(),
   travelDistance: vi.fn(),
@@ -36,7 +35,6 @@ vi.mock("@/lib/db-access", () => ({
 vi.mock("@/lib/pricing", () => ({ calculatePrice: mocks.calculatePrice }));
 vi.mock("@/lib/money/provenance", () => ({
   areJobPartPriceSourcesVerified: mocks.partsVerified,
-  areTechnicianPriceSourcesVerified: mocks.technicianVerified,
   isInvoicePricingPolicyApproved: mocks.policyApproved,
 }));
 vi.mock("@/lib/job-invoice-pricing", () => ({
@@ -116,7 +114,6 @@ beforeEach(() => {
   mocks.messageCreate.mockResolvedValue({});
   mocks.calculatePrice.mockResolvedValue(pricing);
   mocks.partsVerified.mockReturnValue(true);
-  mocks.technicianVerified.mockReturnValue(true);
   mocks.policyApproved.mockReturnValue(true);
   mocks.serviceCode.mockReturnValue("diagnostic");
   mocks.travelDistance.mockReturnValue(0);
@@ -168,15 +165,26 @@ describe("job status approval estimate uses the fixed rate card", () => {
     expect(mocks.transition).not.toHaveBeenCalled();
   });
 
-  it("fails closed when the assigned technician's fee row lacks verified IRR provenance", async () => {
-    mocks.technicianVerified.mockReturnValueOnce(false);
+  it("creates a customer estimate from the central rate card even when technician compensation is unverified", async () => {
+    mocks.jobFindUnique.mockReset()
+      .mockResolvedValueOnce({
+        ...beforeJob,
+        technician: { financialUnitStatus: "UNVERIFIED", hourlyRate: null, travelFeeBase: null, inspectionFee: null, inspectionFeeHeavy: null },
+      })
+      .mockResolvedValueOnce(updatedJob);
+
     const response = await PATCH(request({ status: "WAITING_APPROVAL" }), {
       params: Promise.resolve({ id: "job-1" }),
     });
-    expect(response.status).toBe(409);
-    expect(await response.json()).toMatchObject({ code: "TECHNICIAN_FEE_PROVENANCE_UNVERIFIED" });
-    expect(mocks.calculatePrice).not.toHaveBeenCalled();
-    expect(mocks.transition).not.toHaveBeenCalled();
+
+    expect(response.status).toBe(200);
+    expect(mocks.calculatePrice).toHaveBeenCalledWith(expect.objectContaining({ serviceCode: "diagnostic", vehicleType: "CAR" }));
+    expect(mocks.transition).toHaveBeenCalledTimes(1);
+    expect(mocks.transition.mock.calls[0][1].invoice).toMatchObject({
+      currency: "IRR",
+      financialUnitStatus: "VERIFIED_IRR",
+      pricingVersion: "rate-card-7",
+    });
   });
   it("passes each part row to the provenance gate and blocks an unverified part", async () => {
     mocks.partsVerified.mockReturnValueOnce(false);

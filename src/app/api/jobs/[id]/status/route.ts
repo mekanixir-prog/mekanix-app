@@ -8,7 +8,7 @@ import { requireJobParticipant, getTechnicianFromSession } from "@/lib/auth";
 import { calculatePrice } from "@/lib/pricing";
 import { getCommercialPolicyInvoiceSnapshot } from "@/lib/commercial-policy-invoice-snapshot";
 import { maskJobFinancialData } from "@/lib/money/financial-read-mask";
-import { areJobPartPriceSourcesVerified, areTechnicianPriceSourcesVerified, isInvoicePricingPolicyApproved } from "@/lib/money/provenance";
+import { areJobPartPriceSourcesVerified, isInvoicePricingPolicyApproved } from "@/lib/money/provenance";
 import { estimateTravelDistanceKm, serviceCodeFromCategory } from "@/lib/job-invoice-pricing";
 import { inspectLegacyPrepayEvidence } from "@/lib/prepay-reconciliation";
 import {
@@ -217,12 +217,9 @@ async function PATCHHandler(req: Request, { params }: { params: Promise<{ id: st
         { status: 409 },
       );
     }
-    if (!areTechnicianPriceSourcesVerified(existing.technician)) {
-      return NextResponse.json(
-        { error: "منشأ و واحد ریال هزینه‌های مکانیک تأیید نشده است؛ صدور پیش‌فاکتور مسدود است", code: "TECHNICIAN_FEE_PROVENANCE_UNVERIFIED" },
-        { status: 409 },
-      );
-    }
+    // Customer estimates use only the central IRR rate card. Technician
+    // compensation provenance is a separate settlement gate and must not
+    // block creation of a customer-facing estimate.
     if (!existing.request?.vehicle?.type) {
       return NextResponse.json({ error: "نوع وسیله برای محاسبه تعرفه مشخص نیست", code: "VEHICLE_RATE_CLASS_REQUIRED" }, { status: 409 });
     }
