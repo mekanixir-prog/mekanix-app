@@ -2,7 +2,7 @@
 
 **Status:** implementation foundation; not a historical-data approval  
 **Canonical accounting unit:** integer IRR  
-**Persian presentation:** exact Toman conversion (10 IRR = 1 Toman), only after a record is verified
+**Persian presentation:** integer IRR only; never convert or display a Toman amount in MEKANIX pricing, invoices, payment APIs, admin controls, or financial reports
 
 ## Status meanings
 
@@ -51,6 +51,6 @@ The helper `isVerifiedIrrRecord` implements this fail-closed predicate. It does 
 3. Update each writer independently to validate and attest only newly verified records.
 4. Inventory historical records and reconcile them from source evidence.
 5. Upgrade historical records only through reviewed, reversible, row-scoped reconciliation with backup/restore evidence.
-6. Enable Toman presentation only for verified IRR values.
+6. Expose verified amounts in integer IRR only. Do not add a Toman conversion/display path.
 
 Until these steps are complete, issue #81 and issue #130 remain release blockers. Live payment, wallet credit, withdrawal, and payout remain disabled.
