@@ -37,6 +37,7 @@ const attempt = {
   orderId: "order-1",
   invoiceId: "invoice-1",
   invoice: { jobId: "job-1" },
+  billingCase: { invoice: { id: "invoice-1", jobId: "job-1" } },
   provider: "ZARINPAL",
   providerAuthority: "A000000000000000000000000000001234",
   amountIrr: 125_000,
@@ -164,6 +165,29 @@ describe("Zarinpal callback browser-status trust boundary", () => {
       failureCode: "VERIFIED_RECEIPT_PERSISTENCE_REQUIRES_RECONCILIATION",
     });
     expect(mocks.recordReceipt).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns a pre-invoice advance callback to the invoice later linked to its BillingCase", async () => {
+    const advanceAttempt = {
+      ...attempt,
+      invoiceId: null,
+      invoice: null,
+      billingCase: { invoice: { id: "invoice-1", jobId: "job-1" } },
+    };
+    mocks.findUnique.mockResolvedValue(advanceAttempt);
+    mocks.updateMany
+      .mockResolvedValueOnce({ count: 1 })
+      .mockResolvedValueOnce({ count: 1 });
+    mocks.verify.mockResolvedValue({ success: true, refId: "ref-advance-1", amount: 125_000 });
+    mocks.recordReceipt.mockResolvedValue({ receiptId: "receipt-advance-1", alreadyRecorded: false });
+
+    const response = await GET(callback("NOK"));
+
+    expectCallbackRedirect(response, "verified");
+    expect(mocks.recordReceipt).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      orderId: "order-1",
+      amountIrr: 125_000,
+    }));
   });
 
   it("returns the persisted receipt without a second provider call on duplicate callbacks", async () => {
