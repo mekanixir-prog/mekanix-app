@@ -238,7 +238,7 @@ async function applyWithD1(
       billingCaseId: snapshot.billingCaseId,
       OR: [
               { status: { in: [...ACTIVE_PAYMENT_ATTEMPT_STATUSES] } },
-              { activeInvoiceId: input.invoiceId },
+              { activeInvoiceId: invoiceId },
             ],
     },
     select: { orderId: true, status: true },
