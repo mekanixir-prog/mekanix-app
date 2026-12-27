@@ -28,7 +28,7 @@ Candidate stack: PR #292 → PR #298 → PR #299 → PR #300 → PR #301
 - An advance can be applied only to the invoice in its own BillingCase.
 - An unapplied verified advance must be applied before initiating payment for the remaining invoice amount.
 - Advance application and payment-attempt reservation use the same BillingCase write fence.
-- A live or review-required payment attempt blocks duplicate payment and advance application.
+- Any live or review-required payment attempt in the same BillingCase blocks duplicate payment and advance application, including a pre-invoice CUSTOMER_ADVANCE attempt whose activeInvoiceId is null.
 - An unexpired `REDIRECT_READY` payment attempt can be resumed; a new attempt is not created.
 - Browser callback status is untrusted. Only server-side Zarinpal verification may create a verified receipt.
 - A verified receipt is not a settlement journal and does not mark the invoice `PAID`.
