@@ -145,7 +145,10 @@ async function applyWithPrisma(
         const activeAttempt = await tx.paymentAttempt.findFirst({
           where: {
             billingCaseId: snapshot.billingCaseId,
-            status: { in: [...ACTIVE_PAYMENT_ATTEMPT_STATUSES] },
+            OR: [
+              { status: { in: [...ACTIVE_PAYMENT_ATTEMPT_STATUSES] } },
+              { activeInvoiceId: invoiceId },
+            ],
           },
           select: { orderId: true, status: true },
         });
@@ -233,7 +236,10 @@ async function applyWithD1(
   const activeAttempt = await db.paymentAttempt.findFirst({
     where: {
       billingCaseId: snapshot.billingCaseId,
-      status: { in: [...ACTIVE_PAYMENT_ATTEMPT_STATUSES] },
+      OR: [
+              { status: { in: [...ACTIVE_PAYMENT_ATTEMPT_STATUSES] } },
+              { activeInvoiceId: input.invoiceId },
+            ],
     },
     select: { orderId: true, status: true },
   });
@@ -294,7 +300,7 @@ async function applyWithD1(
       '- COALESCE((SELECT SUM(ipa."amountIrr") FROM "InvoicePaymentApplication" ipa WHERE ipa."invoiceId" = i."id"), 0) ' +
       '- COALESCE((SELECT SUM(aa."amountIrr") FROM "AdvanceApplication" aa WHERE aa."invoiceId" = i."id"), 0)) ' +
       'AND NOT EXISTS (SELECT 1 FROM "PaymentAttempt" pa WHERE pa."billingCaseId" = bc."id" ' +
-      'AND pa."status" IN (\'INITIATION_PENDING\',\'REDIRECT_READY\',\'CALLBACK_RECEIVED\',\'VERIFYING\',\'REVIEW_REQUIRED\')) ' +
+      'AND (pa."status" IN (\'INITIATION_PENDING\',\'REDIRECT_READY\',\'CALLBACK_RECEIVED\',\'VERIFYING\',\'REVIEW_REQUIRED\') OR pa."activeInvoiceId" = i."id")) ' +
       'AND NOT EXISTS (SELECT 1 FROM "AdvanceApplication" prior WHERE prior."idempotencyKey" = ?) ' +
       'ON CONFLICT("idempotencyKey") DO NOTHING'
     ).bind(
