@@ -1,0 +1,318 @@
+import { Prisma } from "@prisma/client";
+import type { PrismaClient } from "@prisma/client";
+import { calculateAdvanceApplicationV2 } from "@/lib/finance/advance-application";
+import { getInvoiceAmountDueSnapshot, type InvoiceAmountDueSnapshot } from "@/lib/finance/invoice-amount-due";
+import { getD1Binding } from "@/lib/idempotency";
+import { toSafeIntegerIrr } from "@/lib/money/provenance";
+
+export class AdvanceApplicationPersistenceError extends Error {
+  constructor(
+    public readonly code:
+      | "INVOICE_BALANCE_UNAVAILABLE"
+      | "ADVANCE_EVIDENCE_MISMATCH"
+      | "ADVANCE_APPLICATION_CONFLICT"
+      | "ADVANCE_APPLICATION_RETRY_REQUIRED",
+  ) {
+    super(code);
+    this.name = "AdvanceApplicationPersistenceError";
+  }
+}
+
+export type ApplyAvailableAdvancesResult = {
+  status: "APPLIED" | "NO_AMOUNT_DUE" | "NO_AVAILABLE_ADVANCE";
+  snapshot: InvoiceAmountDueSnapshot;
+  applicationsCreated: number;
+  appliedAmountIrr: number;
+};
+
+function safeAmount(value: unknown): number {
+  const parsed = toSafeIntegerIrr(value);
+  if (parsed === null || parsed < 0) {
+    throw new AdvanceApplicationPersistenceError("ADVANCE_EVIDENCE_MISMATCH");
+  }
+  return parsed;
+}
+
+function sumAmounts(values: readonly unknown[]): number {
+  let total = 0n;
+  for (const value of values) {
+    const parsed = safeAmount(value);
+    total += BigInt(parsed);
+    if (total > BigInt(Number.MAX_SAFE_INTEGER)) {
+      throw new AdvanceApplicationPersistenceError("ADVANCE_EVIDENCE_MISMATCH");
+    }
+  }
+  return Number(total);
+}
+
+function verifiedAdvanceReceiptAmount(advance: any, snapshot: InvoiceAmountDueSnapshot): number {
+  const receipt = advance.receipt;
+  const amount = safeAmount(receipt?.amountIrr);
+  if (
+    amount <= 0 ||
+    advance.billingCaseId !== snapshot.billingCaseId ||
+    advance.customerId !== snapshot.customerId ||
+    receipt?.purpose !== "CUSTOMER_ADVANCE" ||
+    receipt?.invoiceId !== null ||
+    receipt?.billingCaseId !== snapshot.billingCaseId ||
+    receipt?.customerId !== snapshot.customerId ||
+    receipt?.currency !== "IRR" ||
+    typeof receipt?.provider !== "string" ||
+    !receipt.provider.trim() ||
+    typeof receipt?.providerReceiptId !== "string" ||
+    !receipt.providerReceiptId.trim() ||
+    typeof receipt?.verificationEvidenceHash !== "string" ||
+    !receipt.verificationEvidenceHash.trim() ||
+    !(receipt?.verifiedAt instanceof Date) ||
+    Number.isNaN(receipt.verifiedAt.getTime())
+  ) {
+    throw new AdvanceApplicationPersistenceError("ADVANCE_EVIDENCE_MISMATCH");
+  }
+  return amount;
+}
+
+function calculateForAdvance(
+  advance: any,
+  snapshot: InvoiceAmountDueSnapshot,
+  invoiceAdvanceAppliedIrr: number,
+) {
+  const receiptAmount = verifiedAdvanceReceiptAmount(advance, snapshot);
+  const applications = advance.applications ?? [];
+  if (applications.some((row: any) => row.invoiceId !== snapshot.invoiceId)) {
+    throw new AdvanceApplicationPersistenceError("ADVANCE_EVIDENCE_MISMATCH");
+  }
+  const priorApplications = sumAmounts(applications.map((row: any) => row.amountIrr));
+  const confirmedRefunds = sumAmounts((advance.refunds ?? []).map((row: any) => row.amountIrr));
+  if (priorApplications + confirmedRefunds > receiptAmount) {
+    throw new AdvanceApplicationPersistenceError("ADVANCE_EVIDENCE_MISMATCH");
+  }
+
+  return calculateAdvanceApplicationV2({
+    advanceBillingCaseId: advance.billingCaseId,
+    invoiceBillingCaseId: snapshot.billingCaseId,
+    invoiceGrossAmountIrr: String(snapshot.grossAmountIrr),
+    invoiceVerifiedPaymentsAppliedIrr: snapshot.verifiedInvoicePaymentsAppliedIrr > 0
+      ? [String(snapshot.verifiedInvoicePaymentsAppliedIrr)]
+      : [],
+    invoiceAdvanceApplicationsAppliedIrr: invoiceAdvanceAppliedIrr > 0
+      ? [String(invoiceAdvanceAppliedIrr)]
+      : [],
+    advanceReceiptAmountIrr: String(receiptAmount),
+    advancePriorApplicationsIrr: priorApplications > 0 ? [String(priorApplications)] : [],
+    advanceConfirmedRefundsIrr: confirmedRefunds > 0 ? [String(confirmedRefunds)] : [],
+  });
+}
+
+function applicationKey(advanceId: string, invoiceId: string, sequence: number): string {
+  return `advance-application:v1:${advanceId}:${invoiceId}:${sequence}`;
+}
+
+async function applyWithPrisma(
+  db: PrismaClient,
+  invoiceId: string,
+): Promise<ApplyAvailableAdvancesResult> {
+  for (let attemptNumber = 0; attemptNumber < 3; attemptNumber += 1) {
+    try {
+      return await db.$transaction(async (tx) => {
+        let snapshot = await getInvoiceAmountDueSnapshot(tx, invoiceId);
+        if (snapshot.amountDueIrr === 0) {
+          return { status: "NO_AMOUNT_DUE", snapshot, applicationsCreated: 0, appliedAmountIrr: 0 };
+        }
+        if (snapshot.unappliedAdvanceIrr === 0) {
+          return { status: "NO_AVAILABLE_ADVANCE", snapshot, applicationsCreated: 0, appliedAmountIrr: 0 };
+        }
+
+        const advances = await tx.customerAdvance.findMany({
+          where: { billingCaseId: snapshot.billingCaseId },
+          include: { receipt: true, applications: true, refunds: true },
+          orderBy: { createdAt: "asc" },
+        });
+
+        let due = snapshot.amountDueIrr;
+        let invoiceAdvanceApplied = snapshot.advanceApplicationsAppliedIrr;
+        let applicationsCreated = 0;
+        let appliedAmountIrr = 0;
+
+        for (const advance of advances) {
+          if (due <= 0) break;
+          const calculation = calculateForAdvance(advance, snapshot, invoiceAdvanceApplied);
+          const amountToApply = Number(calculation.amountToApplyIrr);
+          if (!Number.isSafeInteger(amountToApply) || amountToApply < 0) {
+            throw new AdvanceApplicationPersistenceError("ADVANCE_EVIDENCE_MISMATCH");
+          }
+          if (amountToApply === 0) continue;
+
+          const sequence = (advance.applications?.length ?? 0) + 1;
+          const idempotencyKey = applicationKey(advance.id, invoiceId, sequence);
+          const created = await tx.advanceApplication.create({
+            data: {
+              advanceId: advance.id,
+              invoiceId,
+              amountIrr: BigInt(amountToApply),
+              idempotencyKey,
+            },
+            select: { id: true },
+          });
+
+          applicationsCreated += 1;
+          appliedAmountIrr += amountToApply;
+          due -= amountToApply;
+          invoiceAdvanceApplied += amountToApply;
+          advance.applications = [
+            ...(advance.applications ?? []),
+            { id: created.id, advanceId: advance.id, invoiceId, amountIrr: BigInt(amountToApply) },
+          ];
+        }
+
+        snapshot = await getInvoiceAmountDueSnapshot(tx, invoiceId);
+        return {
+          status: applicationsCreated > 0 ? "APPLIED" : "NO_AVAILABLE_ADVANCE",
+          snapshot,
+          applicationsCreated,
+          appliedAmountIrr,
+        };
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    } catch (error) {
+      const code = error && typeof error === "object" && "code" in error
+        ? String((error as { code?: unknown }).code)
+        : "";
+      if ((code === "P2034" || /serialization failure|database is locked|SQLITE_BUSY/i.test(String(error))) &&
+          attemptNumber < 2) {
+        continue;
+      }
+      if (code === "P2034" || /serialization failure|database is locked|SQLITE_BUSY/i.test(String(error))) {
+        throw new AdvanceApplicationPersistenceError("ADVANCE_APPLICATION_RETRY_REQUIRED");
+      }
+      if (code === "P2002") {
+        throw new AdvanceApplicationPersistenceError("ADVANCE_APPLICATION_CONFLICT");
+      }
+      throw error;
+    }
+  }
+  throw new AdvanceApplicationPersistenceError("ADVANCE_APPLICATION_RETRY_REQUIRED");
+}
+
+async function applyWithD1(
+  db: PrismaClient,
+  invoiceId: string,
+  d1: NonNullable<Awaited<ReturnType<typeof getD1Binding>>>,
+): Promise<ApplyAvailableAdvancesResult> {
+  const snapshot = await getInvoiceAmountDueSnapshot(db, invoiceId);
+  if (snapshot.amountDueIrr === 0) {
+    return { status: "NO_AMOUNT_DUE", snapshot, applicationsCreated: 0, appliedAmountIrr: 0 };
+  }
+  if (snapshot.unappliedAdvanceIrr === 0) {
+    return { status: "NO_AVAILABLE_ADVANCE", snapshot, applicationsCreated: 0, appliedAmountIrr: 0 };
+  }
+
+  const advances = await db.customerAdvance.findMany({
+    where: { billingCaseId: snapshot.billingCaseId },
+    include: { receipt: true, applications: true, refunds: true },
+    orderBy: { createdAt: "asc" },
+  });
+
+  let due = snapshot.amountDueIrr;
+  let invoiceAdvanceApplied = snapshot.advanceApplicationsAppliedIrr;
+  let applicationsCreated = 0;
+  let appliedAmountIrr = 0;
+  const statements: Array<ReturnType<typeof d1.prepare>> = [];
+  const now = new Date().toISOString();
+
+  for (const advance of advances) {
+    if (due <= 0) break;
+    const calculation = calculateForAdvance(advance, snapshot, invoiceAdvanceApplied);
+    const amountToApply = Number(calculation.amountToApplyIrr);
+    if (!Number.isSafeInteger(amountToApply) || amountToApply < 0) {
+      throw new AdvanceApplicationPersistenceError("ADVANCE_EVIDENCE_MISMATCH");
+    }
+    if (amountToApply === 0) continue;
+
+    const sequence = (advance.applications?.length ?? 0) + 1;
+    const idempotencyKey = applicationKey(advance.id, invoiceId, sequence);
+    const insert = d1.prepare(
+      'INSERT INTO "AdvanceApplication" ("id", "advanceId", "invoiceId", "amountIrr", "idempotencyKey", "createdAt") ' +
+      'SELECT ?, ca."id", i."id", ?, ?, ? ' +
+      'FROM "CustomerAdvance" ca ' +
+      'JOIN "PaymentReceipt" r ON r."id" = ca."receiptId" ' +
+      'JOIN "BillingCase" bc ON bc."id" = ca."billingCaseId" ' +
+      'JOIN "Invoice" i ON i."id" = ? ' +
+      'WHERE ca."id" = ? AND ca."billingCaseId" = ? AND ca."customerId" = ? ' +
+      'AND bc."invoiceId" = i."id" AND bc."customerId" = ca."customerId" ' +
+      'AND i."currency" = \'IRR\' AND i."financialUnitStatus" = \'VERIFIED_IRR\' ' +
+      'AND CAST(i."total" AS NUMERIC) = ? ' +
+      'AND r."purpose" = \'CUSTOMER_ADVANCE\' AND r."invoiceId" IS NULL ' +
+      'AND r."billingCaseId" = ca."billingCaseId" AND r."customerId" = ca."customerId" ' +
+      'AND r."currency" = \'IRR\' AND r."verifiedAt" IS NOT NULL ' +
+      'AND length(trim(r."providerReceiptId")) > 0 AND length(trim(r."verificationEvidenceHash")) > 0 ' +
+      'AND ? <= (r."amountIrr" - COALESCE((SELECT SUM(aa."amountIrr") FROM "AdvanceApplication" aa WHERE aa."advanceId" = ca."id"), 0) ' +
+      '- COALESCE((SELECT SUM(ar."amountIrr") FROM "AdvanceRefund" ar WHERE ar."advanceId" = ca."id"), 0)) ' +
+      'AND ? <= (CAST(i."total" AS NUMERIC) ' +
+      '- COALESCE((SELECT SUM(ipa."amountIrr") FROM "InvoicePaymentApplication" ipa WHERE ipa."invoiceId" = i."id"), 0) ' +
+      '- COALESCE((SELECT SUM(aa."amountIrr") FROM "AdvanceApplication" aa WHERE aa."invoiceId" = i."id"), 0)) ' +
+      'AND NOT EXISTS (SELECT 1 FROM "AdvanceApplication" prior WHERE prior."idempotencyKey" = ?) ' +
+      'ON CONFLICT("idempotencyKey") DO NOTHING'
+    ).bind(
+      crypto.randomUUID(), amountToApply, idempotencyKey, now,
+      invoiceId, advance.id, snapshot.billingCaseId, snapshot.customerId,
+      snapshot.grossAmountIrr, amountToApply, amountToApply, idempotencyKey,
+    );
+    const assertInserted = d1.prepare(
+      'SELECT CASE WHEN EXISTS (' +
+      'SELECT 1 FROM "AdvanceApplication" aa ' +
+      'JOIN "CustomerAdvance" ca ON ca."id" = aa."advanceId" ' +
+      'WHERE aa."idempotencyKey" = ? AND aa."advanceId" = ? AND aa."invoiceId" = ? ' +
+      'AND aa."amountIrr" = ? AND ca."billingCaseId" = ? AND ca."customerId" = ?' +
+      ') THEN 1 ELSE json_extract(\'not-json\', \'$\') END'
+    ).bind(
+      idempotencyKey, advance.id, invoiceId, amountToApply,
+      snapshot.billingCaseId, snapshot.customerId,
+    );
+    statements.push(insert, assertInserted);
+
+    applicationsCreated += 1;
+    appliedAmountIrr += amountToApply;
+    due -= amountToApply;
+    invoiceAdvanceApplied += amountToApply;
+    advance.applications = [
+      ...(advance.applications ?? []),
+      { advanceId: advance.id, invoiceId, amountIrr: BigInt(amountToApply) },
+    ];
+  }
+
+  if (statements.length > 0) {
+    try {
+      await d1.batch(statements);
+    } catch (error) {
+      if (/malformed JSON|ADVANCE_APPLICATION_CASE_MISMATCH/i.test(String(error))) {
+        throw new AdvanceApplicationPersistenceError("ADVANCE_APPLICATION_RETRY_REQUIRED");
+      }
+      throw error;
+    }
+  }
+
+  const fresh = await getInvoiceAmountDueSnapshot(db, invoiceId);
+  return {
+    status: applicationsCreated > 0 ? "APPLIED" : "NO_AVAILABLE_ADVANCE",
+    snapshot: fresh,
+    applicationsCreated,
+    appliedAmountIrr,
+  };
+}
+
+/**
+ * Apply as much verified customer advance as possible to the final invoice,
+ * only inside its owning BillingCase. Applications are append-only and
+ * idempotent. Any excess remains a customer liability; this function never
+ * creates revenue, wallet credit, settlement allocation or a refund.
+ */
+export async function applyAvailableCustomerAdvancesToInvoice(
+  db: PrismaClient,
+  invoiceId: string,
+): Promise<ApplyAvailableAdvancesResult> {
+  if (typeof invoiceId !== "string" || !invoiceId.trim()) {
+    throw new AdvanceApplicationPersistenceError("INVOICE_BALANCE_UNAVAILABLE");
+  }
+  const d1 = await getD1Binding();
+  if (d1) return applyWithD1(db, invoiceId, d1);
+  return applyWithPrisma(db, invoiceId);
+}
