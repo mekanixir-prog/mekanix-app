@@ -35,6 +35,7 @@ vi.mock("@/lib/idempotency", () => ({
 const attempt = {
   id: "attempt-1",
   orderId: "order-1",
+  invoiceId: "invoice-1",
   provider: "ZARINPAL",
   providerAuthority: "A000000000000000000000000000001234",
   amountIrr: 125_000,
@@ -46,6 +47,16 @@ function callback(status: string) {
   return new Request(
     `https://mekanix.test/api/payments/zarinpal/callback?orderId=order-1&Authority=${attempt.providerAuthority}&Status=${status}`,
   );
+}
+
+function expectCallbackRedirect(response: Response, status: string) {
+  expect(response.status).toBe(303);
+  const location = response.headers.get("location");
+  expect(location).toBeTruthy();
+  const target = new URL(location!);
+  expect(target.pathname).toBe("/payment/callback");
+  expect(target.searchParams.get("status")).toBe(status);
+  expect(target.searchParams.get("invoiceId")).toBe("invoice-1");
 }
 
 describe("Zarinpal callback browser-status trust boundary", () => {
@@ -67,15 +78,7 @@ describe("Zarinpal callback browser-status trust boundary", () => {
 
   it("verifies with Zarinpal even when the browser callback says NOK", async () => {
     const response = await GET(callback("NOK"));
-    const body = await response.json();
-
-    expect(response.status).toBe(200);
-    expect(body).toMatchObject({
-      ok: true,
-      status: "VERIFIED",
-      receiptId: "receipt-1",
-      fulfillment: "NOT_APPLIED",
-    });
+    expectCallbackRedirect(response, "verified");
     expect(mocks.verify).toHaveBeenCalledWith(
       attempt.providerAuthority,
       attempt.amountIrr,
@@ -93,10 +96,7 @@ describe("Zarinpal callback browser-status trust boundary", () => {
     mocks.verify.mockResolvedValue({ success: false, refId: null, amount: null });
 
     const response = await GET(callback("NOK"));
-    const body = await response.json();
-
-    expect(response.status).toBe(409);
-    expect(body.code).toBe("ZARINPAL_VERIFICATION_NOT_CONFIRMED");
+    expectCallbackRedirect(response, "review_required");
     expect(mocks.recordReceipt).not.toHaveBeenCalled();
     expect(mocks.updateMany).toHaveBeenLastCalledWith(
       expect.objectContaining({
@@ -127,10 +127,7 @@ describe("Zarinpal callback browser-status trust boundary", () => {
     mocks.verify.mockResolvedValue({ success: true, refId: "provider-ref-1", amount: 120_000 });
 
     const response = await GET(callback("OK"));
-    const body = await response.json();
-
-    expect(response.status).toBe(409);
-    expect(body.code).toBe("ZARINPAL_VERIFICATION_NOT_CONFIRMED");
+    expectCallbackRedirect(response, "review_required");
     expect(mocks.recordReceipt).not.toHaveBeenCalled();
     const calls = mocks.updateMany.mock.calls;
     expect(calls[calls.length - 1]?.[0].data).toMatchObject({
@@ -143,10 +140,7 @@ describe("Zarinpal callback browser-status trust boundary", () => {
     mocks.verify.mockRejectedValue(new Error("provider timeout"));
 
     const response = await GET(callback("OK"));
-    const body = await response.json();
-
-    expect(response.status).toBe(503);
-    expect(body.code).toBe("ZARINPAL_VERIFY_UNAVAILABLE");
+    expectCallbackRedirect(response, "pending");
     expect(mocks.recordReceipt).not.toHaveBeenCalled();
     const calls = mocks.updateMany.mock.calls;
     const lastUpdate = calls[calls.length - 1]?.[0];
@@ -161,10 +155,7 @@ describe("Zarinpal callback browser-status trust boundary", () => {
     mocks.recordReceipt.mockRejectedValue(new Error("database write failed"));
 
     const response = await GET(callback("OK"));
-    const body = await response.json();
-
-    expect(response.status).toBe(503);
-    expect(body.code).toBe("RECEIPT_PERSISTENCE_REQUIRES_RECONCILIATION");
+    expectCallbackRedirect(response, "review_required");
     const calls = mocks.updateMany.mock.calls;
     expect(calls[calls.length - 1]?.[0].data).toMatchObject({
       status: "REVIEW_REQUIRED",
@@ -181,14 +172,7 @@ describe("Zarinpal callback browser-status trust boundary", () => {
     });
 
     const response = await GET(callback("NOK"));
-    const body = await response.json();
-
-    expect(response.status).toBe(200);
-    expect(body).toMatchObject({
-      status: "VERIFIED",
-      receiptId: "receipt-existing",
-      alreadyRecorded: true,
-    });
+    expectCallbackRedirect(response, "verified");
     expect(mocks.verify).not.toHaveBeenCalled();
     expect(mocks.recordReceipt).not.toHaveBeenCalled();
   });
@@ -229,7 +213,7 @@ describe("Zarinpal callback browser-status trust boundary", () => {
 
     const response = await GET(callback("OK"));
 
-    expect(response.status).toBe(200);
+    expectCallbackRedirect(response, "verified");
     expect(mocks.verify).toHaveBeenCalledTimes(1);
     expect(mocks.recordReceipt).toHaveBeenCalledTimes(1);
     expect(mocks.updateMany).toHaveBeenNthCalledWith(
