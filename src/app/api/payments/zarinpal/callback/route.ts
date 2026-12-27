@@ -10,10 +10,11 @@ function json(body: unknown, status = 200) {
   return NextResponse.json(body, { status, headers: { "Cache-Control": "no-store" } });
 }
 
-function callbackResultRedirect(url: URL, status: "verified" | "review_required" | "pending", invoiceId: string | null) {
+function callbackResultRedirect(url: URL, status: "verified" | "review_required" | "pending", invoiceId: string | null, jobId: string | null) {
   const target = new URL("/payment/callback", url.origin);
   target.searchParams.set("status", status);
   if (invoiceId) target.searchParams.set("invoiceId", invoiceId);
+  if (jobId) target.searchParams.set("jobId", jobId);
   return NextResponse.redirect(target, {
     status: 303,
     headers: { "Cache-Control": "no-store" },
@@ -38,14 +39,14 @@ export async function GET(req: Request) {
   const db = await getDbForLib();
   const attempt = await db.paymentAttempt.findUnique({
     where: { orderId },
-    include: { receipt: true },
+    include: { receipt: true, invoice: { select: { jobId: true } } },
   });
   if (!attempt || attempt.provider !== "ZARINPAL" || attempt.providerAuthority !== authority) {
     return json({ error: "تلاش پرداخت با این شناسه درگاه پیدا نشد", code: "ATTEMPT_NOT_FOUND" }, 404);
   }
 
   if (attempt.status === "VERIFIED" && attempt.receipt) {
-    return callbackResultRedirect(url, "verified", attempt.invoiceId ?? null);
+    return callbackResultRedirect(url, "verified", attempt.invoiceId ?? null, attempt.invoice?.jobId ?? null);
   }
 
   // The browser-controlled Status query parameter is never authoritative.
@@ -59,9 +60,9 @@ export async function GET(req: Request) {
     data: { status: "CALLBACK_RECEIVED", callbackReceivedAt: callbackAt },
   });
   if (claimed.count === 0) {
-    const current = await db.paymentAttempt.findUnique({ where: { id: attempt.id }, include: { receipt: true } });
+    const current = await db.paymentAttempt.findUnique({ where: { id: attempt.id }, include: { receipt: true, invoice: { select: { jobId: true } } } });
     if (current?.status === "VERIFIED" && current.receipt) {
-      return callbackResultRedirect(url, "verified", current.invoiceId ?? null);
+      return callbackResultRedirect(url, "verified", current.invoiceId ?? null, current.invoice?.jobId ?? null);
     }
     if (!current || !["CALLBACK_RECEIVED", "VERIFYING", "REVIEW_REQUIRED"].includes(current.status)) {
       return json({ error: "وضعیت تلاش پرداخت برای تأیید مجاز نیست", code: "ATTEMPT_STATE_CONFLICT", status: current?.status }, 409);
@@ -89,7 +90,7 @@ export async function GET(req: Request) {
       where: { id: attempt.id, status: "VERIFYING" },
       data: { status: "REVIEW_REQUIRED", failureCode: "PROVIDER_VERIFY_UNAVAILABLE" },
     });
-    return callbackResultRedirect(url, "pending", attempt.invoiceId ?? null);
+    return callbackResultRedirect(url, "pending", attempt.invoiceId ?? null, attempt.invoice?.jobId ?? null);
   }
 
   if (!verified.success || !verified.refId || verified.amount !== Number(attempt.amountIrr)) {
@@ -97,7 +98,7 @@ export async function GET(req: Request) {
       where: { id: attempt.id, status: "VERIFYING" },
       data: { status: "REVIEW_REQUIRED", failureCode: "PROVIDER_VERIFICATION_NOT_CONFIRMED" },
     });
-    return callbackResultRedirect(url, "review_required", attempt.invoiceId ?? null);
+    return callbackResultRedirect(url, "review_required", attempt.invoiceId ?? null, attempt.invoice?.jobId ?? null);
   }
 
   const verifiedAt = new Date();
