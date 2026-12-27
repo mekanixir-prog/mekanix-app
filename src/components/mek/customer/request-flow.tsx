@@ -101,7 +101,7 @@ export function RequestType({ customer }: { customer: DemoUser }) {
 // ─── Step 2: Describe Problem ───
 export function DescribeProblem({ customer }: { customer: DemoUser }) {
   const { go, params, machineMode, auth, exitToSplash } = useApp();
-  const { t, isFa, cat, type: typeLabel, money } = useT();
+  const { t, isFa, cat, type: typeLabel } = useT();
   const lang = isFa ? "fa" : "en";
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [vehiclesLoaded, setVehiclesLoaded] = useState(false);
@@ -480,7 +480,7 @@ export function DescribeProblem({ customer }: { customer: DemoUser }) {
 // ─── Step 3: Matching ───
 export function Matching({ customer }: { customer: DemoUser }) {
   const { go, params } = useApp();
-  const { t, isFa, money } = useT();
+  const { t, isFa } = useT();
   const lang = isFa ? "fa" : "en";
   const [techs, setTechs] = useState<PublicTechnician[] | null>(null);
   const [phase, setPhase] = useState<"searching" | "results">("searching");
