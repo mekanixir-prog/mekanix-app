@@ -87,6 +87,10 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ id: str
 
   try {
     const result = await applyAvailableCustomerAdvancesToInvoice(db, invoice.id);
+    const activePaymentAttempt = await db.paymentAttempt.findUnique({
+      where: { activeInvoiceId: invoice.id },
+      select: { status: true, expiresAt: true },
+    });
     return NextResponse.json({
       ok: true,
       status: result.status,
@@ -101,6 +105,8 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ id: str
       currency: "IRR",
       invoiceStatus: invoice.status,
       settlementStatus: "NOT_SETTLED",
+      activePaymentAttemptStatus: activePaymentAttempt?.status ?? null,
+      activePaymentAttemptExpiresAt: activePaymentAttempt?.expiresAt?.toISOString?.() ?? null,
     });
   } catch (error) {
     if (error instanceof AdvanceApplicationPersistenceError) {
