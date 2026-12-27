@@ -94,7 +94,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ id: str
     const activePaymentUrl =
       activePaymentAttempt?.status === "REDIRECT_READY" &&
       activePaymentAttempt.providerAuthority &&
-      activePaymentAttempt.expiresAt > new Date()
+      activePaymentAttempt.expiresAt.getTime() > Date.now()
         ? `https://sandbox.zarinpal.com/pg/StartPay/${encodeURIComponent(activePaymentAttempt.providerAuthority)}`
         : null;
     return NextResponse.json({
@@ -112,7 +112,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ id: str
       invoiceStatus: invoice.status,
       settlementStatus: "NOT_SETTLED",
       activePaymentAttemptStatus: activePaymentAttempt?.status ?? null,
-      activePaymentAttemptExpiresAt: activePaymentAttempt?.expiresAt?.toISOString?.() ?? null,
+      activePaymentAttemptExpiresAt: activePaymentAttempt?.expiresAt ? activePaymentAttempt.expiresAt.toISOString() : null,
       activePaymentUrl,
     });
   } catch (error) {
