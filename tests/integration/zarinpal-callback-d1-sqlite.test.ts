@@ -170,6 +170,7 @@ describe("D1 verified callback and BillingCase serialization", () => {
     const created = makeD1Database();
     sqlite = created.sqlite;
     seedAttempt(sqlite, "CUSTOMER_ADVANCE");
+    sqlite.prepare('UPDATE "BillingCase" SET "invoiceId" = ? WHERE "id" = ?').run("invoice-1", "billing-case-1");
     mockGetD1Binding.mockResolvedValue(created.d1);
 
     const result = await recordZarinpalVerifiedReceiptAtomically({} as never, input);
