@@ -23,6 +23,78 @@ function assertVerifiedInput(input: VerifiedReceiptInput): void {
   }
 }
 
+async function ensureVerifiedReceiptClassification(
+  tx: any,
+  attempt: any,
+  receipt: any,
+  providerReferenceId: string,
+  amountIrr: number,
+  createdAt: Date,
+): Promise<void> {
+  if (
+    receipt.provider !== "ZARINPAL" ||
+    receipt.providerReceiptId !== providerReferenceId ||
+    Number(receipt.amountIrr) !== amountIrr ||
+    receipt.currency !== "IRR" ||
+    receipt.customerId !== attempt.billingCase.customerId ||
+    receipt.billingCaseId !== attempt.billingCaseId
+  ) {
+    throw new Error("Verified receipt classification identity does not match its source attempt");
+  }
+
+  if (attempt.purpose === "CUSTOMER_ADVANCE") {
+    if (attempt.invoiceId !== null || receipt.invoiceId !== null) {
+      throw new Error("A customer advance receipt must remain pre-invoice and belong only to its BillingCase");
+    }
+    const advance = await tx.customerAdvance.upsert({
+      where: { receiptId: receipt.id },
+      create: {
+        receiptId: receipt.id,
+        customerId: receipt.customerId,
+        billingCaseId: receipt.billingCaseId,
+        createdAt,
+      },
+      update: {},
+    });
+    if (
+      advance.receiptId !== receipt.id ||
+      advance.customerId !== receipt.customerId ||
+      advance.billingCaseId !== receipt.billingCaseId
+    ) {
+      throw new Error("Customer advance already exists with conflicting ownership");
+    }
+    return;
+  }
+
+  if (attempt.purpose === "INVOICE_PAYMENT") {
+    if (!attempt.invoiceId || receipt.invoiceId !== attempt.invoiceId) {
+      throw new Error("An invoice-payment receipt must reference the invoice in its BillingCase");
+    }
+    const idempotencyKey = `zarinpal:${providerReferenceId}:invoice-payment:v1`;
+    const application = await tx.invoicePaymentApplication.upsert({
+      where: { idempotencyKey },
+      create: {
+        receiptId: receipt.id,
+        invoiceId: attempt.invoiceId,
+        amountIrr: BigInt(amountIrr),
+        idempotencyKey,
+        createdAt,
+      },
+      update: {},
+    });
+    if (
+      application.receiptId !== receipt.id ||
+      application.invoiceId !== attempt.invoiceId ||
+      application.amountIrr !== BigInt(amountIrr)
+    ) {
+      throw new Error("Invoice payment application already exists with conflicting identity or amount");
+    }
+    return;
+  }
+
+  throw new Error("Unsupported verified receipt purpose");
+}
+
 /**
  * Atomically transitions the persisted attempt and ingests its normalized
  * provider-verified receipt. This intentionally does not mark the invoice
@@ -73,7 +145,37 @@ export async function recordZarinpalVerifiedReceiptAtomically(
       input.providerReferenceId, input.verificationEvidenceHash,
     );
 
-    const batchResults = await d1.batch([updateAttempt, insertReceipt, assertReceipt]);
+    const invoiceApplicationKey = `zarinpal:${input.providerReferenceId}:invoice-payment:v1`;
+    const insertCustomerAdvance = d1.prepare(
+      'INSERT INTO "CustomerAdvance" ("id", "receiptId", "customerId", "billingCaseId", "createdAt") ' +
+      'SELECT ?, r."id", r."customerId", r."billingCaseId", ? FROM "PaymentReceipt" r ' +
+      'JOIN "PaymentAttempt" a ON a."id" = r."paymentAttemptId" ' +
+      'WHERE a."orderId" = ? AND a."purpose" = \'CUSTOMER_ADVANCE\' AND r."purpose" = \'CUSTOMER_ADVANCE\' ' +
+      'ON CONFLICT("receiptId") DO NOTHING'
+    ).bind(crypto.randomUUID(), now, input.orderId);
+    const insertInvoicePaymentApplication = d1.prepare(
+      'INSERT INTO "InvoicePaymentApplication" ("id", "receiptId", "invoiceId", "amountIrr", "idempotencyKey", "createdAt") ' +
+      'SELECT ?, r."id", r."invoiceId", r."amountIrr", ?, ? FROM "PaymentReceipt" r ' +
+      'JOIN "PaymentAttempt" a ON a."id" = r."paymentAttemptId" ' +
+      'WHERE a."orderId" = ? AND a."purpose" = \'INVOICE_PAYMENT\' AND r."purpose" = \'INVOICE_PAYMENT\' AND r."invoiceId" IS NOT NULL ' +
+      'ON CONFLICT("idempotencyKey") DO NOTHING'
+    ).bind(crypto.randomUUID(), invoiceApplicationKey, now, input.orderId);
+    const assertClassification = d1.prepare(
+      'SELECT CASE WHEN EXISTS (' +
+      'SELECT 1 FROM "PaymentAttempt" a JOIN "PaymentReceipt" r ON r."paymentAttemptId" = a."id" ' +
+      'WHERE a."orderId" = ? AND (' +
+      '(a."purpose" = \'CUSTOMER_ADVANCE\' AND r."purpose" = \'CUSTOMER_ADVANCE\' AND EXISTS (' +
+      'SELECT 1 FROM "CustomerAdvance" ca WHERE ca."receiptId" = r."id" AND ca."customerId" = r."customerId" AND ca."billingCaseId" = r."billingCaseId")) ' +
+      'OR (a."purpose" = \'INVOICE_PAYMENT\' AND r."purpose" = \'INVOICE_PAYMENT\' AND r."invoiceId" IS NOT NULL AND EXISTS (' +
+      'SELECT 1 FROM "InvoicePaymentApplication" ipa WHERE ipa."receiptId" = r."id" AND ipa."invoiceId" = r."invoiceId" ' +
+      'AND ipa."amountIrr" = r."amountIrr" AND ipa."idempotencyKey" = ?)))' +
+      ') THEN 1 ELSE json_extract(\'not-json\', \'$\') END'
+    ).bind(input.orderId, invoiceApplicationKey);
+
+    const batchResults = await d1.batch([
+      updateAttempt, insertReceipt, assertReceipt,
+      insertCustomerAdvance, insertInvoicePaymentApplication, assertClassification,
+    ]);
     const receiptInsertChanges = batchResults[1]?.meta?.changes;
     if (typeof receiptInsertChanges !== "number") {
       throw new Error("Unable to determine whether the Zarinpal receipt was newly inserted or replayed");
@@ -112,6 +214,7 @@ export async function recordZarinpalVerifiedReceiptAtomically(
       ) {
         throw new Error("Duplicate Zarinpal callback conflicts with the recorded receipt");
       }
+      await ensureVerifiedReceiptClassification(tx, attempt, existing, input.providerReferenceId, input.amountIrr, input.verifiedAt);
       return { receiptId: existing.id, alreadyRecorded: true };
     }
 
@@ -154,6 +257,7 @@ export async function recordZarinpalVerifiedReceiptAtomically(
         verifiedAt: input.verifiedAt,
       },
     });
+    await ensureVerifiedReceiptClassification(tx, attempt, receipt, input.providerReferenceId, input.amountIrr, input.verifiedAt);
     return { receiptId: receipt.id, alreadyRecorded: false };
   });
 }
