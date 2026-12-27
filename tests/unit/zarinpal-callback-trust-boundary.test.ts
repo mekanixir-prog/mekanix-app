@@ -36,6 +36,7 @@ const attempt = {
   id: "attempt-1",
   orderId: "order-1",
   invoiceId: "invoice-1",
+  invoice: { jobId: "job-1" },
   provider: "ZARINPAL",
   providerAuthority: "A000000000000000000000000000001234",
   amountIrr: 125_000,
@@ -57,6 +58,7 @@ function expectCallbackRedirect(response: Response, status: string) {
   expect(target.pathname).toBe("/payment/callback");
   expect(target.searchParams.get("status")).toBe(status);
   expect(target.searchParams.get("invoiceId")).toBe("invoice-1");
+  expect(target.searchParams.get("jobId")).toBe("job-1");
 }
 
 describe("Zarinpal callback browser-status trust boundary", () => {
