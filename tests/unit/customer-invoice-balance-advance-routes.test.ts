@@ -145,7 +145,7 @@ describe("customer invoice balance and advance actions", () => {
     mocks.paymentAttemptFindUnique.mockResolvedValue({
       status: "REDIRECT_READY",
       providerAuthority: "A0001",
-      expiresAt: new Date("2026-12-27T23:59:00.000Z"),
+      expiresAt: new Date(Date.now() + 60 * 60 * 1000),
     });
 
     const response = await getBalance(new Request("https://mekanix.test"), context());
