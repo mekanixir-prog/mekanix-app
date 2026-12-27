@@ -53,9 +53,7 @@ export function AdminSettings() {
             <Select defaultValue="IRR">
               <SelectTrigger className="mt-1"><SelectValue /></SelectTrigger>
               <SelectContent>
-                <SelectItem value="USD">USD — $</SelectItem>
-                <SelectItem value="EUR">EUR — €</SelectItem>
-                <SelectItem value="AED">AED — د.إ</SelectItem>
+                <SelectItem value="IRR">IRR — ریال ایران</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -87,17 +85,18 @@ export function AdminSettings() {
       <Card>
         <CardHeader className="pb-3"><CardTitle className="flex items-center gap-2 text-sm"><Percent className="size-4 text-amber" /> {t("admin.settings.feesTax")}</CardTitle></CardHeader>
         <CardContent className="grid grid-cols-2 gap-3">
+          <p className="col-span-2 text-xs leading-6 text-muted-foreground">{t("admin.settings.financialPolicyPending")}</p>
           <div>
             <Label className="text-xs">{t("admin.settings.commissionRate")}</Label>
-            <Input defaultValue="12" type="number" className="mt-1" />
+            <Input value="0" type="number" disabled className="mt-1" />
           </div>
           <div>
             <Label className="text-xs">{t("admin.settings.defaultTaxRate")}</Label>
-            <Input defaultValue="9" type="number" className="mt-1" />
+            <Input value="0" type="number" disabled className="mt-1" />
           </div>
           <div>
             <Label className="text-xs">{t("admin.settings.cancellationFee")}</Label>
-            <Input defaultValue="15" type="number" className="mt-1" />
+            <Input value="0" type="number" disabled className="mt-1" />
           </div>
           <div>
             <Label className="text-xs">{t("admin.settings.warrantyMonthsLabel")}</Label>
