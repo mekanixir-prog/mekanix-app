@@ -58,6 +58,11 @@ async function GETHandler(req: Request, { params }: { params: Promise<{ id: stri
     }, { status: 409 });
   }
 
+  const activePaymentAttempt = await db.paymentAttempt.findUnique({
+    where: { activeInvoiceId: invoice.id },
+    select: { status: true, expiresAt: true },
+  });
+
   try {
     const snapshot = await getInvoiceAmountDueSnapshot(db, invoice.id);
     return NextResponse.json({
@@ -70,6 +75,8 @@ async function GETHandler(req: Request, { params }: { params: Promise<{ id: stri
       currency: "IRR",
       invoiceStatus: invoice.status,
       financialUnitStatus: invoice.financialUnitStatus,
+      activePaymentAttemptStatus: activePaymentAttempt?.status ?? null,
+      activePaymentAttemptExpiresAt: activePaymentAttempt?.expiresAt?.toISOString?.() ?? null,
     });
   } catch (error) {
     if (error instanceof InvoiceAmountDueError) {
