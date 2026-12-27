@@ -85,6 +85,7 @@ describe("applyAvailableCustomerAdvancesToInvoice", () => {
     mocks.getD1Binding.mockResolvedValue(null);
     mocks.getInvoiceAmountDueSnapshot
       .mockResolvedValueOnce(initialSnapshot)
+      .mockResolvedValueOnce(initialSnapshot)
       .mockResolvedValue(finalSnapshot);
   });
 
@@ -213,6 +214,10 @@ describe("applyAvailableCustomerAdvancesToInvoice", () => {
       }),
     };
     mocks.getD1Binding.mockResolvedValue(d1);
+    mocks.getInvoiceAmountDueSnapshot.mockReset();
+    mocks.getInvoiceAmountDueSnapshot
+      .mockResolvedValueOnce(initialSnapshot)
+      .mockResolvedValue(finalSnapshot);
     const db = {
       paymentAttempt: { findUnique: vi.fn().mockResolvedValue(null) },
       customerAdvance: { findMany: vi.fn().mockResolvedValue([advance()]) },
