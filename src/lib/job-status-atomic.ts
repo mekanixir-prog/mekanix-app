@@ -145,7 +145,7 @@ export function assertAtomicInvoiceInput(invoice: AtomicInvoiceInput, jobId: str
     try { parsedPolicy = JSON.parse(policySnapshot); } catch { throw new JobStatusConflictError(); }
     if (!Number.isSafeInteger(policyVersion) || (policyVersion as number) < 1 ||
         !parsedPolicy || typeof parsedPolicy !== "object" || Array.isArray(parsedPolicy) ||
-        (parsedPolicy as Record<string, unknown>).schemaVersion !== 1 ||
+        (parsedPolicy as Record<string, unknown>).schemaVersion !== 2 ||
         (parsedPolicy as Record<string, unknown>).version !== policyVersion ||
         (parsedPolicy as Record<string, unknown>).currency !== "IRR" ||
         typeof (parsedPolicy as Record<string, unknown>).capturedAt !== "string" ||

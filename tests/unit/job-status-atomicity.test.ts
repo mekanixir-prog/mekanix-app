@@ -209,7 +209,7 @@ describe("atomic job status writer", () => {
       ...input, currentStatus: "REPAIRING", nextStatus: "WAITING_APPROVAL",
       invoice: {
         ...validInvoice, commercialPolicyVersion: 2,
-        commercialPolicySnapshot: JSON.stringify({ schemaVersion: 1, version: 3, currency: "IRR", policy: {} }),
+        commercialPolicySnapshot: JSON.stringify({ schemaVersion: 2, version: 3, currency: "IRR", capturedAt: "2026-11-29T10:00:00.000Z", policy: {} }),
       },
     })).rejects.toBeInstanceOf(JobStatusConflictError);
     expect(db.$transaction).not.toHaveBeenCalled();
