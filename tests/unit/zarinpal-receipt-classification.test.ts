@@ -22,6 +22,7 @@ function makePrismaDb(purpose: "CUSTOMER_ADVANCE" | "INVOICE_PAYMENT", invoiceId
     id: "receipt-1",
     provider: "ZARINPAL",
     providerReceiptId: verifiedInput.providerReferenceId,
+    verificationEvidenceHash: verifiedInput.verificationEvidenceHash,
     amountIrr: BigInt(verifiedInput.amountIrr),
     currency: "IRR",
     customerId: "customer-1",
