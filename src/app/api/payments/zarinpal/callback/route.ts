@@ -74,9 +74,9 @@ export async function GET(req: Request) {
     data: { status: "VERIFYING" },
   });
   if (verifying.count === 0) {
-    const current = await db.paymentAttempt.findUnique({ where: { id: attempt.id }, include: { receipt: true } });
+    const current = await db.paymentAttempt.findUnique({ where: { id: attempt.id }, include: { receipt: true, invoice: { select: { jobId: true } } } });
     if (current?.status === "VERIFIED" && current.receipt) {
-      return callbackResultRedirect(url, "verified", current.invoiceId ?? null);
+      return callbackResultRedirect(url, "verified", current.invoiceId ?? null, current.invoice?.jobId ?? null);
     }
     return json({ error: "تلاش پرداخت هم‌زمان در حال پردازش است", code: "ATTEMPT_VERIFY_IN_PROGRESS" }, 409);
   }
@@ -121,12 +121,12 @@ export async function GET(req: Request) {
       verificationEvidenceHash: evidenceHash,
       verifiedAt,
     });
-    return callbackResultRedirect(url, "verified", attempt.invoiceId ?? null);
+    return callbackResultRedirect(url, "verified", attempt.invoiceId ?? null, attempt.invoice?.jobId ?? null);
   } catch {
     await db.paymentAttempt.updateMany({
       where: { id: attempt.id, status: "VERIFYING" },
       data: { status: "REVIEW_REQUIRED", failureCode: "VERIFIED_RECEIPT_PERSISTENCE_REQUIRES_RECONCILIATION" },
     }).catch(() => undefined);
-    return callbackResultRedirect(url, "review_required", attempt.invoiceId ?? null);
+    return callbackResultRedirect(url, "review_required", attempt.invoiceId ?? null, attempt.invoice?.jobId ?? null);
   }
 }
