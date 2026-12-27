@@ -612,3 +612,11 @@ Wallet / WalletTransaction / WalletLedger فعلی، زیر‌دفتر کیف پ
 - Customer invoice pricing is gated by the canonical IRR rate card and verified part-price provenance; legacy technician compensation fields are not customer tariff inputs and no longer block a customer invoice whose amount is computed from the rate card.
 - Technician fee provenance remains masked and must be independently verified before any technician wage/compensation, settlement allocation, wallet credit or payout implementation.
 - This is a separation of customer tariff from technician compensation, not approval of any wage, commission, or payout amount.
+
+### 2026-12-27 — Cross-surface IRR price-source cleanup
+
+- Dispatch ranking and customer technician cards no longer read technician-specific fee fields. Customer prices are based on the canonical asset/service rate card; legacy technician rates are compensation metadata only.
+- Technician profile rate editing was removed. Admin rate displays mask unverified values; payout estimates based on a guessed multiplier and dashboard figures that treated gross invoice totals as technician earnings were removed.
+- Admin settings expose IRR only; tax, commission and cancellation fee controls remain disabled pending explicit approval.
+- Legacy VIP plans are hidden while VIP is disabled. Insurance policy and claim amounts use integer IRR validation; new user-entered policy amounts are marked verified IRR, while existing records are not auto-converted.
+- Remaining source-reconciliation work: legacy technician compensation and wallet balances, old part/invoice/payment rows, discount/referral reward semantics, historical insurance records, and exact snapshot continuity across quote → booking → invoice → payment. No historical money was rewritten.
