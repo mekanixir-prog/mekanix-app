@@ -206,6 +206,23 @@ describe("reserveZarinpalInvoicePaymentAttempt", () => {
     expect(tx.paymentAttempt.create).not.toHaveBeenCalled();
   });
 
+  it("blocks invoice payment while a pre-invoice customer-advance attempt is active in the same BillingCase", async () => {
+    const { db, tx } = prismaDb({
+      active: {
+        orderId: "advance-order",
+        status: "VERIFYING",
+        purpose: "CUSTOMER_ADVANCE",
+        invoiceId: null,
+        activeInvoiceId: null,
+        billingCaseId: "billing-case-1",
+      },
+    });
+
+    await expect(reserveZarinpalInvoicePaymentAttempt(db as never, input))
+      .rejects.toMatchObject({ code: "ACTIVE_PAYMENT_ATTEMPT_EXISTS" });
+    expect(tx.paymentAttempt.create).not.toHaveBeenCalled();
+  });
+
   it("fails closed if the BillingCase serialization fence cannot be acquired", async () => {
     const { db, tx } = prismaDb({ lockCount: 0 });
 
