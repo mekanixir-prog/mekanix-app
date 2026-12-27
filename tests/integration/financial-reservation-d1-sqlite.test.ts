@@ -200,9 +200,13 @@ function makeDatabase(options: { beforeBatch?: () => void } = {}) {
       findUnique: vi.fn(async ({ where }: any) => {
         let row: any = null;
         if (where.idempotencyKey) {
-          row = sqlite.prepare('SELECT * FROM "PaymentAttempt" WHERE "idempotencyKey" = ?').get(where.idempotencyKey);
+          row = sqlite.prepare(
+            'SELECT pa.*,bc."customerId" FROM "PaymentAttempt" pa JOIN "BillingCase" bc ON bc."id" = pa."billingCaseId" WHERE pa."idempotencyKey" = ?'
+          ).get(where.idempotencyKey);
         } else if (where.activeInvoiceId) {
-          row = sqlite.prepare('SELECT * FROM "PaymentAttempt" WHERE "activeInvoiceId" = ?').get(where.activeInvoiceId);
+          row = sqlite.prepare(
+            'SELECT pa.*,bc."customerId" FROM "PaymentAttempt" pa JOIN "BillingCase" bc ON bc."id" = pa."billingCaseId" WHERE pa."activeInvoiceId" = ?'
+          ).get(where.activeInvoiceId);
         }
         return attemptRow(row);
       }),
@@ -210,20 +214,23 @@ function makeDatabase(options: { beforeBatch?: () => void } = {}) {
     customerAdvance: {
       findMany: vi.fn(async ({ where }: any) => {
         const rows = sqlite.prepare(
-          'SELECT ca."id",ca."billingCaseId",ca."customerId",ca."createdAt",r.* ' +
+          'SELECT ca."id" AS "advanceId",ca."billingCaseId",ca."customerId",ca."createdAt", ' +
+          'r."id" AS "receiptId",r."purpose",r."invoiceId",r."billingCaseId" AS "receiptBillingCaseId", ' +
+          'r."customerId" AS "receiptCustomerId",r."provider",r."providerReceiptId",r."amountIrr",r."currency", ' +
+          'r."verificationEvidenceHash",r."verifiedAt" ' +
           'FROM "CustomerAdvance" ca JOIN "PaymentReceipt" r ON r."id" = ca."receiptId" WHERE ca."billingCaseId" = ? ORDER BY ca."createdAt"'
         ).all(where.billingCaseId) as any[];
         return rows.map((row) => ({
-          id: row.id,
+          id: row.advanceId,
           billingCaseId: row.billingCaseId,
           customerId: row.customerId,
           createdAt: new Date(row.createdAt),
           receipt: {
-            id: row.id,
+            id: row.receiptId,
             purpose: row.purpose,
             invoiceId: row.invoiceId,
-            billingCaseId: row.billingCaseId,
-            customerId: row.customerId,
+            billingCaseId: row.receiptBillingCaseId,
+            customerId: row.receiptCustomerId,
             provider: row.provider,
             providerReceiptId: row.providerReceiptId,
             amountIrr: BigInt(row.amountIrr),
