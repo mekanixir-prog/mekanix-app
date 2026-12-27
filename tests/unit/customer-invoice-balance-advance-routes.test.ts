@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => ({
   requireAuth: vi.fn(),
   invoiceFindUnique: vi.fn(),
   paymentFindUnique: vi.fn(),
-  paymentAttemptFindUnique: vi.fn(),
+  paymentAttemptFindFirst: vi.fn(),
   inspectLegacyPrepayEvidence: vi.fn(),
   getInvoiceAmountDueSnapshot: vi.fn(),
   applyAvailableCustomerAdvancesToInvoice: vi.fn(),
@@ -22,7 +22,7 @@ vi.mock("@/lib/db-access", () => ({
   getDbForLib: vi.fn(async () => ({
     invoice: { findUnique: mocks.invoiceFindUnique },
     payment: { findUnique: mocks.paymentFindUnique },
-    paymentAttempt: { findUnique: mocks.paymentAttemptFindUnique },
+    paymentAttempt: { findFirst: mocks.paymentAttemptFindFirst },
   })),
 }));
 
@@ -99,7 +99,7 @@ describe("customer invoice balance and advance actions", () => {
     mocks.requireAuth.mockResolvedValue({ userId: "user-1", role: "CUSTOMER" });
     mocks.invoiceFindUnique.mockResolvedValue(invoice);
     mocks.paymentFindUnique.mockResolvedValue(null);
-    mocks.paymentAttemptFindUnique.mockResolvedValue(null);
+    mocks.paymentAttemptFindFirst.mockResolvedValue(null);
     mocks.inspectLegacyPrepayEvidence.mockResolvedValue({ required: false });
     mocks.getInvoiceAmountDueSnapshot.mockResolvedValue(snapshot);
     mocks.applyAvailableCustomerAdvancesToInvoice.mockResolvedValue({
@@ -128,7 +128,7 @@ describe("customer invoice balance and advance actions", () => {
   });
 
   it("returns an active payment attempt so the customer cannot create a duplicate", async () => {
-    mocks.paymentAttemptFindUnique.mockResolvedValue({
+    mocks.paymentAttemptFindFirst.mockResolvedValue({
       status: "REVIEW_REQUIRED",
       expiresAt: new Date("2026-12-27T10:00:00.000Z"),
     });
