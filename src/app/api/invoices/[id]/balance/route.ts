@@ -61,7 +61,12 @@ async function GETHandler(req: Request, { params }: { params: Promise<{ id: stri
   try {
     const snapshot = await getInvoiceAmountDueSnapshot(db, invoice.id);
     return NextResponse.json({
-      ...snapshot,
+      invoiceId: snapshot.invoiceId,
+      grossAmountIrr: snapshot.grossAmountIrr,
+      verifiedInvoicePaymentsAppliedIrr: snapshot.verifiedInvoicePaymentsAppliedIrr,
+      advanceApplicationsAppliedIrr: snapshot.advanceApplicationsAppliedIrr,
+      amountDueIrr: snapshot.amountDueIrr,
+      unappliedAdvanceIrr: snapshot.unappliedAdvanceIrr,
       currency: "IRR",
       invoiceStatus: invoice.status,
       financialUnitStatus: invoice.financialUnitStatus,
