@@ -6,7 +6,7 @@ import { getClientId, rateLimitAsync, RATE_LIMITS } from "@/lib/rate-limit";
 import { getZarinpalSandboxProvider } from "@/lib/payment-provider";
 import { isZarinpalSandboxEnabled } from "@/lib/zarinpal-sandbox-guard";
 import { inspectLegacyPrepayEvidence } from "@/lib/prepay-reconciliation";
-import { reserveZarinpalInvoicePaymentAttempt, InvoicePaymentReservationError } from "@/lib/finance/payment-attempt-reservation";
+import { reserveZarinpalInvoicePaymentAttempt, InvoicePaymentReservationError, type ReservedInvoicePayment } from "@/lib/finance/payment-attempt-reservation";
 
 
 function json(body: unknown, status = 200) {
@@ -90,7 +90,7 @@ export async function POST(req: Request) {
     }, 409);
   }
 
-  let reservation;
+  let reservation: ReservedInvoicePayment;
   try {
     reservation = await reserveZarinpalInvoicePaymentAttempt(db, {
       invoiceId: invoice.id,
