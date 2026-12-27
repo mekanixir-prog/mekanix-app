@@ -598,3 +598,11 @@ Wallet / WalletTransaction / WalletLedger فعلی، زیر‌دفتر کیف پ
 - `calculatePrice` قبلاً `ServicePackage.basePrice` را می‌خواند اما مقدار را کنار می‌گذاشت. این خواندن بی‌اثر حذف شد؛ اجرت ثابت خدمات همچنان فقط از نرخ‌نامه نسخه‌دار IRR می‌آید. فیلد عمومی `packageId` برای سازگاری باقی مانده اما deprecated است و در محاسبه اثر ندارد.
 - صدور فاکتور فعلاً تأیید منشأ فیلدهای قدیمی دستمزد تکنسین را به‌عنوان Guard بررسی می‌کند، اما مبلغ اجرت ثابت را از نرخ‌نامه مشترک محاسبه می‌کند. فیلدهای قدیمی تکنسین نباید منبع جایگزین قیمت فاکتور شوند؛ نقش احتمالی آن‌ها در جبران خدمت تکنسین باید جداگانه در طراحی تسویه تعیین شود.
 
+## 13. Pricing unification execution update — 2026-12-27
+
+- Canonical customer tariff authority remains `mekanix.pricing.rate-card.v1`, consumed by `src/lib/pricing.ts`; do not create a parallel price table or reuse legacy package/category/technician fields as customer tariffs.
+- The CARE admin package-creation endpoint now forces legacy `ServicePackage.basePrice` to zero and ignores client-supplied values. The field remains compatibility-only; historical rows are not rewritten and read APIs mask unverified amounts.
+- Added `tests/unit/care-admin-package-price-source.test.ts` to prevent reintroduction of client-controlled package pricing.
+- The rate-card document records the same change and its regression-test requirement.
+- Still open: reconcile the legacy three-tier VIP catalogue with the approved annual two-asset-class benefit model; classify or quarantine historical technician compensation, wallet, part, and invoice records; trace all money-rendering components and report aggregates; and prove the same versioned price snapshot across quote, booking, invoice and exports.
+- No migration, historical-row conversion, VIP activation, tax/commission activation, merge to `main`, or production money movement was performed by this update.
