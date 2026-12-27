@@ -1,7 +1,7 @@
 # Invoice payment reservation — financial serialization boundary
 
 Last reviewed: 2026-12-27  
-Candidate stack: PR #292 → PR #298 → PR #299 → PR #300
+Candidate stack: PR #292 → PR #298 → PR #299 → PR #300 → PR #301
 
 ## Purpose
 
@@ -35,7 +35,7 @@ The Zarinpal initiation route now calls this reservation service; it no longer r
 
 The internal advance application service from PR #299 now updates the same BillingCase.updatedAt fence before re-reading the invoice balance and checking for an active PaymentAttempt. Its D1 batch starts with the same BillingCase update and its insert predicates independently reject an active attempt.
 
-The customer-facing apply-advance API/button remains deliberately unexposed until the shared-fence tests and all exact-head workflows pass.
+The customer-facing apply-advance API and invoice UI are implemented in child PR #301. The UI shows the verified financial breakdown, applies same-case advance explicitly, initiates only the remaining due through Zarinpal Sandbox, resumes an unexpired redirect rather than duplicating it, and returns to the invoice after callback. PR #301 remains Draft pending exact-head workflows.
 
 ## Remaining tests / limits
 
@@ -43,6 +43,8 @@ The customer-facing apply-advance API/button remains deliberately unexposed unti
 - D1 batch race and rollback/failure injection against a real local D1-compatible SQLite schema.
 - Callback completion vs new reservation ordering.
 - Confirmed partial payments, repeated idempotency keys and stale amount due.
-- Customer action/API integration after these tests.
+- PostgreSQL concurrency/failure-injection for application vs reservation and callback vs reservation.
+- External Zarinpal Sandbox request/callback/server-verification round-trip.
+- Customer UI/browser journey and legacy prepayment guard validation on PR #301 exact head.
 
 This PR does not mark invoices paid, post settlement journals, split gross invoice amounts, credit wallets, initiate refunds, or move real money. All amounts remain integer IRR. No provider Live activation, production migration, merge or deployment is authorized.
