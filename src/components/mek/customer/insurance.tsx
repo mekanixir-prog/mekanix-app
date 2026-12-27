@@ -389,6 +389,12 @@ function AddPolicyDialog({
       toast.error(isFa ? "لطفاً تمام فیلدهای ضروری را پر کنید" : "Please fill all required fields");
       return;
     }
+    const premium = Number(premiumAmount || 0);
+    const coverage = Number(coverageAmount || 0);
+    if (!Number.isSafeInteger(premium) || premium < 0 || !Number.isSafeInteger(coverage) || coverage < 0) {
+      toast.error(isFa ? "مبالغ بیمه‌نامه باید عدد صحیح نامنفی به ریال باشند" : "Insurance amounts must be non-negative integer IRR values");
+      return;
+    }
     setSaving(true);
     try {
       const res = await authFetch("/api/insurance", {
@@ -402,8 +408,8 @@ function AddPolicyDialog({
           type,
           startDate,
           endDate,
-          premiumAmount: parseFloat(premiumAmount) || 0,
-          coverageAmount: parseFloat(coverageAmount) || 0,
+          premiumAmount: Number(premiumAmount || 0),
+          coverageAmount: Number(coverageAmount || 0),
           notes: notes.trim() || null,
         }),
       });
@@ -511,9 +517,11 @@ function AddPolicyDialog({
           {/* Amounts */}
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <Label className="text-xs">{t("ins.premium")} (USD)</Label>
+              <Label className="text-xs">{t("ins.premium")} (IRR)</Label>
               <Input
                 type="number"
+                min={0}
+                step={1}
                 value={premiumAmount}
                 onChange={(e) => setPremiumAmount(e.target.value)}
                 className="mt-1"
@@ -521,7 +529,7 @@ function AddPolicyDialog({
               />
             </div>
             <div>
-              <Label className="text-xs">{t("ins.coverage")} (USD)</Label>
+              <Label className="text-xs">{t("ins.coverage")} (IRR)</Label>
               <Input
                 type="number"
                 value={coverageAmount}
@@ -586,12 +594,17 @@ function FileClaimDialog({
       toast.error(isFa ? "توضیحات الزامی است" : "Description is required");
       return;
     }
+    const claimAmount = Number(amount);
+    if (!Number.isSafeInteger(claimAmount) || claimAmount <= 0) {
+      toast.error(isFa ? "مبلغ خسارت باید عدد صحیح مثبت به ریال باشد" : "Claim amount must be a positive integer IRR value");
+      return;
+    }
     setSaving(true);
     try {
       const payload = {
         policyId: policy.id,
         description: description.trim(),
-        amount: parseFloat(amount) || 0,
+        amount: claimAmount,
       };
       const signature = JSON.stringify(payload);
       const storageKey = `mekanix-insurance-claim:${policy.id}`;
@@ -664,9 +677,11 @@ function FileClaimDialog({
             />
           </div>
           <div>
-            <Label className="text-xs">{t("ins.claimAmount")} (USD)</Label>
+            <Label className="text-xs">{t("ins.claimAmount")} (IRR)</Label>
             <Input
               type="number"
+              min={1}
+              step={1}
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
               className="mt-1"
@@ -674,7 +689,7 @@ function FileClaimDialog({
             />
             {amount && (
               <p className="mt-1 text-[11px] text-muted-foreground">
-                {isFa ? "معادل:" : "Equivalent:"} <span className="font-medium text-amber">{money(parseFloat(amount) || 0)}</span>
+                {isFa ? "مبلغ ریالی:" : "IRR amount:"} <span className="font-medium text-amber">{money(parseFloat(amount) || 0)}</span>
               </p>
             )}
           </div>
