@@ -51,8 +51,6 @@ export type Invoice = Prisma.InvoiceGetPayload<{ include: { job: true; payment: 
 export type Payment = PaymentModel;
 export type InvoiceBalanceSnapshot = {
   invoiceId: string;
-  billingCaseId: string;
-  customerId: string;
   grossAmountIrr: number;
   verifiedInvoicePaymentsAppliedIrr: number;
   advanceApplicationsAppliedIrr: number;
