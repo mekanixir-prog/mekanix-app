@@ -61,6 +61,7 @@ export type InvoiceBalanceSnapshot = {
   financialUnitStatus: string;
   activePaymentAttemptStatus: string | null;
   activePaymentAttemptExpiresAt: string | null;
+  activePaymentUrl: string | null;
 };
 export type ApplyAdvanceResult = InvoiceBalanceSnapshot & {
   ok: boolean;
