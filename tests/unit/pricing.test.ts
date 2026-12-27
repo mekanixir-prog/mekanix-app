@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { calculatePrice, isProductionPricingApproved, type PricingInput } from "@/lib/pricing";
 import { DEFAULT_PRICING_RATE_CARD } from "@/lib/pricing-rate-card";
+import { DEFAULT_COMMERCIAL_POLICY } from "@/lib/commercial-policy";
 
 const { dbMock } = vi.hoisted(() => ({
   dbMock: {
@@ -83,6 +84,14 @@ describe("fixed-fee pricing engine", () => {
     expect(result.emergency).toBe(2_400_000);
     expect(result.subtotal).toBe(21_500_000);
     expect(result.breakdown.emergencyMultiplier).toBe(1.3);
+  });
+
+  it("fails closed rather than applying a tax policy that is still preview-only", async () => {
+    const policy = { ...DEFAULT_COMMERCIAL_POLICY, tax: { ...DEFAULT_COMMERCIAL_POLICY.tax, enabled: true } };
+    dbMock.platformSetting.findUnique
+      .mockResolvedValueOnce({ value: JSON.stringify({ current: DEFAULT_PRICING_RATE_CARD, history: [] }) })
+      .mockResolvedValueOnce({ value: JSON.stringify({ current: policy, history: [] }) });
+    await expect(calculatePrice(base)).rejects.toThrow("سیاست مالیات فقط برای پیش‌نمایش ثبت شده است");
   });
 
   it("does not apply VIP discounts to repair labor or parts", async () => {

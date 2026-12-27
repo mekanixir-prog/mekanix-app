@@ -27,6 +27,10 @@ describe("MEKANIX editable rate card", () => {
     });
     await expect(getPricingRateCard()).rejects.toThrow(/IRR/);
   });
+  it("fails closed on a legacy schema v1 record until the admin view is saved as v2", async () => {
+    findUnique.mockResolvedValue({ value: JSON.stringify({ current: { ...DEFAULT_PRICING_RATE_CARD, schemaVersion: 1 }, history: [] }) });
+    await expect(getPricingRateCard()).rejects.toThrow(/نرخ‌نامه قدیمی/);
+  });
   it("rejects fractional and negative IRR values", () => {
     expect(() => validatePricingRateCard({ ...editable(), fees: { ...editable().fees, passenger: { ...editable().fees.passenger, visitBaseIrr: 1.5 } } })).toThrow();
     expect(() => validatePricingRateCard({ ...editable(), fees: { ...editable().fees, heavy: { ...editable().fees.heavy, perKmIrr: -1 } } })).toThrow();

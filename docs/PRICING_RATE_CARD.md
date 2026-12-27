@@ -64,12 +64,12 @@ The following ownership rules apply to all new pricing work:
 - The shared rate-card engine and Persian IRR formatter are present on the candidate branch.
 - CARE quote explicitly calls the shared `calculatePrice` engine.
 - The legacy pricing module header contained an obsolete statement that amounts were “toman × 10”; that documentation has been corrected to state the integer-IRR contract. No numeric tariff, stored record, schema, or production setting was changed by that correction.
-- The rate card and commercial policy remain separate versioned records. The overlapping dormant fields are a consolidation task, not permission to enable any of them.
+- The rate card and commercial policy remain separate versioned records with non-overlapping ownership after schema v2 consolidation. Legacy overlapping fields are retained only in historical snapshots; they are not active authorities.
 - Production pricing still requires a persisted owner-approved rate card and its explicit environment gate. The in-code defaults are not a production fallback.
 
 ### Additional source-of-price findings — 2026-12-26
 
-- The VIP payment initiation path currently reads `VipPlan.priceIrr`, while the rate card separately stores annual passenger/heavy VIP prices. These are two potential VIP price authorities. VIP remains disabled; before enabling it, decide whether the plan catalog is the authoritative SKU/term price or whether plans must be generated from the rate card, then remove the competing source and test the payment snapshot against the chosen authority.
+- The former VIP payment initiation path read `VipPlan.priceIrr`, while the former rate card also stored annual passenger/heavy prices. Schema v2 removes VIP prices from the tariff rate card and places annual passenger/heavy price references only in CommercialPolicy. Legacy plan-based initiation/subscription endpoints now return 404 and the public plans endpoint returns an empty list until the annual SKU, verified payment, entitlement and refund lifecycle is rebuilt. The old VipPlan values remain non-authoritative historical data.
 - `calculatePrice` previously read `ServicePackage.basePrice` and discarded it. That no-op database read has been removed; fixed service labor continues to come only from the versioned IRR rate card. The public `packageId` field remains deprecated for compatibility and does not change the calculation.
 - Invoice creation currently requires verified technician legacy fee fields as a provenance gate, but the fixed labor amount itself is calculated from the shared rate card. Do not use the legacy technician fee fields as an alternate invoice price source; their future role in technician compensation must be handled separately in the settlement design.
 
@@ -77,7 +77,7 @@ The following ownership rules apply to all new pricing work:
 ### Legacy price-source containment — 2026-12-27
 
 - `ServiceCategory.basePrice` seed values (70–220) are unverified legacy placeholders, not approved tariffs. The public category API already returns them as `null / UNVERIFIED`; the admin category screen no longer exposes a base-price editor, and the generic category mutation allowlist no longer accepts `basePrice`. Service prices must be edited only through the versioned IRR rate card.
-- Legacy seeded VIP `VipPlan.priceIrr` values (9, 19, 39) are unverified demo values, not approved prices. They remain masked and cannot authorize checkout. The approved VIP baseline remains the rate-card values of 18,000,000 IRR for passenger and 60,000,000 IRR for heavy equipment, but VIP stays disabled until the old three-tier plan catalogue and its extra benefits are reconciled with the owner-approved annual, free-periodic-visits-only model. Do not copy or convert the demo values.
+- Legacy seeded VIP `VipPlan.priceIrr` values (9, 19, 39) are unverified demo values, not approved prices. They remain masked and cannot authorize checkout. The approved VIP baseline is stored only in CommercialPolicy at 18,000,000 IRR for passenger and 60,000,000 IRR for heavy equipment, but VIP stays disabled until the old three-tier plan catalogue and its extra benefits are reconciled with the owner-approved annual, free-periodic-visits-only model. Do not copy or convert the demo values.
 - `ServicePackage.basePrice` is not a second tariff authority; the pricing engine no longer reads it for totals. It remains a legacy schema field pending a compatibility-safe removal.
 
 ### CARE package legacy-field write containment — 2026-12-27
