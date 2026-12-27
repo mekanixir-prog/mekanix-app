@@ -94,3 +94,12 @@ The following ownership rules apply to all new pricing work:
 - Legacy technician `hourlyRate`, `travelFeeBase`, and inspection-fee fields are no longer a prerequisite for calculating or issuing a customer invoice: the invoice amount is computed from the shared rate card, verified parts, and the job-scoped dispatch inputs.
 - Technician fee provenance remains independently guarded and masked. It must be resolved before any technician-compensation calculation, wallet credit, settlement allocation, or payout; this change does not authorize those operations.
 - Added/updated unit coverage to prove that customer invoice pricing approval does not depend on the technician compensation verification flag.
+
+### Customer-facing price-source consolidation — 2026-12-27
+
+- Technician profile hourly/travel/inspection fields are no longer used for dispatch ranking, customer-facing technician cards, or customer quote previews. Matching ranks on service quality and logistics only; displayed pricing basis points to the canonical rate card.
+- Legacy technician rate editors were removed from the technician profile. Unverified technician compensation is masked in admin views; estimated payouts and mock invoice-gross-as-technician-earnings figures are no longer shown as earnings.
+- The admin settings surface now exposes IRR as the only currency option. Tax, platform commission and cancellation-fee controls are disabled until each policy is explicitly approved. No percentage or fee was activated by this change.
+- The legacy Silver/Gold/Platinum VIP plan catalogue is hidden while the canonical VIP policy is disabled; old USD-style monthly/yearly copy was removed. Approved annual passenger/heavy rates remain recorded but are not yet a live subscription flow.
+- Insurance policy premium/coverage and claim amount inputs now use non-negative/positive safe-integer IRR contracts; new policy records are explicitly marked `VERIFIED_IRR` only after those validated IRR inputs are submitted. Historical insurance records remain unverified unless separately reconciled.
+- These changes do not convert any historical seed or customer data and do not activate technician compensation, referral rewards, tax, commission, cancellation charges, VIP, payouts or real payments.
