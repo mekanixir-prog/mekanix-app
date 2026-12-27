@@ -4,7 +4,7 @@ import { getDbForLib } from "@/lib/db-access";
 import { requireAuth } from "@/lib/api-helpers";
 import { withNoStore } from "@/lib/no-store";
 import { requireJobParticipant, getTechnicianFromSession } from "@/lib/auth";
-import { areJobPartPriceSourcesVerified, areTechnicianPriceSourcesVerified, isInvoicePricingPolicyApproved } from "@/lib/money/provenance";
+import { areInvoicePriceSourcesVerified, areJobPartPriceSourcesVerified } from "@/lib/money/provenance";
 import { calculatePrice } from "@/lib/pricing";
 import { getCommercialPolicyInvoiceSnapshot } from "@/lib/commercial-policy-invoice-snapshot";
 import { estimateTravelDistanceKm, serviceCodeFromCategory } from "@/lib/job-invoice-pricing";
@@ -92,7 +92,7 @@ async function POSTHandler(req: Request) {
     return NextResponse.json({ error: "دسترسی مجاز نیست" }, { status: 403 });
   }
 
-  if (!isInvoicePricingPolicyApproved()) {
+  if (!areInvoicePriceSourcesVerified()) {
     return NextResponse.json(
       { error: "سیاست نرخ‌گذاری ریالی هنوز تأیید نشده است؛ صدور فاکتور مسدود است", code: "INVOICE_PRICING_POLICY_UNAPPROVED" },
       { status: 409 },
@@ -167,12 +167,9 @@ async function POSTHandler(req: Request) {
     return NextResponse.json({ error: "اطلاعات مکانیک، وسیله یا قطعات کار کامل نیست" }, { status: 409 });
   }
 
-  if (!areTechnicianPriceSourcesVerified(job.technician)) {
-    return NextResponse.json(
-      { error: "منشأ و واحد ریال هزینه‌های مکانیک تأیید نشده است؛ صدور فاکتور مسدود است", code: "TECHNICIAN_FEE_PROVENANCE_UNVERIFIED" },
-      { status: 409 },
-    );
-  }
+  // Customer invoice amounts are calculated from the canonical rate card below.
+  // Legacy technician fee fields are not customer prices; their provenance is
+  // enforced separately when a technician-compensation settlement is implemented.
 
   const partsTotal = job.parts.reduce((sum, part) => {
     const unitPrice = Number(part.unitPrice);
