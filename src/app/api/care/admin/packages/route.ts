@@ -40,7 +40,8 @@ export async function POST(req: Request) {
     nameFa: (input.nameFa as string | undefined) || (input.name as string),
     description: (input.description as string | null | undefined) ?? null,
     category: (input.category as string | undefined) || "periodic",
-    basePrice: (input.basePrice as number | undefined) || 0,
+    // ServicePackage.basePrice is a legacy, non-authoritative field. All customer tariffs come from the versioned IRR rate card.
+    basePrice: 0,
     order: (input.order as number | undefined) || 0,
   }, { id: session.userId, role: session.role }, req);
   return noStoreJson(maskFinancialFields(pkg, ["basePrice"]));
