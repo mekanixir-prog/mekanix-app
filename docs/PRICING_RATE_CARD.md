@@ -73,3 +73,9 @@ The following ownership rules apply to all new pricing work:
 - `calculatePrice` previously read `ServicePackage.basePrice` and discarded it. That no-op database read has been removed; fixed service labor continues to come only from the versioned IRR rate card. The public `packageId` field remains deprecated for compatibility and does not change the calculation.
 - Invoice creation currently requires verified technician legacy fee fields as a provenance gate, but the fixed labor amount itself is calculated from the shared rate card. Do not use the legacy technician fee fields as an alternate invoice price source; their future role in technician compensation must be handled separately in the settlement design.
 
+
+### Legacy price-source containment — 2026-12-27
+
+- `ServiceCategory.basePrice` seed values (70–220) are unverified legacy placeholders, not approved tariffs. The public category API already returns them as `null / UNVERIFIED`; the admin category screen no longer exposes a base-price editor, and the generic category mutation allowlist no longer accepts `basePrice`. Service prices must be edited only through the versioned IRR rate card.
+- Legacy seeded VIP `VipPlan.priceIrr` values (9, 19, 39) are unverified demo values, not approved prices. They remain masked and cannot authorize checkout. The approved VIP baseline remains the rate-card values of 18,000,000 IRR for passenger and 60,000,000 IRR for heavy equipment, but VIP stays disabled until the old three-tier plan catalogue and its extra benefits are reconciled with the owner-approved annual, free-periodic-visits-only model. Do not copy or convert the demo values.
+- `ServicePackage.basePrice` is not a second tariff authority; the pricing engine no longer reads it for totals. It remains a legacy schema field pending a compatibility-safe removal.
