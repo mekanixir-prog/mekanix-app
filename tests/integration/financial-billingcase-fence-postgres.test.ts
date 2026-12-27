@@ -5,7 +5,7 @@
  * journal adapter, migration, payout, or settlement is executed.
  */
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { PrismaClient } from "@prisma/client";
 
 const databaseUrl = process.env.DATABASE_URL || "";
@@ -97,9 +97,10 @@ async function assertNoActiveAttempt(tx: RawTx) {
   const active = await tx.$queryRawUnsafe<Array<{ id: string }>>(
     `SELECT "id" FROM ${table.paymentAttempt}
       WHERE "billingCaseId"=$1
-      AND ("status" = ANY($2::text[]) OR "activeInvoiceId"=$3)
+      AND ("status" IN ('INITIATION_PENDING','REDIRECT_READY','CALLBACK_RECEIVED','VERIFYING','REVIEW_REQUIRED')
+        OR "activeInvoiceId"=$2)
       LIMIT 1 FOR UPDATE`,
-    "case-1", activeStatuses, "invoice-1",
+    "case-1", "invoice-1",
   );
   if (active.length) throw new Error("ACTIVE_PAYMENT_ATTEMPT_EXISTS");
 }
@@ -199,6 +200,13 @@ async function seedAttempt(
 
 describe.skipIf(!isPostgres)("BillingCase financial fence PostgreSQL ordering", () => {
   beforeAll(async () => ensureTables(prisma));
+  beforeEach(async () => {
+    await prisma.$executeRawUnsafe(
+      `TRUNCATE TABLE ${table.invoicePaymentApplication}, ${table.invoiceReceipt},
+        ${table.advanceApplication}, ${table.customerAdvance}, ${table.paymentAttempt},
+        ${table.invoice}, ${table.billingCase} CASCADE`,
+    );
+  });
   afterAll(async () => {
     try {
       for (const name of Object.values(table)) await prisma.$executeRawUnsafe(`DROP TABLE IF EXISTS ${name} CASCADE`);
