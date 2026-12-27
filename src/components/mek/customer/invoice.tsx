@@ -140,6 +140,7 @@ export function CustomerInvoice({ customer }: { customer: DemoUser }) {
       toast.error(error instanceof Error ? error.message : (isFa ? "شروع پرداخت ناموفق بود" : "Payment initiation failed"));
       setPaymentIdempotencyKey(null);
       setPaying(false);
+      await refreshBalance();
     }
   };
 
