@@ -1,0 +1,237 @@
+import type { PrismaClient } from "@prisma/client";
+import { toSafeIntegerIrr } from "@/lib/money/provenance";
+
+export type InvoiceAmountDueSnapshot = {
+  invoiceId: string;
+  billingCaseId: string;
+  customerId: string;
+  grossAmountIrr: number;
+  verifiedInvoicePaymentsAppliedIrr: number;
+  advanceApplicationsAppliedIrr: number;
+  amountDueIrr: number;
+  unappliedAdvanceIrr: number;
+};
+
+export type InvoiceAmountDueErrorCode =
+  | "INVOICE_NOT_FOUND"
+  | "INVOICE_BILLING_CASE_MISSING"
+  | "INVOICE_IRR_PROVENANCE_REQUIRED"
+  | "FINANCIAL_EVIDENCE_MISMATCH"
+  | "IRR_AMOUNT_INVALID"
+  | "INVOICE_ALREADY_OVERPAID";
+
+export class InvoiceAmountDueError extends Error {
+  constructor(public readonly code: InvoiceAmountDueErrorCode) {
+    super(code);
+    this.name = "InvoiceAmountDueError";
+  }
+}
+
+const MAX_SAFE_IRR = BigInt(Number.MAX_SAFE_INTEGER);
+
+function amount(value: unknown, positive = false): bigint {
+  const parsed = toSafeIntegerIrr(value);
+  if (parsed === null || (positive && parsed <= 0)) {
+    throw new InvoiceAmountDueError("IRR_AMOUNT_INVALID");
+  }
+  return BigInt(parsed);
+}
+
+function sum(values: readonly unknown[]): bigint {
+  let total = BigInt(0);
+  for (const value of values) {
+    total += amount(value, true);
+    if (total > MAX_SAFE_IRR) throw new InvoiceAmountDueError("IRR_AMOUNT_INVALID");
+  }
+  return total;
+}
+
+function assertVerifiedReceipt(
+  receipt: any,
+  expected: {
+    purpose: "INVOICE_PAYMENT" | "CUSTOMER_ADVANCE";
+    invoiceId: string | null;
+    billingCaseId: string;
+    customerId: string;
+  },
+): bigint {
+  if (
+    !receipt ||
+    receipt.purpose !== expected.purpose ||
+    receipt.invoiceId !== expected.invoiceId ||
+    receipt.billingCaseId !== expected.billingCaseId ||
+    receipt.customerId !== expected.customerId ||
+    receipt.currency !== "IRR" ||
+    typeof receipt.provider !== "string" ||
+    !receipt.provider.trim() ||
+    typeof receipt.providerReceiptId !== "string" ||
+    !receipt.providerReceiptId.trim() ||
+    typeof receipt.verificationEvidenceHash !== "string" ||
+    !receipt.verificationEvidenceHash.trim() ||
+    !(receipt.verifiedAt instanceof Date) ||
+    Number.isNaN(receipt.verifiedAt.getTime())
+  ) {
+    throw new InvoiceAmountDueError("FINANCIAL_EVIDENCE_MISMATCH");
+  }
+  return amount(receipt.amountIrr, true);
+}
+
+/**
+ * Read-only invoice amount-due projection.
+ *
+ * Only provider-verified receipts and append-only application/refund evidence
+ * reduce the amount due. Legacy Payment rows and Job.prepayPaid markers are
+ * intentionally outside this calculation and must be reconciled separately.
+ * No invoice status, wallet, settlement or journal is mutated here.
+ */
+export async function getInvoiceAmountDueSnapshot(
+  db: PrismaClient,
+  invoiceId: string,
+): Promise<InvoiceAmountDueSnapshot> {
+  const invoice = await db.invoice.findUnique({
+    where: { id: invoiceId },
+    include: {
+      billingCase: {
+        include: {
+          customerAdvances: {
+            include: {
+              receipt: true,
+              applications: true,
+              refunds: true,
+            },
+            orderBy: { createdAt: "asc" },
+          },
+        },
+      },
+      paymentReceipts: true,
+      invoicePaymentApplications: { include: { receipt: true } },
+      advanceApplications: {
+        include: {
+          advance: {
+            include: {
+              receipt: true,
+              applications: true,
+              refunds: true,
+            },
+          },
+        },
+      },
+    },
+  }) as any;
+
+  if (!invoice) throw new InvoiceAmountDueError("INVOICE_NOT_FOUND");
+  if (
+    !invoice.billingCase ||
+    invoice.billingCase.invoiceId !== invoice.id ||
+    !invoice.billingCase.id ||
+    !invoice.billingCase.customerId
+  ) {
+    throw new InvoiceAmountDueError("INVOICE_BILLING_CASE_MISSING");
+  }
+  if (invoice.currency !== "IRR" || invoice.financialUnitStatus !== "VERIFIED_IRR") {
+    throw new InvoiceAmountDueError("INVOICE_IRR_PROVENANCE_REQUIRED");
+  }
+
+  const gross = amount(invoice.total, true);
+  const billingCaseId = invoice.billingCase.id as string;
+  const customerId = invoice.billingCase.customerId as string;
+
+  const applicationsByReceipt = new Map<string, bigint>();
+  let paymentApplicationsTotal = BigInt(0);
+  for (const application of invoice.invoicePaymentApplications ?? []) {
+    const receiptAmount = assertVerifiedReceipt(application.receipt, {
+      purpose: "INVOICE_PAYMENT",
+      invoiceId: invoice.id,
+      billingCaseId,
+      customerId,
+    });
+    const applied = amount(application.amountIrr, true);
+    const previous = applicationsByReceipt.get(application.receiptId) ?? BigInt(0);
+    const next = previous + applied;
+    if (next > receiptAmount) throw new InvoiceAmountDueError("FINANCIAL_EVIDENCE_MISMATCH");
+    applicationsByReceipt.set(application.receiptId, next);
+    paymentApplicationsTotal += applied;
+    if (paymentApplicationsTotal > MAX_SAFE_IRR) throw new InvoiceAmountDueError("IRR_AMOUNT_INVALID");
+  }
+
+  // Every invoice-linked receipt must be fully represented by its application
+  // evidence. A receipt without an application is not silently treated as cash.
+  for (const receipt of invoice.paymentReceipts ?? []) {
+    if (receipt.purpose !== "INVOICE_PAYMENT") {
+      throw new InvoiceAmountDueError("FINANCIAL_EVIDENCE_MISMATCH");
+    }
+    const verifiedAmount = assertVerifiedReceipt(receipt, {
+      purpose: "INVOICE_PAYMENT",
+      invoiceId: invoice.id,
+      billingCaseId,
+      customerId,
+    });
+    if (applicationsByReceipt.get(receipt.id) !== verifiedAmount) {
+      throw new InvoiceAmountDueError("FINANCIAL_EVIDENCE_MISMATCH");
+    }
+  }
+  if (applicationsByReceipt.size !== (invoice.paymentReceipts ?? []).length) {
+    throw new InvoiceAmountDueError("FINANCIAL_EVIDENCE_MISMATCH");
+  }
+
+  let advanceApplicationsTotal = BigInt(0);
+  for (const application of invoice.advanceApplications ?? []) {
+    const advance = application.advance;
+    if (
+      !advance ||
+      advance.billingCaseId !== billingCaseId ||
+      advance.customerId !== customerId
+    ) {
+      throw new InvoiceAmountDueError("FINANCIAL_EVIDENCE_MISMATCH");
+    }
+    assertVerifiedReceipt(advance.receipt, {
+      purpose: "CUSTOMER_ADVANCE",
+      invoiceId: null,
+      billingCaseId,
+      customerId,
+    });
+    if (application.invoiceId !== invoice.id) {
+      throw new InvoiceAmountDueError("FINANCIAL_EVIDENCE_MISMATCH");
+    }
+    advanceApplicationsTotal += amount(application.amountIrr, true);
+    if (advanceApplicationsTotal > MAX_SAFE_IRR) throw new InvoiceAmountDueError("IRR_AMOUNT_INVALID");
+  }
+
+  let unappliedAdvanceTotal = BigInt(0);
+  for (const advance of invoice.billingCase.customerAdvances ?? []) {
+    const receiptAmount = assertVerifiedReceipt(advance.receipt, {
+      purpose: "CUSTOMER_ADVANCE",
+      invoiceId: null,
+      billingCaseId,
+      customerId,
+    });
+    if (advance.billingCaseId !== billingCaseId || advance.customerId !== customerId) {
+      throw new InvoiceAmountDueError("FINANCIAL_EVIDENCE_MISMATCH");
+    }
+
+    const priorApplications = sum((advance.applications ?? []).map((row: any) => row.amountIrr));
+    if ((advance.applications ?? []).some((row: any) => row.invoiceId !== invoice.id)) {
+      throw new InvoiceAmountDueError("FINANCIAL_EVIDENCE_MISMATCH");
+    }
+    const confirmedRefunds = sum((advance.refunds ?? []).map((row: any) => row.amountIrr));
+    if (priorApplications + confirmedRefunds > receiptAmount) {
+      throw new InvoiceAmountDueError("FINANCIAL_EVIDENCE_MISMATCH");
+    }
+    unappliedAdvanceTotal += receiptAmount - priorApplications - confirmedRefunds;
+    if (unappliedAdvanceTotal > MAX_SAFE_IRR) throw new InvoiceAmountDueError("IRR_AMOUNT_INVALID");
+  }
+
+  const consumed = paymentApplicationsTotal + advanceApplicationsTotal;
+  if (consumed > gross) throw new InvoiceAmountDueError("INVOICE_ALREADY_OVERPAID");
+
+  return {
+    invoiceId: invoice.id,
+    billingCaseId,
+    customerId,
+    grossAmountIrr: Number(gross),
+    verifiedInvoicePaymentsAppliedIrr: Number(paymentApplicationsTotal),
+    advanceApplicationsAppliedIrr: Number(advanceApplicationsTotal),
+    amountDueIrr: Number(gross - consumed),
+    unappliedAdvanceIrr: Number(unappliedAdvanceTotal),
+  };
+}
