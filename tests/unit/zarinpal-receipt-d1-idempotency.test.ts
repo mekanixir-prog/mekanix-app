@@ -27,7 +27,12 @@ function makeD1(insertChanges: number) {
     }),
     batch: vi.fn(async () => [
       { meta: { changes: 1 } },
+      { meta: { changes: 0 } },
+      { meta: { changes: 1 } },
       { meta: { changes: insertChanges } },
+      { meta: { changes: 0 } },
+      { meta: { changes: 1 } },
+      { meta: { changes: 0 } },
       { meta: { changes: 0 } },
     ]),
   };
@@ -53,7 +58,7 @@ describe("Zarinpal D1 receipt replay result", () => {
 
   it("fails closed when the D1 adapter does not report insert changes", async () => {
     const d1 = makeD1(1);
-    d1.batch.mockResolvedValueOnce([{}, {}, {}] as never);
+    d1.batch.mockResolvedValueOnce([{}, {}, {}, {}] as never);
     mockGetD1Binding.mockResolvedValue(d1);
     await expect(recordZarinpalVerifiedReceiptAtomically({} as never, input))
       .rejects.toThrow("Unable to determine whether the Zarinpal receipt was newly inserted or replayed");

@@ -5,6 +5,10 @@ import { getInvoiceAmountDueSnapshot, type InvoiceAmountDueSnapshot } from "@/li
 import { getD1Binding } from "@/lib/idempotency";
 import { toSafeIntegerIrr } from "@/lib/money/provenance";
 
+const ACTIVE_PAYMENT_ATTEMPT_STATUSES = [
+  "INITIATION_PENDING", "REDIRECT_READY", "CALLBACK_RECEIVED", "VERIFYING", "REVIEW_REQUIRED",
+] as const;
+
 export class AdvanceApplicationPersistenceError extends Error {
   constructor(
     public readonly code:
@@ -131,8 +135,21 @@ async function applyWithPrisma(
         // Re-read all evidence only after taking the shared BillingCase write
         // fence used by payment-attempt reservation.
         let snapshot = await getInvoiceAmountDueSnapshot(tx, invoiceId);
-        const activeAttempt = await tx.paymentAttempt.findUnique({
-          where: { activeInvoiceId: invoiceId },
+        const invoiceState = await tx.invoice.findUnique({
+          where: { id: invoiceId },
+          select: { status: true },
+        });
+        if (!invoiceState || !["SENT", "APPROVED", "OVERDUE"].includes(invoiceState.status)) {
+          throw new AdvanceApplicationPersistenceError("ADVANCE_APPLICATION_CONFLICT");
+        }
+        const activeAttempt = await tx.paymentAttempt.findFirst({
+          where: {
+            billingCaseId: snapshot.billingCaseId,
+            OR: [
+              { status: { in: [...ACTIVE_PAYMENT_ATTEMPT_STATUSES] } },
+              { activeInvoiceId: invoiceId },
+            ],
+          },
           select: { orderId: true, status: true },
         });
         if (activeAttempt) {
@@ -216,8 +233,14 @@ async function applyWithD1(
   d1: NonNullable<Awaited<ReturnType<typeof getD1Binding>>>,
 ): Promise<ApplyAvailableAdvancesResult> {
   const snapshot = await getInvoiceAmountDueSnapshot(db, invoiceId);
-  const activeAttempt = await db.paymentAttempt.findUnique({
-    where: { activeInvoiceId: invoiceId },
+  const activeAttempt = await db.paymentAttempt.findFirst({
+    where: {
+      billingCaseId: snapshot.billingCaseId,
+      OR: [
+              { status: { in: [...ACTIVE_PAYMENT_ATTEMPT_STATUSES] } },
+              { activeInvoiceId: invoiceId },
+            ],
+    },
     select: { orderId: true, status: true },
   });
   if (activeAttempt) {
@@ -264,6 +287,7 @@ async function applyWithD1(
       'JOIN "Invoice" i ON i."id" = ? ' +
       'WHERE ca."id" = ? AND ca."billingCaseId" = ? AND ca."customerId" = ? ' +
       'AND bc."invoiceId" = i."id" AND bc."customerId" = ca."customerId" ' +
+      'AND i."status" IN (\'SENT\',\'APPROVED\',\'OVERDUE\') ' +
       'AND i."currency" = \'IRR\' AND i."financialUnitStatus" = \'VERIFIED_IRR\' ' +
       'AND CAST(i."total" AS NUMERIC) = ? ' +
       'AND r."purpose" = \'CUSTOMER_ADVANCE\' AND r."invoiceId" IS NULL ' +
@@ -275,7 +299,8 @@ async function applyWithD1(
       'AND ? <= (CAST(i."total" AS NUMERIC) ' +
       '- COALESCE((SELECT SUM(ipa."amountIrr") FROM "InvoicePaymentApplication" ipa WHERE ipa."invoiceId" = i."id"), 0) ' +
       '- COALESCE((SELECT SUM(aa."amountIrr") FROM "AdvanceApplication" aa WHERE aa."invoiceId" = i."id"), 0)) ' +
-      'AND NOT EXISTS (SELECT 1 FROM "PaymentAttempt" pa WHERE pa."activeInvoiceId" = i."id") ' +
+      'AND NOT EXISTS (SELECT 1 FROM "PaymentAttempt" pa WHERE pa."billingCaseId" = bc."id" ' +
+      'AND (pa."status" IN (\'INITIATION_PENDING\',\'REDIRECT_READY\',\'CALLBACK_RECEIVED\',\'VERIFYING\',\'REVIEW_REQUIRED\') OR pa."activeInvoiceId" = i."id")) ' +
       'AND NOT EXISTS (SELECT 1 FROM "AdvanceApplication" prior WHERE prior."idempotencyKey" = ?) ' +
       'ON CONFLICT("idempotencyKey") DO NOTHING'
     ).bind(

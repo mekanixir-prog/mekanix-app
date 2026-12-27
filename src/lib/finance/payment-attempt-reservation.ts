@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client";
 import type { PrismaClient } from "@prisma/client";
 import { getInvoiceAmountDueSnapshot } from "@/lib/finance/invoice-amount-due";
 import { getD1Binding, requestFingerprint } from "@/lib/idempotency";
+import { inspectLegacyPrepayEvidence } from "@/lib/prepay-reconciliation";
 
 export class InvoicePaymentReservationError extends Error {
   constructor(
@@ -11,6 +12,7 @@ export class InvoicePaymentReservationError extends Error {
       | "INVOICE_NOT_PAYABLE"
       | "INVOICE_BALANCE_ALREADY_COVERED"
       | "CUSTOMER_ADVANCE_APPLICATION_REQUIRED"
+      | "LEGACY_PREPAY_RECONCILIATION_REQUIRED"
       | "ACTIVE_PAYMENT_ATTEMPT_EXISTS"
       | "IDEMPOTENCY_CONFLICT"
       | "INVOICE_BALANCE_CHANGED"
@@ -47,6 +49,9 @@ export type ReservedInvoicePayment = {
 };
 
 const PAYABLE_STATUSES = ["SENT", "APPROVED", "OVERDUE"] as const;
+const ACTIVE_PAYMENT_ATTEMPT_STATUSES = [
+  "INITIATION_PENDING", "REDIRECT_READY", "CALLBACK_RECEIVED", "VERIFYING", "REVIEW_REQUIRED",
+] as const;
 
 function sameRequest(
   attempt: any,
@@ -79,11 +84,13 @@ async function assertInvoiceIdentity(
       currency: true,
       financialUnitStatus: true,
       billingCase: { select: { id: true, customerId: true, invoiceId: true } },
+      job: { select: { id: true, prepayPaid: true } },
     },
   }) as any;
   if (!invoice) throw new InvoicePaymentReservationError("INVOICE_NOT_FOUND");
   if (
     !invoice.billingCase ||
+    !invoice.job ||
     invoice.billingCase.invoiceId !== invoice.id ||
     invoice.billingCase.customerId !== input.customerId
   ) {
@@ -125,6 +132,20 @@ async function reserveWithPrisma(
           throw new InvoicePaymentReservationError("BILLING_CASE_MISMATCH");
         }
 
+        // Recheck the payable state after taking the shared fence.
+        const lockedIdentity = await assertInvoiceIdentity(tx, input);
+        if (lockedIdentity.billingCase.id !== identity.billingCase.id) {
+          throw new InvoicePaymentReservationError("BILLING_CASE_MISMATCH");
+        }
+        const legacyPrepay = await inspectLegacyPrepayEvidence(
+          tx,
+          lockedIdentity.job.id,
+          lockedIdentity.job.prepayPaid === true,
+        );
+        if (legacyPrepay.required) {
+          throw new InvoicePaymentReservationError("LEGACY_PREPAY_RECONCILIATION_REQUIRED");
+        }
+
         // Re-read after the shared BillingCase write fence. Advance application
         // uses the same fence before inserting any application rows.
         const snapshot = await getInvoiceAmountDueSnapshot(tx, input.invoiceId);
@@ -141,8 +162,14 @@ async function reserveWithPrisma(
           throw new InvoicePaymentReservationError("CUSTOMER_ADVANCE_APPLICATION_REQUIRED");
         }
 
-        const activeAttempt = await tx.paymentAttempt.findUnique({
-          where: { activeInvoiceId: input.invoiceId },
+        const activeAttempt = await tx.paymentAttempt.findFirst({
+          where: {
+            billingCaseId: snapshot.billingCaseId,
+            OR: [
+              { status: { in: [...ACTIVE_PAYMENT_ATTEMPT_STATUSES] } },
+              { activeInvoiceId: input.invoiceId },
+            ],
+          },
           select: { orderId: true, status: true },
         });
         if (activeAttempt) {
@@ -192,8 +219,15 @@ async function reserveWithPrisma(
           include: { billingCase: { select: { customerId: true } } },
         });
         if (winner && sameRequest(winner, input)) return asReserved(winner, "REUSED");
-        const active = await db.paymentAttempt.findUnique({
-          where: { activeInvoiceId: input.invoiceId },
+        const identity = await assertInvoiceIdentity(db, input);
+        const active = await db.paymentAttempt.findFirst({
+          where: {
+            billingCaseId: identity.billingCase.id,
+            OR: [
+              { status: { in: [...ACTIVE_PAYMENT_ATTEMPT_STATUSES] } },
+              { activeInvoiceId: input.invoiceId },
+            ],
+          },
           select: { orderId: true, status: true },
         });
         if (active) throw new InvoicePaymentReservationError("ACTIVE_PAYMENT_ATTEMPT_EXISTS");
@@ -223,6 +257,14 @@ async function reserveWithD1(
   }
 
   const identity = await assertInvoiceIdentity(db, input);
+  const legacyPrepay = await inspectLegacyPrepayEvidence(
+    db,
+    identity.job.id,
+    identity.job.prepayPaid === true,
+  );
+  if (legacyPrepay.required) {
+    throw new InvoicePaymentReservationError("LEGACY_PREPAY_RECONCILIATION_REQUIRED");
+  }
   const snapshot = await getInvoiceAmountDueSnapshot(db, input.invoiceId);
   if (
     snapshot.billingCaseId !== identity.billingCase.id ||
@@ -237,8 +279,14 @@ async function reserveWithD1(
     throw new InvoicePaymentReservationError("CUSTOMER_ADVANCE_APPLICATION_REQUIRED");
   }
 
-  const activeAttempt = await db.paymentAttempt.findUnique({
-    where: { activeInvoiceId: input.invoiceId },
+  const activeAttempt = await db.paymentAttempt.findFirst({
+    where: {
+      billingCaseId: snapshot.billingCaseId,
+      OR: [
+        { status: { in: [...ACTIVE_PAYMENT_ATTEMPT_STATUSES] } },
+        { activeInvoiceId: input.invoiceId },
+      ],
+    },
     select: { orderId: true, status: true },
   });
   if (activeAttempt) {
@@ -267,13 +315,16 @@ async function reserveWithD1(
   const insertAttempt = d1.prepare(
     'INSERT INTO "PaymentAttempt" ("id","orderId","idempotencyKey","requestFingerprint","payerUserId","billingCaseId","invoiceId","activeInvoiceId","purpose","provider","status","amountIrr","currency","financialUnitStatus","expiresAt","createdAt","updatedAt") ' +
     'SELECT ?,?,?,?,?,bc."id",i."id",i."id",\'INVOICE_PAYMENT\',\'ZARINPAL\',\'INITIATION_PENDING\',?,\'IRR\',\'VERIFIED_IRR\',?,?,? ' +
-    'FROM "Invoice" i JOIN "BillingCase" bc ON bc."invoiceId" = i."id" ' +
+    'FROM "Invoice" i JOIN "BillingCase" bc ON bc."invoiceId" = i."id" JOIN "Job" j ON j."id" = i."jobId" ' +
     'WHERE i."id" = ? AND bc."id" = ? AND bc."customerId" = ? ' +
     'AND i."status" IN (\'SENT\',\'APPROVED\',\'OVERDUE\') ' +
-    'AND i."currency" = \'IRR\' AND i."financialUnitStatus" = \'VERIFIED_IRR\' ' +
+    'AND i."currency" = \'IRR\' AND i."financialUnitStatus" = \'VERIFIED_IRR\' AND j."prepayPaid" = 0 ' +
+    'AND NOT EXISTS (SELECT 1 FROM "WalletTransaction" wt WHERE wt."idempotencyKey" IN (\'prepay:\' || j."id" || \':PREPAY\',\'prepay:\' || j."id" || \':COMMISSION\')) ' +
+    'AND NOT EXISTS (SELECT 1 FROM "WalletLedger" wl WHERE wl."idempotencyKey" IN (\'prepay:\' || j."id" || \':LEDGER_HOLD\',\'prepay:\' || j."id" || \':LEDGER_COMMISSION\')) ' +
     'AND CAST(i."total" AS NUMERIC) - COALESCE((SELECT SUM(ipa."amountIrr") FROM "InvoicePaymentApplication" ipa WHERE ipa."invoiceId" = i."id"),0) ' +
     '- COALESCE((SELECT SUM(aa."amountIrr") FROM "AdvanceApplication" aa WHERE aa."invoiceId" = i."id"),0) = ? ' +
-    'AND NOT EXISTS (SELECT 1 FROM "PaymentAttempt" pa WHERE pa."activeInvoiceId" = i."id") ' +
+    'AND NOT EXISTS (SELECT 1 FROM "PaymentAttempt" pa WHERE pa."billingCaseId" = bc."id" ' +
+    'AND (pa."status" IN (\'INITIATION_PENDING\',\'REDIRECT_READY\',\'CALLBACK_RECEIVED\',\'VERIFYING\',\'REVIEW_REQUIRED\') OR pa."activeInvoiceId" = i."id")) ' +
     'AND NOT EXISTS (SELECT 1 FROM "CustomerAdvance" ca JOIN "PaymentReceipt" r ON r."id" = ca."receiptId" ' +
     'WHERE ca."billingCaseId" = bc."id" AND r."purpose" = \'CUSTOMER_ADVANCE\' AND r."invoiceId" IS NULL ' +
     'AND r."currency" = \'IRR\' AND r."verifiedAt" IS NOT NULL ' +
@@ -307,8 +358,14 @@ async function reserveWithD1(
       include: { billingCase: { select: { customerId: true } } },
     });
     if (winner && sameRequest(winner, input, fingerprint)) return asReserved(winner, "REUSED");
-    const active = await db.paymentAttempt.findUnique({
-      where: { activeInvoiceId: input.invoiceId },
+    const active = await db.paymentAttempt.findFirst({
+      where: {
+        billingCaseId: snapshot.billingCaseId,
+        OR: [
+          { status: { in: [...ACTIVE_PAYMENT_ATTEMPT_STATUSES] } },
+          { activeInvoiceId: input.invoiceId },
+        ],
+      },
       select: { orderId: true, status: true },
     });
     if (active) throw new InvoicePaymentReservationError("ACTIVE_PAYMENT_ATTEMPT_EXISTS");

@@ -60,11 +60,14 @@ function advance(overrides: Record<string, unknown> = {}) {
 
 function prismaDb(advances = [advance()]) {
   const tx = {
+    invoice: {
+      findUnique: vi.fn().mockResolvedValue({ status: "SENT" }),
+    },
     billingCase: {
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     paymentAttempt: {
-      findUnique: vi.fn().mockResolvedValue(null),
+      findFirst: vi.fn().mockResolvedValue(null),
     },
     customerAdvance: {
       findMany: vi.fn().mockResolvedValue(advances),
@@ -133,6 +136,15 @@ describe("applyAvailableCustomerAdvancesToInvoice", () => {
     expect(mocks.getInvoiceAmountDueSnapshot).toHaveBeenCalledTimes(1);
   });
 
+  it("blocks advance application when the invoice is no longer payable", async () => {
+    const { db, tx } = prismaDb();
+    tx.invoice.findUnique.mockResolvedValue({ status: "PAID" });
+
+    await expect(applyAvailableCustomerAdvancesToInvoice(db as never, "invoice-1"))
+      .rejects.toMatchObject({ code: "ADVANCE_APPLICATION_CONFLICT" });
+    expect(tx.advanceApplication.create).not.toHaveBeenCalled();
+  });
+
   it("does not create an application when there is no available verified advance", async () => {
     mocks.getInvoiceAmountDueSnapshot.mockReset();
     mocks.getInvoiceAmountDueSnapshot.mockResolvedValue({
@@ -149,9 +161,13 @@ describe("applyAvailableCustomerAdvancesToInvoice", () => {
 
   it("refuses to apply an advance while a payment attempt owns the invoice slot", async () => {
     const { db, tx } = prismaDb();
-    tx.paymentAttempt.findUnique.mockResolvedValue({
+    tx.paymentAttempt.findFirst.mockResolvedValue({
       orderId: "active-order",
-      status: "REDIRECT_READY",
+      status: "VERIFYING",
+      purpose: "CUSTOMER_ADVANCE",
+      invoiceId: null,
+      activeInvoiceId: null,
+      billingCaseId: "billing-case-1",
     });
 
     await expect(applyAvailableCustomerAdvancesToInvoice(db as never, "invoice-1"))
@@ -219,7 +235,7 @@ describe("applyAvailableCustomerAdvancesToInvoice", () => {
       .mockResolvedValueOnce(initialSnapshot)
       .mockResolvedValue(finalSnapshot);
     const db = {
-      paymentAttempt: { findUnique: vi.fn().mockResolvedValue(null) },
+      paymentAttempt: { findFirst: vi.fn().mockResolvedValue(null) },
       customerAdvance: { findMany: vi.fn().mockResolvedValue([advance()]) },
       advanceApplication: {
         findMany: vi.fn().mockResolvedValue([{ amountIrr: BigInt(30_000) }]),
@@ -238,6 +254,8 @@ describe("applyAvailableCustomerAdvancesToInvoice", () => {
     expect(sql).toContain('SUM(ar."amountIrr")');
     expect(sql).toContain('SUM(ipa."amountIrr")');
     expect(sql).toContain('NOT EXISTS (SELECT 1 FROM "PaymentAttempt" pa');
+    expect(sql).toContain('pa."billingCaseId" = bc."id"');
+    expect(sql).toContain('pa."status" IN (\'INITIATION_PENDING\'');
     expect(sql).toContain('ON CONFLICT("idempotencyKey") DO NOTHING');
     expect(sql).toContain('bc."invoiceId" = i."id"');
   });

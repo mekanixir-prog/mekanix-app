@@ -106,6 +106,7 @@ export async function POST(req: Request) {
     const messages: Record<string, string> = {
       INVOICE_BALANCE_ALREADY_COVERED: "مانده فاکتور با رسیدها و پیش‌پرداخت‌های اعمال‌شده پوشش داده شده است؛ ثبت تسویه نهایی هنوز انجام نشده است",
       CUSTOMER_ADVANCE_APPLICATION_REQUIRED: "پیش‌پرداخت تأییدشده باید پیش از دریافت مبلغ باقی‌مانده، در همین پرونده مالی اعمال شود",
+      LEGACY_PREPAY_RECONCILIATION_REQUIRED: "سابقه پیش‌پرداخت قدیمی هنوز با رسید و دفتر مالی تطبیق داده نشده است",
       ACTIVE_PAYMENT_ATTEMPT_EXISTS: "برای این فاکتور یک تلاش پرداخت فعال یا نیازمند بررسی وجود دارد",
       IDEMPOTENCY_CONFLICT: "کلید یکتایی قبلاً برای درخواست دیگری استفاده شده است",
       BILLING_CASE_MISMATCH: "پرونده مالی فاکتور با مالک آن تطبیق ندارد",

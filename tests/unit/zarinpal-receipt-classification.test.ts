@@ -22,6 +22,7 @@ function makePrismaDb(purpose: "CUSTOMER_ADVANCE" | "INVOICE_PAYMENT", invoiceId
     id: "receipt-1",
     provider: "ZARINPAL",
     providerReceiptId: verifiedInput.providerReferenceId,
+    verificationEvidenceHash: verifiedInput.verificationEvidenceHash,
     amountIrr: BigInt(verifiedInput.amountIrr),
     currency: "IRR",
     customerId: "customer-1",
@@ -46,6 +47,9 @@ function makePrismaDb(purpose: "CUSTOMER_ADVANCE" | "INVOICE_PAYMENT", invoiceId
     callbackReceivedAt: verifiedInput.verifiedAt,
   };
   const tx = {
+    billingCase: {
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+    },
     paymentAttempt: {
       findUnique: vi.fn().mockResolvedValue(attempt),
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
@@ -78,6 +82,16 @@ describe("verified Zarinpal receipt classification", () => {
     const result = await recordZarinpalVerifiedReceiptAtomically(db as never, verifiedInput);
 
     expect(result).toEqual({ receiptId: "receipt-1", alreadyRecorded: false });
+    expect(tx.billingCase.updateMany).toHaveBeenCalledWith({
+      where: { id: "billing-case-1", customerId: "customer-1" },
+      data: { updatedAt: verifiedInput.verifiedAt },
+    });
+    expect(tx.billingCase.updateMany.mock.invocationCallOrder[0])
+      .toBeLessThan(tx.paymentAttempt.updateMany.mock.invocationCallOrder[0]);
+    expect(tx.billingCase.updateMany).toHaveBeenCalledWith({
+      where: { id: "billing-case-1", customerId: "customer-1" },
+      data: { updatedAt: verifiedInput.verifiedAt },
+    });
     expect(tx.customerAdvance.upsert).toHaveBeenCalledWith({
       where: { receiptId: "receipt-1" },
       create: {
@@ -129,6 +143,33 @@ describe("verified Zarinpal receipt classification", () => {
     expect(tx.customerAdvance.upsert).not.toHaveBeenCalled();
   });
 
+  it("fails closed when the BillingCase fence cannot be acquired", async () => {
+    const { db, tx } = makePrismaDb("INVOICE_PAYMENT", "invoice-1");
+    tx.billingCase.updateMany.mockResolvedValue({ count: 0 });
+
+    await expect(recordZarinpalVerifiedReceiptAtomically(db as never, verifiedInput))
+      .rejects.toThrow("Unable to acquire the BillingCase financial fence");
+    expect(tx.paymentAttempt.updateMany).not.toHaveBeenCalled();
+    expect(tx.paymentReceipt.create).not.toHaveBeenCalled();
+  });
+
+  it("replays an existing verified receipt under the same BillingCase fence", async () => {
+    const { db, tx, receipt, attempt } = makePrismaDb("INVOICE_PAYMENT", "invoice-1");
+    tx.paymentAttempt.findUnique.mockResolvedValue({
+      ...attempt,
+      status: "VERIFIED",
+      providerReferenceId: verifiedInput.providerReferenceId,
+      receipt,
+    });
+
+    const result = await recordZarinpalVerifiedReceiptAtomically(db as never, verifiedInput);
+
+    expect(result).toEqual({ receiptId: "receipt-1", alreadyRecorded: true });
+    expect(tx.billingCase.updateMany).toHaveBeenCalledTimes(1);
+    expect(tx.paymentAttempt.updateMany).not.toHaveBeenCalled();
+    expect(tx.paymentReceipt.create).not.toHaveBeenCalled();
+  });
+
   it("uses the D1 atomic batch for both classification paths and their assertion", async () => {
     const statements: Array<{ sql: string }> = [];
     const d1 = {
@@ -141,8 +182,10 @@ describe("verified Zarinpal receipt classification", () => {
         };
       },
       batch: vi.fn(async (items: Array<{ sql: string }>) => {
-        expect(items).toHaveLength(6);
+        expect(items).toHaveLength(8);
         return [
+          { meta: { changes: 1 } },
+          { meta: { changes: 0 } },
           { meta: { changes: 1 } },
           { meta: { changes: 1 } },
           { meta: { changes: 0 } },
@@ -158,6 +201,10 @@ describe("verified Zarinpal receipt classification", () => {
 
     expect(result).toEqual({ receiptId: "receipt-1", alreadyRecorded: false });
     const sql = statements.map((statement) => statement.sql).join("\\n");
+    expect(sql).toContain('UPDATE "BillingCase" SET "updatedAt"');
+    expect(sql).toContain('SELECT CASE WHEN changes() = 1');
+    expect(sql).toContain('UPDATE "BillingCase" SET "updatedAt"');
+    expect(sql).toContain('SELECT CASE WHEN changes() = 1');
     expect(sql).toContain('INSERT INTO "CustomerAdvance"');
     expect(sql).toContain('INSERT INTO "InvoicePaymentApplication"');
     expect(sql).toContain('FROM "CustomerAdvance" ca');

@@ -647,3 +647,12 @@ Wallet / WalletTransaction / WalletLedger فعلی، زیر‌دفتر کیف پ
 - Legacy v1 values are projected into v2 admin views and retained in version history; production calculation rejects stale v1 records until the owner saves the normalized v2 versions. No historical monetary values were converted.
 - The tax engine remains preview-only and fails closed if tax is enabled. Legacy VIP plan catalogue is hidden and plan-based initiation/subscription endpoints are disabled; no VIP sale or entitlement activation is enabled.
 - Exact-head CI, PostgreSQL, Production Readiness, Docker E2E, security and build validation must be run on the next branch head before this candidate can leave Draft / NO-GO.
+
+
+### 2026-12-27 — customer invoice balance and Zarinpal Sandbox flow
+
+- PR #300: advance application, invoice payment-attempt reservation and server-verified callback receipt ingestion share one BillingCase write fence. Active-attempt exclusion covers every payment purpose in that BillingCase, including pre-invoice CUSTOMER_ADVANCE attempts. Exact-head 7/7 workflows passed; CI: 174 test files passed, 12 skipped; 1,567 tests passed, 54 skipped. D1/SQLite integration verifies advance-then-reserve, stale balance rejection, active-attempt blocking and rollback.
+- PR #301: customer-only invoice balance endpoint and advance-application endpoint expose only gross invoice, verified invoice payments, applied advances, available same-case advance and remaining due, all in integer IRR. Customer UI explicitly applies advance before paying remaining due and calls Zarinpal Sandbox rather than the legacy simulator.
+- Callback verification remains server-side and receipt ingestion acquires the shared BillingCase fence before clearing the active attempt. The customer is returned to the exact invoice; a verified receipt is not a settlement journal and does not mark the invoice PAID. An active payment redirect can be resumed rather than duplicated.
+- PR #301 remains Draft; its exact-head checks are pending. No external Zarinpal Sandbox round-trip, provider Live activation, production migration, merge, deployment, payout, refund or money movement has occurred.
+- Gross-first rule unchanged: the full gross invoice amount enters clearing/settlement first; allocations are posted only afterwards under approved immutable policy.

@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   getD1Binding: vi.fn(),
   requestFingerprint: vi.fn(),
   getInvoiceAmountDueSnapshot: vi.fn(),
+  inspectLegacyPrepayEvidence: vi.fn(),
 }));
 
 vi.mock("@/lib/idempotency", () => ({
@@ -15,6 +16,10 @@ vi.mock("@/lib/idempotency", () => ({
 
 vi.mock("@/lib/finance/invoice-amount-due", () => ({
   getInvoiceAmountDueSnapshot: mocks.getInvoiceAmountDueSnapshot,
+}));
+
+vi.mock("@/lib/prepay-reconciliation", () => ({
+  inspectLegacyPrepayEvidence: mocks.inspectLegacyPrepayEvidence,
 }));
 
 const input = {
@@ -35,6 +40,7 @@ const invoiceIdentity = {
     customerId: "customer-1",
     invoiceId: "invoice-1",
   },
+  job: { id: "job-1", prepayPaid: false },
 };
 
 const snapshot = {
@@ -82,9 +88,9 @@ function prismaDb(options: {
     paymentAttempt: {
       findUnique: vi.fn().mockImplementation(async ({ where }: any) => {
         if (where.idempotencyKey) return options.existing ?? null;
-        if (where.activeInvoiceId) return options.active ?? null;
         return null;
       }),
+      findFirst: vi.fn().mockResolvedValue(options.active ?? null),
       create: vi.fn().mockResolvedValue(options.create ?? attempt()),
     },
   };
@@ -93,9 +99,9 @@ function prismaDb(options: {
     paymentAttempt: {
       findUnique: vi.fn().mockImplementation(async ({ where }: any) => {
         if (where.idempotencyKey) return options.existing ?? null;
-        if (where.activeInvoiceId) return options.active ?? null;
         return null;
       }),
+      findFirst: vi.fn().mockResolvedValue(options.active ?? null),
     },
     $transaction: vi.fn(async (callback: (client: typeof tx) => Promise<unknown>) => callback(tx)),
   };
@@ -108,6 +114,7 @@ describe("reserveZarinpalInvoicePaymentAttempt", () => {
     mocks.getD1Binding.mockResolvedValue(null);
     mocks.requestFingerprint.mockResolvedValue("sha256:" + "b".repeat(64));
     mocks.getInvoiceAmountDueSnapshot.mockResolvedValue(snapshot);
+    mocks.inspectLegacyPrepayEvidence.mockResolvedValue({ required: false });
   });
 
   it("locks the BillingCase, rechecks amount due and reserves only the remaining IRR amount", async () => {
@@ -155,6 +162,18 @@ describe("reserveZarinpalInvoicePaymentAttempt", () => {
     expect(tx.paymentAttempt.create).not.toHaveBeenCalled();
   });
 
+  it("blocks legacy prepayment markers and wallet evidence before reservation", async () => {
+    mocks.inspectLegacyPrepayEvidence.mockResolvedValue({
+      required: true,
+      reason: "ORPHAN_LEGACY_PREPAY_RECORDS",
+    });
+    const { db, tx } = prismaDb();
+
+    await expect(reserveZarinpalInvoicePaymentAttempt(db as never, input))
+      .rejects.toMatchObject({ code: "LEGACY_PREPAY_RECONCILIATION_REQUIRED" });
+    expect(tx.paymentAttempt.create).not.toHaveBeenCalled();
+  });
+
   it("blocks an unapplied customer advance before reserving a gateway amount", async () => {
     mocks.getInvoiceAmountDueSnapshot.mockResolvedValue({
       ...snapshot,
@@ -181,6 +200,23 @@ describe("reserveZarinpalInvoicePaymentAttempt", () => {
 
   it("blocks a different active payment attempt", async () => {
     const { db, tx } = prismaDb({ active: { orderId: "other-order", status: "REDIRECT_READY" } });
+
+    await expect(reserveZarinpalInvoicePaymentAttempt(db as never, input))
+      .rejects.toMatchObject({ code: "ACTIVE_PAYMENT_ATTEMPT_EXISTS" });
+    expect(tx.paymentAttempt.create).not.toHaveBeenCalled();
+  });
+
+  it("blocks invoice payment while a pre-invoice customer-advance attempt is active in the same BillingCase", async () => {
+    const { db, tx } = prismaDb({
+      active: {
+        orderId: "advance-order",
+        status: "VERIFYING",
+        purpose: "CUSTOMER_ADVANCE",
+        invoiceId: null,
+        activeInvoiceId: null,
+        billingCaseId: "billing-case-1",
+      },
+    });
 
     await expect(reserveZarinpalInvoicePaymentAttempt(db as never, input))
       .rejects.toMatchObject({ code: "ACTIVE_PAYMENT_ATTEMPT_EXISTS" });
@@ -219,8 +255,8 @@ describe("reserveZarinpalInvoicePaymentAttempt", () => {
       paymentAttempt: {
         findUnique: vi.fn()
           .mockResolvedValueOnce(null)
-          .mockResolvedValueOnce(null)
           .mockResolvedValueOnce(persisted),
+        findFirst: vi.fn().mockResolvedValue(null),
       },
     };
 
@@ -232,7 +268,11 @@ describe("reserveZarinpalInvoicePaymentAttempt", () => {
     const sql = statements.map((statement) => statement.sql).join("\\n");
     expect(sql).toContain('UPDATE "BillingCase" SET "updatedAt" = ?');
     expect(sql).toContain('NOT EXISTS (SELECT 1 FROM "PaymentAttempt" pa');
+    expect(sql).toContain('pa."billingCaseId" = bc."id"');
+    expect(sql).toContain('pa."status" IN (\'INITIATION_PENDING\'');
     expect(sql).toContain('NOT EXISTS (SELECT 1 FROM "CustomerAdvance" ca');
+    expect(sql).toContain('NOT EXISTS (SELECT 1 FROM "WalletTransaction" wt');
+    expect(sql).toContain('NOT EXISTS (SELECT 1 FROM "WalletLedger" wl');
     expect(sql).toContain('SUM(ipa."amountIrr")');
     expect(sql).toContain('SUM(aa."amountIrr")');
     expect(sql).toContain('ON CONFLICT("idempotencyKey") DO NOTHING');
@@ -246,7 +286,10 @@ describe("reserveZarinpalInvoicePaymentAttempt", () => {
     mocks.getD1Binding.mockResolvedValue(d1);
     const db = {
       invoice: { findUnique: vi.fn().mockResolvedValue(invoiceIdentity) },
-      paymentAttempt: { findUnique: vi.fn().mockResolvedValue(null) },
+      paymentAttempt: {
+        findUnique: vi.fn().mockResolvedValue(null),
+        findFirst: vi.fn().mockResolvedValue(null),
+      },
     };
 
     await expect(reserveZarinpalInvoicePaymentAttempt(db as never, input))

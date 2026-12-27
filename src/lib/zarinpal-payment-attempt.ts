@@ -112,6 +112,17 @@ export async function recordZarinpalVerifiedReceiptAtomically(
   const d1 = await getD1Binding();
   if (d1) {
     const now = input.verifiedAt.toISOString();
+    const lockBillingCase = d1.prepare(
+      'UPDATE "BillingCase" SET "updatedAt" = ? WHERE "id" = (' +
+      'SELECT "billingCaseId" FROM "PaymentAttempt" WHERE "orderId" = ? AND "provider" = \'ZARINPAL\' ' +
+      'AND "providerAuthority" = ? AND "amountIrr" = ? AND "currency" = \'IRR\' AND "financialUnitStatus" = \'VERIFIED_IRR\' ' +
+      'AND ("status" IN (\'REDIRECT_READY\',\'CALLBACK_RECEIVED\',\'VERIFYING\',\'REVIEW_REQUIRED\') ' +
+      'OR ("status" = \'VERIFIED\' AND "providerReferenceId" = ?)))'
+    ).bind(now, input.orderId, input.authority, input.amountIrr, input.providerReferenceId);
+    const assertBillingCaseLock = d1.prepare(
+      'SELECT CASE WHEN changes() = 1 THEN 1 ELSE json_extract(\'not-json\', \'$\') END'
+    );
+
     const updateAttempt = d1.prepare(
       'UPDATE "PaymentAttempt" SET "status" = \'VERIFIED\', "activeInvoiceId" = NULL, "providerReferenceId" = ?, "verificationEvidenceHash" = ?, "verifiedAt" = COALESCE("verifiedAt", ?), "callbackReceivedAt" = COALESCE("callbackReceivedAt", ?), "updatedAt" = ? ' +
       'WHERE "orderId" = ? AND "provider" = \'ZARINPAL\' AND "providerAuthority" = ? AND "amountIrr" = ? AND "currency" = \'IRR\' AND "financialUnitStatus" = \'VERIFIED_IRR\' ' +
@@ -175,10 +186,11 @@ export async function recordZarinpalVerifiedReceiptAtomically(
     ).bind(input.orderId, invoiceApplicationKey);
 
     const batchResults = await d1.batch([
+      lockBillingCase, assertBillingCaseLock,
       updateAttempt, insertReceipt, assertReceipt,
       insertCustomerAdvance, insertInvoicePaymentApplication, assertClassification,
     ]);
-    const receiptInsertChanges = batchResults[1]?.meta?.changes;
+    const receiptInsertChanges = batchResults[3]?.meta?.changes;
     if (typeof receiptInsertChanges !== "number") {
       throw new Error("Unable to determine whether the Zarinpal receipt was newly inserted or replayed");
     }
@@ -203,6 +215,17 @@ export async function recordZarinpalVerifiedReceiptAtomically(
       attempt.financialUnitStatus !== "VERIFIED_IRR"
     ) {
       throw new Error("Persisted payment attempt does not match verified Zarinpal response");
+    }
+
+    const billingCaseLock = await tx.billingCase.updateMany({
+      where: {
+        id: attempt.billingCaseId,
+        customerId: attempt.billingCase.customerId,
+      },
+      data: { updatedAt: input.verifiedAt },
+    });
+    if (billingCaseLock.count !== 1) {
+      throw new Error("Unable to acquire the BillingCase financial fence for verified receipt ingestion");
     }
 
     if (attempt.status === "VERIFIED" && attempt.receipt) {
@@ -261,5 +284,5 @@ export async function recordZarinpalVerifiedReceiptAtomically(
     });
     await ensureVerifiedReceiptClassification(tx, attempt, receipt, input.providerReferenceId, input.amountIrr, input.verifiedAt);
     return { receiptId: receipt.id, alreadyRecorded: false };
-  });
+  }, { isolationLevel: "Serializable" });
 }

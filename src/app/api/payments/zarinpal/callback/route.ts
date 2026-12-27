@@ -10,6 +10,30 @@ function json(body: unknown, status = 200) {
   return NextResponse.json(body, { status, headers: { "Cache-Control": "no-store" } });
 }
 
+function callbackResultRedirect(url: URL, status: "verified" | "review_required" | "pending", invoiceId: string | null, jobId: string | null) {
+  const target = new URL("/payment/callback", url.origin);
+  target.searchParams.set("status", status);
+  if (invoiceId) target.searchParams.set("invoiceId", invoiceId);
+  if (jobId) target.searchParams.set("jobId", jobId);
+  return NextResponse.redirect(target, {
+    status: 303,
+    headers: { "Cache-Control": "no-store" },
+  });
+}
+
+function callbackForAttempt(
+  url: URL,
+  status: "verified" | "review_required" | "pending",
+  attempt: any,
+) {
+  return callbackResultRedirect(
+    url,
+    status,
+    attempt.invoiceId ?? attempt.billingCase?.invoice?.id ?? null,
+    attempt.invoice?.jobId ?? attempt.billingCase?.invoice?.jobId ?? null,
+  );
+}
+
 /**
  * GET /api/payments/zarinpal/callback
  * The browser redirect is an untrusted signal. Only the server-to-server
@@ -28,20 +52,18 @@ export async function GET(req: Request) {
   const db = await getDbForLib();
   const attempt = await db.paymentAttempt.findUnique({
     where: { orderId },
-    include: { receipt: true },
+    include: {
+      receipt: true,
+      invoice: { select: { jobId: true } },
+      billingCase: { select: { invoice: { select: { id: true, jobId: true } } } },
+    },
   });
   if (!attempt || attempt.provider !== "ZARINPAL" || attempt.providerAuthority !== authority) {
     return json({ error: "تلاش پرداخت با این شناسه درگاه پیدا نشد", code: "ATTEMPT_NOT_FOUND" }, 404);
   }
 
   if (attempt.status === "VERIFIED" && attempt.receipt) {
-    return json({
-      ok: true,
-      status: "VERIFIED",
-      receiptId: attempt.receipt.id,
-      alreadyRecorded: true,
-      fulfillment: "NOT_APPLIED",
-    });
+    return callbackForAttempt(url, "verified", attempt);
   }
 
   // The browser-controlled Status query parameter is never authoritative.
@@ -55,9 +77,13 @@ export async function GET(req: Request) {
     data: { status: "CALLBACK_RECEIVED", callbackReceivedAt: callbackAt },
   });
   if (claimed.count === 0) {
-    const current = await db.paymentAttempt.findUnique({ where: { id: attempt.id }, include: { receipt: true } });
+    const current = await db.paymentAttempt.findUnique({ where: { id: attempt.id }, include: {
+      receipt: true,
+      invoice: { select: { jobId: true } },
+      billingCase: { select: { invoice: { select: { id: true, jobId: true } } } },
+    } });
     if (current?.status === "VERIFIED" && current.receipt) {
-      return json({ ok: true, status: "VERIFIED", receiptId: current.receipt.id, alreadyRecorded: true, fulfillment: "NOT_APPLIED" });
+      return callbackForAttempt(url, "verified", current);
     }
     if (!current || !["CALLBACK_RECEIVED", "VERIFYING", "REVIEW_REQUIRED"].includes(current.status)) {
       return json({ error: "وضعیت تلاش پرداخت برای تأیید مجاز نیست", code: "ATTEMPT_STATE_CONFLICT", status: current?.status }, 409);
@@ -69,9 +95,16 @@ export async function GET(req: Request) {
     data: { status: "VERIFYING" },
   });
   if (verifying.count === 0) {
-    const current = await db.paymentAttempt.findUnique({ where: { id: attempt.id }, include: { receipt: true } });
+    const current = await db.paymentAttempt.findUnique({
+      where: { id: attempt.id },
+      include: {
+        receipt: true,
+        invoice: { select: { jobId: true } },
+        billingCase: { select: { invoice: { select: { id: true, jobId: true } } } },
+      },
+    });
     if (current?.status === "VERIFIED" && current.receipt) {
-      return json({ ok: true, status: "VERIFIED", receiptId: current.receipt.id, alreadyRecorded: true, fulfillment: "NOT_APPLIED" });
+      return callbackForAttempt(url, "verified", current);
     }
     return json({ error: "تلاش پرداخت هم‌زمان در حال پردازش است", code: "ATTEMPT_VERIFY_IN_PROGRESS" }, 409);
   }
@@ -85,7 +118,7 @@ export async function GET(req: Request) {
       where: { id: attempt.id, status: "VERIFYING" },
       data: { status: "REVIEW_REQUIRED", failureCode: "PROVIDER_VERIFY_UNAVAILABLE" },
     });
-    return json({ error: "سرویس تأیید زرین‌پال موقتاً در دسترس نیست؛ پرداخت برای بررسی امن نگه داشته شد", code: "ZARINPAL_VERIFY_UNAVAILABLE" }, 503);
+    return callbackForAttempt(url, "pending", attempt);
   }
 
   if (!verified.success || !verified.refId || verified.amount !== Number(attempt.amountIrr)) {
@@ -93,7 +126,7 @@ export async function GET(req: Request) {
       where: { id: attempt.id, status: "VERIFYING" },
       data: { status: "REVIEW_REQUIRED", failureCode: "PROVIDER_VERIFICATION_NOT_CONFIRMED" },
     });
-    return json({ error: "زرین‌پال پرداخت را با مبلغ مورد انتظار تأیید نکرد؛ پرونده برای بررسی نگه داشته شد", code: "ZARINPAL_VERIFICATION_NOT_CONFIRMED" }, 409);
+    return callbackForAttempt(url, "review_required", attempt);
   }
 
   const verifiedAt = new Date();
@@ -108,7 +141,7 @@ export async function GET(req: Request) {
   });
 
   try {
-    const result = await recordZarinpalVerifiedReceiptAtomically(db, {
+    await recordZarinpalVerifiedReceiptAtomically(db, {
       orderId: attempt.orderId,
       authority,
       amountIrr: Number(attempt.amountIrr),
@@ -116,20 +149,12 @@ export async function GET(req: Request) {
       verificationEvidenceHash: evidenceHash,
       verifiedAt,
     });
-    return json({
-      ok: true,
-      status: "VERIFIED",
-      orderId,
-      receiptId: result.receiptId,
-      alreadyRecorded: result.alreadyRecorded,
-      fulfillment: "NOT_APPLIED",
-      message: "رسید پرداخت تأیید و ثبت شد؛ اعمال آن روی فاکتور تا تکمیل چرخه تسویه انجام نمی‌شود.",
-    });
+    return callbackForAttempt(url, "verified", attempt);
   } catch {
     await db.paymentAttempt.updateMany({
       where: { id: attempt.id, status: "VERIFYING" },
       data: { status: "REVIEW_REQUIRED", failureCode: "VERIFIED_RECEIPT_PERSISTENCE_REQUIRES_RECONCILIATION" },
     }).catch(() => undefined);
-    return json({ error: "تأیید درگاه انجام شد اما ثبت رسید کامل نشد؛ برای جلوگیری از پرداخت تکراری، تلاش را دوباره ایجاد نکنید", code: "RECEIPT_PERSISTENCE_REQUIRES_RECONCILIATION" }, 503);
+    return callbackForAttempt(url, "review_required", attempt);
   }
 }

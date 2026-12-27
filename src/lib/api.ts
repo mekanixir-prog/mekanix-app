@@ -49,6 +49,35 @@ export type Job = Prisma.JobGetPayload<{
 }>;
 export type Invoice = Prisma.InvoiceGetPayload<{ include: { job: true; payment: true } }>;
 export type Payment = PaymentModel;
+export type InvoiceBalanceSnapshot = {
+  invoiceId: string;
+  grossAmountIrr: number;
+  verifiedInvoicePaymentsAppliedIrr: number;
+  advanceApplicationsAppliedIrr: number;
+  amountDueIrr: number;
+  unappliedAdvanceIrr: number;
+  currency: "IRR";
+  invoiceStatus: string;
+  financialUnitStatus: string;
+  activePaymentAttemptStatus: string | null;
+  activePaymentAttemptExpiresAt: string | null;
+  activePaymentUrl: string | null;
+};
+export type ApplyAdvanceResult = InvoiceBalanceSnapshot & {
+  ok: boolean;
+  status: "APPLIED" | "NO_AMOUNT_DUE" | "NO_AVAILABLE_ADVANCE";
+  applicationsCreated: number;
+  amountAppliedIrr: number;
+  settlementStatus: "NOT_SETTLED";
+};
+export type ZarinpalInitiationResult = {
+  ok: true;
+  orderId: string;
+  paymentUrl: string;
+  amount: number;
+  currency: "IRR";
+  reused?: boolean;
+};
 export type Review = Prisma.ReviewGetPayload<{ include: { fromUser: true } }>;
 export type Message = Prisma.MessageGetPayload<{ include: { fromUser: true } }>;
 export type Notification = NotificationModel;
@@ -139,6 +168,16 @@ export const api = {
     req<Invoice>(`/api/invoices`, { method: "POST", body: JSON.stringify({ jobId, ...data }) }),
   updateInvoice: (id: string, data: any) =>
     req<Invoice>(`/api/invoices/${id}`, { method: "PATCH", body: JSON.stringify(data) }),
+  getInvoiceBalance: (invoiceId: string) =>
+    req<InvoiceBalanceSnapshot>(`/api/invoices/${invoiceId}/balance`),
+  applyInvoiceAdvance: (invoiceId: string) =>
+    req<ApplyAdvanceResult>(`/api/invoices/${invoiceId}/apply-advance`, { method: "POST", body: JSON.stringify({}) }),
+  initiateZarinpalPayment: (invoiceId: string, idempotencyKey: string) =>
+    req<ZarinpalInitiationResult>(`/api/payments/zarinpal/initiate`, {
+      method: "POST",
+      headers: { "Idempotency-Key": idempotencyKey },
+      body: JSON.stringify({ invoiceId }),
+    }),
   payInvoice: (invoiceId: string, method: string) =>
     req<Payment>(`/api/payments`, { method: "POST", body: JSON.stringify({ invoiceId, method }) }),
   createReview: (data: { jobId: string; technicianId: string; rating: number; comment?: string }) =>
