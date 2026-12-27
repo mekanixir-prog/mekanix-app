@@ -639,3 +639,11 @@ Wallet / WalletTransaction / WalletLedger فعلی، زیر‌دفتر کیف پ
 - Legacy v1 settings are projected into v2 admin views without changing amounts; original v1 snapshots are retained in history. Runtime price calculation and invoice snapshots reject stale schema versions until the normalized v2 versions are explicitly saved.
 - Tax remains non-executable; if the stored tax flag is enabled, invoice pricing fails closed pending approved legal classification, invoice scope and calculation implementation. The preview calculator remains non-transactional.
 - The old Silver/Gold/Platinum VIP catalogue and plan-based initiation/subscription APIs are retired; GET plans returns an empty list and legacy POST routes return 404. No VIP sales or entitlement activation is enabled by this change.
+
+
+### 2026-12-27 — policy ownership implementation handoff
+
+- Code commit `d8c6f3edc65ef38f9b2b83c8dad2279fb9b62352` completes the candidate schema-v2 ownership split: the rate card contains customer service tariffs only; CommercialPolicy owns tax, commission, discounts, settlement/withdrawals and annual VIP price/benefit references.
+- Legacy v1 values are projected into v2 admin views and retained in version history; production calculation rejects stale v1 records until the owner saves the normalized v2 versions. No historical monetary values were converted.
+- The tax engine remains preview-only and fails closed if tax is enabled. Legacy VIP plan catalogue is hidden and plan-based initiation/subscription endpoints are disabled; no VIP sale or entitlement activation is enabled.
+- Exact-head CI, PostgreSQL, Production Readiness, Docker E2E, security and build validation must be run on the next branch head before this candidate can leave Draft / NO-GO.
