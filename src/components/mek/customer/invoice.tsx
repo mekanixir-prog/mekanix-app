@@ -282,10 +282,20 @@ export function CustomerInvoice({ customer }: { customer: DemoUser }) {
 
           {hasActivePaymentAttempt && (
             <div role="alert" className="mt-3 rounded-lg border border-amber/30 bg-amber/5 p-3 text-xs text-muted-foreground">
-              {isFa
-                ? "یک تلاش پرداخت قبلی هنوز فعال یا در حال بررسی است. برای جلوگیری از پرداخت تکراری، تلاش جدید ایجاد نکنید."
-                : "A previous payment attempt is still active or under review. Do not start another payment."}
+              {balance?.activePaymentUrl
+                ? (isFa ? "تلاش پرداخت قبلی آماده ادامه است؛ از همان تلاش استفاده کنید و پرداخت جدید نسازید." : "The previous payment attempt can be resumed. Continue that attempt instead of creating another.")
+                : (isFa ? "یک تلاش پرداخت قبلی هنوز فعال یا در حال بررسی است. برای جلوگیری از پرداخت تکراری، تلاش جدید ایجاد نکنید." : "A previous payment attempt is still active or under review. Do not start another payment.")}
             </div>
+          )}
+          {balance?.activePaymentUrl && (
+            <Button
+              onClick={() => window.location.assign(balance.activePaymentUrl!)}
+              disabled={paying || balanceLoading}
+              className="mt-3 w-full bg-amber text-black hover:bg-amber/90"
+            >
+              <Lock className="mr-2 size-4" />
+              {isFa ? "ادامه پرداخت قبلی با زرین‌پال" : "Resume previous Zarinpal payment"}
+            </Button>
           )}
 
           {balance && (
