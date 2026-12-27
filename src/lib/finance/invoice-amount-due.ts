@@ -85,7 +85,7 @@ function assertVerifiedReceipt(
  * No invoice status, wallet, settlement or journal is mutated here.
  */
 export async function getInvoiceAmountDueSnapshot(
-  db: PrismaClient,
+  db: Pick<PrismaClient, "invoice">,
   invoiceId: string,
 ): Promise<InvoiceAmountDueSnapshot> {
   const invoice = await db.invoice.findUnique({
