@@ -26,6 +26,7 @@ export function CustomerInvoice({ customer }: { customer: DemoUser }) {
   const [paying, setPaying] = useState(false);
   const [paymentIdempotencyKey, setPaymentIdempotencyKey] = useState<string | null>(null);
   const invoiceFinancialReady = invoice?.financialUnitStatus === "VERIFIED_IRR" && invoice.currency === "IRR";
+  const invoicePayable = !!invoice && ["SENT", "APPROVED", "OVERDUE"].includes(invoice.status);
   const money = (value: number) => {
     const amount = Number(value);
     if (!invoiceFinancialReady || !Number.isSafeInteger(amount)) return "—";
@@ -103,6 +104,10 @@ export function CustomerInvoice({ customer }: { customer: DemoUser }) {
 
   const approveAndPay = async () => {
     if (!invoice) return;
+    if (!invoicePayable) {
+      toast.error(isFa ? "فاکتور در وضعیت قابل پرداخت نیست." : "Invoice is not in a payable state.");
+      return;
+    }
     if (!invoiceFinancialReady) {
       toast.error(isFa ? "واحد پول فاکتور تأیید نشده است؛ پرداخت متوقف شد." : "Invoice currency is not verified; payment is blocked.");
       return;
@@ -290,14 +295,14 @@ export function CustomerInvoice({ customer }: { customer: DemoUser }) {
             {isFa ? "پرداخت از مسیر تأیید سمت سرور زرین‌پال انجام می‌شود." : "Payment uses server-side Zarinpal verification."}
           </div>
 
-          {balance && balance.amountDueIrr > 0 && balance.unappliedAdvanceIrr > 0 && (
+          {invoicePayable && balance && balance.amountDueIrr > 0 && balance.unappliedAdvanceIrr > 0 && (
             <Button onClick={applyAdvance} disabled={applyingAdvance || paying || !invoiceFinancialReady} variant="outline" className="mt-3 w-full">
               {applyingAdvance ? <Loader2 className="mr-2 size-4 animate-spin" /> : <Wallet className="mr-2 size-4" />}
               {isFa ? "اعمال پیش‌پرداخت در این فاکتور" : "Apply customer advance to this invoice"} · {money(Math.min(balance.amountDueIrr, balance.unappliedAdvanceIrr))}
             </Button>
           )}
 
-          {balance && balance.amountDueIrr > 0 && balance.unappliedAdvanceIrr === 0 && (
+          {invoicePayable && balance && balance.amountDueIrr > 0 && balance.unappliedAdvanceIrr === 0 && (
             <Button onClick={approveAndPay} disabled={paying || balanceLoading || !invoiceFinancialReady} className="mt-3 w-full bg-amber text-black hover:bg-amber/90">
               {paying ? <Loader2 className="mr-2 size-4 animate-spin" /> : <Lock className="mr-2 size-4" />}
               {isFa ? "پرداخت مانده با زرین‌پال" : "Pay remaining balance with Zarinpal"} · {money(balance.amountDueIrr)}
