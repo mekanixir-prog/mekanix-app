@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client";
 import type { PrismaClient } from "@prisma/client";
 import { getInvoiceAmountDueSnapshot } from "@/lib/finance/invoice-amount-due";
 import { getD1Binding, requestFingerprint } from "@/lib/idempotency";
+import { inspectLegacyPrepayEvidence } from "@/lib/prepay-reconciliation";
 
 export class InvoicePaymentReservationError extends Error {
   constructor(
@@ -11,6 +12,7 @@ export class InvoicePaymentReservationError extends Error {
       | "INVOICE_NOT_PAYABLE"
       | "INVOICE_BALANCE_ALREADY_COVERED"
       | "CUSTOMER_ADVANCE_APPLICATION_REQUIRED"
+      | "LEGACY_PREPAY_RECONCILIATION_REQUIRED"
       | "ACTIVE_PAYMENT_ATTEMPT_EXISTS"
       | "IDEMPOTENCY_CONFLICT"
       | "INVOICE_BALANCE_CHANGED"
@@ -79,6 +81,7 @@ async function assertInvoiceIdentity(
       currency: true,
       financialUnitStatus: true,
       billingCase: { select: { id: true, customerId: true, invoiceId: true } },
+      job: { select: { id: true, prepayPaid: true } },
     },
   }) as any;
   if (!invoice) throw new InvoicePaymentReservationError("INVOICE_NOT_FOUND");
@@ -129,6 +132,14 @@ async function reserveWithPrisma(
         const lockedIdentity = await assertInvoiceIdentity(tx, input);
         if (lockedIdentity.billingCase.id !== identity.billingCase.id) {
           throw new InvoicePaymentReservationError("BILLING_CASE_MISMATCH");
+        }
+        const legacyPrepay = await inspectLegacyPrepayEvidence(
+          tx,
+          lockedIdentity.job.id,
+          lockedIdentity.job.prepayPaid === true,
+        );
+        if (legacyPrepay.required) {
+          throw new InvoicePaymentReservationError("LEGACY_PREPAY_RECONCILIATION_REQUIRED");
         }
 
         // Re-read after the shared BillingCase write fence. Advance application
@@ -229,6 +240,14 @@ async function reserveWithD1(
   }
 
   const identity = await assertInvoiceIdentity(db, input);
+  const legacyPrepay = await inspectLegacyPrepayEvidence(
+    db,
+    identity.job.id,
+    identity.job.prepayPaid === true,
+  );
+  if (legacyPrepay.required) {
+    throw new InvoicePaymentReservationError("LEGACY_PREPAY_RECONCILIATION_REQUIRED");
+  }
   const snapshot = await getInvoiceAmountDueSnapshot(db, input.invoiceId);
   if (
     snapshot.billingCaseId !== identity.billingCase.id ||
@@ -273,10 +292,12 @@ async function reserveWithD1(
   const insertAttempt = d1.prepare(
     'INSERT INTO "PaymentAttempt" ("id","orderId","idempotencyKey","requestFingerprint","payerUserId","billingCaseId","invoiceId","activeInvoiceId","purpose","provider","status","amountIrr","currency","financialUnitStatus","expiresAt","createdAt","updatedAt") ' +
     'SELECT ?,?,?,?,?,bc."id",i."id",i."id",\'INVOICE_PAYMENT\',\'ZARINPAL\',\'INITIATION_PENDING\',?,\'IRR\',\'VERIFIED_IRR\',?,?,? ' +
-    'FROM "Invoice" i JOIN "BillingCase" bc ON bc."invoiceId" = i."id" ' +
+    'FROM "Invoice" i JOIN "BillingCase" bc ON bc."invoiceId" = i."id" JOIN "Job" j ON j."id" = i."jobId" ' +
     'WHERE i."id" = ? AND bc."id" = ? AND bc."customerId" = ? ' +
     'AND i."status" IN (\'SENT\',\'APPROVED\',\'OVERDUE\') ' +
-    'AND i."currency" = \'IRR\' AND i."financialUnitStatus" = \'VERIFIED_IRR\' ' +
+    'AND i."currency" = \'IRR\' AND i."financialUnitStatus" = \'VERIFIED_IRR\' AND j."prepayPaid" = 0 ' +
+    'AND NOT EXISTS (SELECT 1 FROM "WalletTransaction" wt WHERE wt."idempotencyKey" IN (\'prepay:\' || j."id" || \':PREPAY\',\'prepay:\' || j."id" || \':COMMISSION\')) ' +
+    'AND NOT EXISTS (SELECT 1 FROM "WalletLedger" wl WHERE wl."idempotencyKey" IN (\'prepay:\' || j."id" || \':LEDGER_HOLD\',\'prepay:\' || j."id" || \':LEDGER_COMMISSION\')) ' +
     'AND CAST(i."total" AS NUMERIC) - COALESCE((SELECT SUM(ipa."amountIrr") FROM "InvoicePaymentApplication" ipa WHERE ipa."invoiceId" = i."id"),0) ' +
     '- COALESCE((SELECT SUM(aa."amountIrr") FROM "AdvanceApplication" aa WHERE aa."invoiceId" = i."id"),0) = ? ' +
     'AND NOT EXISTS (SELECT 1 FROM "PaymentAttempt" pa WHERE pa."activeInvoiceId" = i."id") ' +
