@@ -43,6 +43,10 @@ Emergency surcharge is 30% of fixed labor only. Parts are separately quoted and 
 
 External market reference only: Sanjagh mobile-mechanic price listing (September 1405) reported figures in Toman. This reference is not used as the approved MEKANIX IRR rate card.
 
+## Unit and display invariant — owner clarification (2026-12-27)
+
+All MEKANIX prices, monetary inputs, persisted amounts, calculations, API responses, admin controls, customer/technician invoices, exports, and Persian-language displays use integer **IRR (ریال ایران)** only. Do not divide by 10, multiply by 10, append تومان, or provide a parallel Toman display. Historical references that originally quoted Toman are provenance/context only and must never be treated as application price data or automatically converted. Any new price must be entered and approved directly in IRR.
+
 ## Canonical pricing ownership and integration boundaries
 
 The following ownership rules apply to all new pricing work:
