@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   getD1Binding: vi.fn(),
   requestFingerprint: vi.fn(),
   getInvoiceAmountDueSnapshot: vi.fn(),
+  inspectLegacyPrepayEvidence: vi.fn(),
 }));
 
 vi.mock("@/lib/idempotency", () => ({
@@ -15,6 +16,10 @@ vi.mock("@/lib/idempotency", () => ({
 
 vi.mock("@/lib/finance/invoice-amount-due", () => ({
   getInvoiceAmountDueSnapshot: mocks.getInvoiceAmountDueSnapshot,
+}));
+
+vi.mock("@/lib/prepay-reconciliation", () => ({
+  inspectLegacyPrepayEvidence: mocks.inspectLegacyPrepayEvidence,
 }));
 
 const input = {
@@ -35,6 +40,7 @@ const invoiceIdentity = {
     customerId: "customer-1",
     invoiceId: "invoice-1",
   },
+  job: { id: "job-1", prepayPaid: false },
 };
 
 const snapshot = {
@@ -108,6 +114,7 @@ describe("reserveZarinpalInvoicePaymentAttempt", () => {
     mocks.getD1Binding.mockResolvedValue(null);
     mocks.requestFingerprint.mockResolvedValue("sha256:" + "b".repeat(64));
     mocks.getInvoiceAmountDueSnapshot.mockResolvedValue(snapshot);
+    mocks.inspectLegacyPrepayEvidence.mockResolvedValue({ required: false });
   });
 
   it("locks the BillingCase, rechecks amount due and reserves only the remaining IRR amount", async () => {
@@ -152,6 +159,18 @@ describe("reserveZarinpalInvoicePaymentAttempt", () => {
 
     await expect(reserveZarinpalInvoicePaymentAttempt(db as never, input))
       .rejects.toMatchObject({ code: "IDEMPOTENCY_CONFLICT" });
+    expect(tx.paymentAttempt.create).not.toHaveBeenCalled();
+  });
+
+  it("blocks legacy prepayment markers and wallet evidence before reservation", async () => {
+    mocks.inspectLegacyPrepayEvidence.mockResolvedValue({
+      required: true,
+      reason: "ORPHAN_LEGACY_PREPAY_RECORDS",
+    });
+    const { db, tx } = prismaDb();
+
+    await expect(reserveZarinpalInvoicePaymentAttempt(db as never, input))
+      .rejects.toMatchObject({ code: "LEGACY_PREPAY_RECONCILIATION_REQUIRED" });
     expect(tx.paymentAttempt.create).not.toHaveBeenCalled();
   });
 
@@ -233,6 +252,8 @@ describe("reserveZarinpalInvoicePaymentAttempt", () => {
     expect(sql).toContain('UPDATE "BillingCase" SET "updatedAt" = ?');
     expect(sql).toContain('NOT EXISTS (SELECT 1 FROM "PaymentAttempt" pa');
     expect(sql).toContain('NOT EXISTS (SELECT 1 FROM "CustomerAdvance" ca');
+    expect(sql).toContain('NOT EXISTS (SELECT 1 FROM "WalletTransaction" wt');
+    expect(sql).toContain('NOT EXISTS (SELECT 1 FROM "WalletLedger" wl');
     expect(sql).toContain('SUM(ipa."amountIrr")');
     expect(sql).toContain('SUM(aa."amountIrr")');
     expect(sql).toContain('ON CONFLICT("idempotencyKey") DO NOTHING');
