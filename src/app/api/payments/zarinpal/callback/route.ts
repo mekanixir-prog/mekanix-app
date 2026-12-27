@@ -21,6 +21,19 @@ function callbackResultRedirect(url: URL, status: "verified" | "review_required"
   });
 }
 
+function callbackForAttempt(
+  url: URL,
+  status: "verified" | "review_required" | "pending",
+  attempt: any,
+) {
+  return callbackResultRedirect(
+    url,
+    status,
+    attempt.invoiceId ?? attempt.billingCase?.invoice?.id ?? null,
+    attempt.invoice?.jobId ?? attempt.billingCase?.invoice?.jobId ?? null,
+  );
+}
+
 /**
  * GET /api/payments/zarinpal/callback
  * The browser redirect is an untrusted signal. Only the server-to-server
@@ -50,8 +63,7 @@ export async function GET(req: Request) {
   }
 
   if (attempt.status === "VERIFIED" && attempt.receipt) {
-    return callbackResultRedirect(url, "verified", attempt.invoiceId ?? attempt.billingCase?.invoice?.id ?? null,
-      attempt.invoice?.jobId ?? attempt.billingCase?.invoice?.jobId ?? null);
+    return callbackForAttempt(url, "verified", attempt);
   }
 
   // The browser-controlled Status query parameter is never authoritative.
@@ -71,8 +83,7 @@ export async function GET(req: Request) {
       billingCase: { select: { invoice: { select: { id: true, jobId: true } } } },
     } });
     if (current?.status === "VERIFIED" && current.receipt) {
-      return callbackResultRedirect(url, "verified", current.invoiceId ?? current.billingCase?.invoice?.id ?? null,
-        current.invoice?.jobId ?? current.billingCase?.invoice?.jobId ?? null);
+      return callbackForAttempt(url, "verified", current);
     }
     if (!current || !["CALLBACK_RECEIVED", "VERIFYING", "REVIEW_REQUIRED"].includes(current.status)) {
       return json({ error: "وضعیت تلاش پرداخت برای تأیید مجاز نیست", code: "ATTEMPT_STATE_CONFLICT", status: current?.status }, 409);
@@ -84,9 +95,16 @@ export async function GET(req: Request) {
     data: { status: "VERIFYING" },
   });
   if (verifying.count === 0) {
-    const current = await db.paymentAttempt.findUnique({ where: { id: attempt.id }, include: { receipt: true, invoice: { select: { jobId: true } } } });
+    const current = await db.paymentAttempt.findUnique({
+      where: { id: attempt.id },
+      include: {
+        receipt: true,
+        invoice: { select: { jobId: true } },
+        billingCase: { select: { invoice: { select: { id: true, jobId: true } } } },
+      },
+    });
     if (current?.status === "VERIFIED" && current.receipt) {
-      return callbackResultRedirect(url, "verified", current.invoiceId ?? null, current.invoice?.jobId ?? null);
+      return callbackForAttempt(url, "verified", current);
     }
     return json({ error: "تلاش پرداخت هم‌زمان در حال پردازش است", code: "ATTEMPT_VERIFY_IN_PROGRESS" }, 409);
   }
@@ -100,7 +118,7 @@ export async function GET(req: Request) {
       where: { id: attempt.id, status: "VERIFYING" },
       data: { status: "REVIEW_REQUIRED", failureCode: "PROVIDER_VERIFY_UNAVAILABLE" },
     });
-    return callbackResultRedirect(url, "pending", attempt.invoiceId ?? null, attempt.invoice?.jobId ?? null);
+    return callbackForAttempt(url, "pending", attempt);
   }
 
   if (!verified.success || !verified.refId || verified.amount !== Number(attempt.amountIrr)) {
@@ -108,7 +126,7 @@ export async function GET(req: Request) {
       where: { id: attempt.id, status: "VERIFYING" },
       data: { status: "REVIEW_REQUIRED", failureCode: "PROVIDER_VERIFICATION_NOT_CONFIRMED" },
     });
-    return callbackResultRedirect(url, "review_required", attempt.invoiceId ?? null, attempt.invoice?.jobId ?? null);
+    return callbackForAttempt(url, "review_required", attempt);
   }
 
   const verifiedAt = new Date();
