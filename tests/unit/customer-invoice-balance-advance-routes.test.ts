@@ -141,6 +141,20 @@ describe("customer invoice balance and advance actions", () => {
     expect(body.activePaymentAttemptExpiresAt).toBe("2026-12-27T10:00:00.000Z");
   });
 
+  it("returns a resume URL for an unexpired Zarinpal redirect attempt", async () => {
+    mocks.paymentAttemptFindUnique.mockResolvedValue({
+      status: "REDIRECT_READY",
+      providerAuthority: "A0001",
+      expiresAt: new Date("2026-12-27T23:59:00.000Z"),
+    });
+
+    const response = await getBalance(new Request("https://mekanix.test"), context());
+    const body = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(body.activePaymentUrl).toBe("https://sandbox.zarinpal.com/pg/StartPay/A0001");
+  });
+
   it("does not disclose balance to a different customer", async () => {
     mocks.requireAuth.mockResolvedValue({ userId: "user-other", role: "CUSTOMER" });
 
