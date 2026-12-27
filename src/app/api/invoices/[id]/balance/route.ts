@@ -63,7 +63,10 @@ async function GETHandler(req: Request, { params }: { params: Promise<{ id: stri
     const activePaymentAttempt = await db.paymentAttempt.findFirst({
       where: {
         billingCaseId: snapshot.billingCaseId,
-        status: { in: ["INITIATION_PENDING", "REDIRECT_READY", "CALLBACK_RECEIVED", "VERIFYING", "REVIEW_REQUIRED"] },
+        OR: [
+          { status: { in: ["INITIATION_PENDING", "REDIRECT_READY", "CALLBACK_RECEIVED", "VERIFYING", "REVIEW_REQUIRED"] } },
+          { activeInvoiceId: invoice.id },
+        ],
       },
       orderBy: { createdAt: "desc" },
       select: { status: true, expiresAt: true, providerAuthority: true },
