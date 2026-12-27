@@ -227,8 +227,11 @@ describe.skipIf(!isPostgres)("BillingCase financial fence PostgreSQL ordering", 
     const applying = applyAdvance(prisma, async () => { signalLock(); await hold; });
 
     await locked;
-    await expect(reserveInvoicePayment(prisma, true)).rejects.toThrow(/lock timeout|55P03/i);
-    release();
+    try {
+      await expect(reserveInvoicePayment(prisma, true)).rejects.toThrow(/lock timeout|55P03/i);
+    } finally {
+      release();
+    }
     expect(await applying).toBe(30_000);
 
     const reservation = await reserveInvoicePayment(prisma);
@@ -249,8 +252,11 @@ describe.skipIf(!isPostgres)("BillingCase financial fence PostgreSQL ordering", 
     });
 
     await locked;
-    await expect(reserveInvoicePayment(prisma, true)).rejects.toThrow(/lock timeout|55P03/i);
-    release();
+    try {
+      await expect(reserveInvoicePayment(prisma, true)).rejects.toThrow(/lock timeout|55P03/i);
+    } finally {
+      release();
+    }
     await callback;
 
     const reservation = await reserveInvoicePayment(prisma);
