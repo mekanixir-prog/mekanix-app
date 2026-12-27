@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/api-helpers";
 import { getDbForLib } from "@/lib/db-access";
-import { readIdempotencyKey, requestFingerprint } from "@/lib/idempotency";
+import { readIdempotencyKey } from "@/lib/idempotency";
 import { getClientId, rateLimitAsync, RATE_LIMITS } from "@/lib/rate-limit";
 import { getZarinpalSandboxProvider } from "@/lib/payment-provider";
 import { isZarinpalSandboxEnabled } from "@/lib/zarinpal-sandbox-guard";
 import { inspectLegacyPrepayEvidence } from "@/lib/prepay-reconciliation";
-import { getInvoiceAmountDueSnapshot, type InvoiceAmountDueSnapshot } from "@/lib/finance/invoice-amount-due";
+import { reserveZarinpalInvoicePaymentAttempt, InvoicePaymentReservationError, type ReservedInvoicePayment } from "@/lib/finance/payment-attempt-reservation";
 
 
 function json(body: unknown, status = 200) {
@@ -90,144 +90,55 @@ export async function POST(req: Request) {
     }, 409);
   }
 
-  let amountDue: InvoiceAmountDueSnapshot;
+  let reservation: ReservedInvoicePayment;
   try {
-    amountDue = await getInvoiceAmountDueSnapshot(db, invoice.id);
+    reservation = await reserveZarinpalInvoicePaymentAttempt(db, {
+      invoiceId: invoice.id,
+      payerUserId: session.userId,
+      customerId: invoice.job.request.customer.id,
+      idempotencyKey,
+      expiresAt: new Date(Date.now() + 30 * 60 * 1000),
+    });
   } catch (error) {
-    const code = error && typeof error === "object" && "code" in error &&
-      typeof (error as { code?: unknown }).code === "string"
-      ? (error as { code: string }).code
-      : "INVOICE_BALANCE_UNAVAILABLE";
+    const code = error instanceof InvoicePaymentReservationError
+      ? error.code
+      : "PAYMENT_RESERVATION_FAILED";
+    const messages: Record<string, string> = {
+      INVOICE_BALANCE_ALREADY_COVERED: "مانده فاکتور با رسیدها و پیش‌پرداخت‌های اعمال‌شده پوشش داده شده است؛ ثبت تسویه نهایی هنوز انجام نشده است",
+      CUSTOMER_ADVANCE_APPLICATION_REQUIRED: "پیش‌پرداخت تأییدشده باید پیش از دریافت مبلغ باقی‌مانده، در همین پرونده مالی اعمال شود",
+      ACTIVE_PAYMENT_ATTEMPT_EXISTS: "برای این فاکتور یک تلاش پرداخت فعال یا نیازمند بررسی وجود دارد",
+      IDEMPOTENCY_CONFLICT: "کلید یکتایی قبلاً برای درخواست دیگری استفاده شده است",
+      BILLING_CASE_MISMATCH: "پرونده مالی فاکتور با مالک آن تطبیق ندارد",
+      INVOICE_BALANCE_CHANGED: "مانده فاکتور هنگام رزرو پرداخت تغییر کرده است؛ وضعیت را تازه‌سازی و دوباره تلاش کنید",
+      PAYMENT_RESERVATION_RETRY_REQUIRED: "رزرو مالی هم‌زمان شد؛ وضعیت فاکتور را بررسی و دوباره تلاش کنید",
+    };
+    const status = code === "PAYMENT_RESERVATION_RETRY_REQUIRED" ? 503 : 409;
     return json({
-      error: "سوابق رسید و اعمال مالی فاکتور برای محاسبه مانده قابل پرداخت کامل و قابل تطبیق نیست",
+      error: messages[code] ?? "رزرو تلاش پرداخت انجام نشد",
       code,
-    }, 409);
+    }, status);
   }
-  if (
-    amountDue.billingCaseId !== billingCase.id ||
-    amountDue.customerId !== billingCase.customerId
-  ) {
-    return json({ error: "مالکیت پرونده مالی با سوابق رسید و اعمال تطبیق ندارد", code: "BILLING_CASE_MISMATCH" }, 409);
-  }
-  if (amountDue.amountDueIrr <= 0) {
-    return json({
-      error: "مانده فاکتور با رسیدها و پیش‌پرداخت‌های اعمال‌شده پوشش داده شده است؛ ثبت تسویه نهایی هنوز انجام نشده است",
-      code: "INVOICE_BALANCE_ALREADY_COVERED",
-      amountDueIrr: 0,
-      currency: "IRR",
-    }, 409);
-  }
-  if (amountDue.unappliedAdvanceIrr > 0) {
-    return json({
-      error: "پیش‌پرداخت تأییدشده باید پیش از دریافت مبلغ باقی‌مانده، در همین پرونده مالی اعمال شود",
-      code: "CUSTOMER_ADVANCE_APPLICATION_REQUIRED",
-      unappliedAdvanceIrr: amountDue.unappliedAdvanceIrr,
-      amountDueIrr: amountDue.amountDueIrr,
-      currency: "IRR",
-    }, 409);
-  }
-  const amount = amountDue.amountDueIrr;
 
-  const fingerprint = await requestFingerprint({
-    invoiceId: invoice.id,
-    payerUserId: session.userId,
-    billingCaseId: billingCase.id,
-    purpose: "INVOICE_PAYMENT",
-    amountIrr: amount,
-    currency: "IRR",
-  });
+  const attempt = reservation.attempt;
+  const amount = reservation.amountIrr;
+  const orderId = attempt.orderId;
 
-  const existingByKey = await db.paymentAttempt.findUnique({ where: { idempotencyKey } });
-  if (existingByKey) {
-    if (
-      existingByKey.payerUserId !== session.userId ||
-      existingByKey.invoiceId !== invoice.id ||
-      existingByKey.requestFingerprint !== fingerprint
-    ) {
-      return json({ error: "کلید یکتایی قبلاً برای درخواست دیگری استفاده شده است", code: "IDEMPOTENCY_CONFLICT" }, 409);
-    }
-    if (existingByKey.status === "REDIRECT_READY" && existingByKey.providerAuthority) {
+  if (reservation.status === "REUSED") {
+    if (attempt.status === "REDIRECT_READY" && attempt.providerAuthority) {
       return json({
         ok: true,
-        orderId: existingByKey.orderId,
-        paymentUrl: `https://sandbox.zarinpal.com/pg/StartPay/${encodeURIComponent(existingByKey.providerAuthority)}`,
-        amount: Number(existingByKey.amountIrr),
+        orderId,
+        paymentUrl: `https://sandbox.zarinpal.com/pg/StartPay/${encodeURIComponent(attempt.providerAuthority)}`,
+        amount,
         currency: "IRR",
         reused: true,
       });
     }
-    return json({ error: "تلاش پرداخت با این کلید قبلاً ایجاد شده و نیازمند پیگیری وضعیت است", code: "ATTEMPT_ALREADY_EXISTS", status: existingByKey.status }, 409);
-  }
-
-  const activeAttempt = await db.paymentAttempt.findUnique({
-    where: { activeInvoiceId: invoice.id },
-    select: { orderId: true, status: true },
-  });
-  if (activeAttempt) {
-    return json({ error: "برای این فاکتور یک تلاش پرداخت فعال یا نیازمند بررسی وجود دارد", code: "ACTIVE_PAYMENT_ATTEMPT_EXISTS", orderId: activeAttempt.orderId, status: activeAttempt.status }, 409);
-  }
-
-  const orderId = crypto.randomUUID();
-  const now = new Date();
-  let attempt: { id: string; orderId: string; expiresAt: Date };
-  try {
-    attempt = await db.paymentAttempt.create({
-      data: {
-        id: crypto.randomUUID(),
-        orderId,
-        idempotencyKey,
-        requestFingerprint: fingerprint,
-        payerUserId: session.userId,
-        billingCaseId: billingCase.id,
-        invoiceId: invoice.id,
-        activeInvoiceId: invoice.id,
-        purpose: "INVOICE_PAYMENT",
-        provider: "ZARINPAL",
-        status: "INITIATION_PENDING",
-        amountIrr: BigInt(amount),
-        currency: "IRR",
-        financialUnitStatus: "VERIFIED_IRR",
-        expiresAt: new Date(now.getTime() + 30 * 60 * 1000),
-      },
-    });
-  } catch (error) {
-    const isUniqueConflict = Boolean(
-      error && typeof error === "object" &&
-      ("code" in error && (error as { code?: string }).code === "P2002" ||
-       "message" in error && /unique constraint/i.test(String((error as { message?: string }).message ?? ""))),
-    );
-    if (!isUniqueConflict) throw error;
-
-    const winner = await db.paymentAttempt.findUnique({ where: { idempotencyKey } });
-    if (winner) {
-      if (
-        winner.payerUserId !== session.userId ||
-        winner.invoiceId !== invoice.id ||
-        winner.requestFingerprint !== fingerprint
-      ) {
-        return json({ error: "کلید یکتایی هم‌زمان برای درخواست دیگری ثبت شده است", code: "IDEMPOTENCY_CONFLICT" }, 409);
-      }
-      if (winner.status === "REDIRECT_READY" && winner.providerAuthority) {
-        return json({
-          ok: true,
-          orderId: winner.orderId,
-          paymentUrl: `https://sandbox.zarinpal.com/pg/StartPay/${encodeURIComponent(winner.providerAuthority)}`,
-          amount: Number(winner.amountIrr),
-          currency: "IRR",
-          reused: true,
-        });
-      }
-      return json({ error: "تلاش پرداخت هم‌زمان ایجاد شده و هنوز آماده هدایت نیست", code: "ATTEMPT_ALREADY_EXISTS", status: winner.status }, 409);
-    }
-
-    const slotOwner = await db.paymentAttempt.findUnique({
-      where: { activeInvoiceId: invoice.id },
-      select: { orderId: true, status: true },
-    });
-    if (slotOwner) {
-      return json({ error: "برای این فاکتور یک تلاش پرداخت فعال یا نیازمند بررسی وجود دارد", code: "ACTIVE_PAYMENT_ATTEMPT_EXISTS", orderId: slotOwner.orderId, status: slotOwner.status }, 409);
-    }
-    throw error;
+    return json({
+      error: "تلاش پرداخت با این کلید قبلاً ایجاد شده و نیازمند پیگیری وضعیت است",
+      code: "ATTEMPT_ALREADY_EXISTS",
+      status: attempt.status,
+    }, 409);
   }
 
   const publicBase = process.env.MEKANIX_PUBLIC_BASE_URL?.trim();

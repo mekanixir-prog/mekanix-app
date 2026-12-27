@@ -7,13 +7,11 @@ const mocks = vi.hoisted(() => ({
   invoiceFindUnique: vi.fn(),
   billingCaseFindUnique: vi.fn(),
   paymentFindUnique: vi.fn(),
-  paymentAttemptFindUnique: vi.fn(),
-  paymentAttemptCreate: vi.fn(),
   paymentAttemptUpdate: vi.fn(),
   readIdempotencyKey: vi.fn(),
-  requestFingerprint: vi.fn(),
   inspectLegacyPrepayEvidence: vi.fn(),
-  getInvoiceAmountDueSnapshot: vi.fn(),
+  reserveZarinpalInvoicePaymentAttempt: vi.fn(),
+  providerCreate: vi.fn(),
 }));
 
 vi.mock("@/lib/api-helpers", () => ({
@@ -25,26 +23,31 @@ vi.mock("@/lib/db-access", () => ({
     invoice: { findUnique: mocks.invoiceFindUnique },
     billingCase: { findUnique: mocks.billingCaseFindUnique },
     payment: { findUnique: mocks.paymentFindUnique },
-    paymentAttempt: {
-      findUnique: mocks.paymentAttemptFindUnique,
-      create: mocks.paymentAttemptCreate,
-      update: mocks.paymentAttemptUpdate,
-    },
+    paymentAttempt: { update: mocks.paymentAttemptUpdate },
   })),
 }));
 
 vi.mock("@/lib/idempotency", () => ({
   readIdempotencyKey: mocks.readIdempotencyKey,
-  requestFingerprint: mocks.requestFingerprint,
 }));
 
 vi.mock("@/lib/prepay-reconciliation", () => ({
   inspectLegacyPrepayEvidence: mocks.inspectLegacyPrepayEvidence,
 }));
 
-vi.mock("@/lib/finance/invoice-amount-due", () => ({
-  getInvoiceAmountDueSnapshot: mocks.getInvoiceAmountDueSnapshot,
-}));
+vi.mock("@/lib/finance/payment-attempt-reservation", () => {
+  class MockInvoicePaymentReservationError extends Error {
+    code: string;
+    constructor(code: string) {
+      super(code);
+      this.code = code;
+    }
+  }
+  return {
+    InvoicePaymentReservationError: MockInvoicePaymentReservationError,
+    reserveZarinpalInvoicePaymentAttempt: mocks.reserveZarinpalInvoicePaymentAttempt,
+  };
+});
 
 vi.mock("@/lib/rate-limit", () => ({
   getClientId: () => "test-client",
@@ -54,7 +57,7 @@ vi.mock("@/lib/rate-limit", () => ({
 
 vi.mock("@/lib/payment-provider", () => ({
   getZarinpalSandboxProvider: vi.fn(() => ({
-    create: vi.fn(),
+    create: mocks.providerCreate,
   })),
 }));
 
@@ -76,15 +79,16 @@ const invoice = {
   },
 };
 
-const noAdvanceBalance = {
-  invoiceId: "invoice-1",
-  billingCaseId: "billing-case-1",
-  customerId: "customer-1",
-  grossAmountIrr: 125_000,
-  verifiedInvoicePaymentsAppliedIrr: 0,
-  advanceApplicationsAppliedIrr: 0,
-  amountDueIrr: 125_000,
-  unappliedAdvanceIrr: 0,
+const reserved = {
+  status: "RESERVED",
+  amountIrr: 80_000,
+  attempt: {
+    id: "attempt-1",
+    orderId: "order-1",
+    status: "INITIATION_PENDING",
+    providerAuthority: null,
+    expiresAt: new Date("2026-12-27T10:00:00.000Z"),
+  },
 };
 
 function request() {
@@ -104,7 +108,7 @@ describe("Zarinpal initiation financial-balance guards", () => {
     vi.stubEnv("NODE_ENV", "test");
     vi.stubEnv("PAYMENT_PROVIDER", "zarinpal");
     vi.stubEnv("ZARINPAL_MERCHANT_ID", "sandbox-merchant");
-    vi.stubEnv("MEKANIX_PUBLIC_BASE_URL", "");
+    vi.stubEnv("MEKANIX_PUBLIC_BASE_URL", "https://mekanix.test");
     mocks.requireAuth.mockResolvedValue({ userId: "user-1", role: "CUSTOMER" });
     mocks.invoiceFindUnique.mockResolvedValue(invoice);
     mocks.billingCaseFindUnique.mockResolvedValue({
@@ -112,20 +116,22 @@ describe("Zarinpal initiation financial-balance guards", () => {
       customerId: "customer-1",
     });
     mocks.paymentFindUnique.mockResolvedValue(null);
-    mocks.paymentAttemptFindUnique.mockResolvedValue(null);
-    mocks.paymentAttemptCreate.mockResolvedValue({ id: "attempt-1" });
     mocks.paymentAttemptUpdate.mockResolvedValue({ id: "attempt-1" });
     mocks.readIdempotencyKey.mockReturnValue("idem-1");
-    mocks.requestFingerprint.mockResolvedValue("sha256:" + "b".repeat(64));
     mocks.inspectLegacyPrepayEvidence.mockResolvedValue({ required: false });
-    mocks.getInvoiceAmountDueSnapshot.mockResolvedValue(noAdvanceBalance);
+    mocks.reserveZarinpalInvoicePaymentAttempt.mockResolvedValue(reserved);
+    mocks.providerCreate.mockResolvedValue({
+      success: true,
+      authority: "A0001",
+      paymentUrl: "https://sandbox.zarinpal.com/pg/StartPay/A0001",
+    });
   });
 
   afterEach(() => {
     vi.unstubAllEnvs();
   });
 
-  it("blocks any legacy invoice Payment row before creating a new attempt", async () => {
+  it("blocks any legacy invoice Payment row before reservation", async () => {
     mocks.paymentFindUnique.mockResolvedValue({ id: "legacy-payment-1", status: "FAILED" });
 
     const response = await POST(request());
@@ -133,67 +139,56 @@ describe("Zarinpal initiation financial-balance guards", () => {
 
     expect(response.status).toBe(409);
     expect(body.code).toBe("LEGACY_PAYMENT_RECONCILIATION_REQUIRED");
-    expect(mocks.getInvoiceAmountDueSnapshot).not.toHaveBeenCalled();
-    expect(mocks.paymentAttemptCreate).not.toHaveBeenCalled();
+    expect(mocks.reserveZarinpalInvoicePaymentAttempt).not.toHaveBeenCalled();
   });
 
-  it("blocks an unapplied customer advance rather than charging the gross invoice", async () => {
-    mocks.getInvoiceAmountDueSnapshot.mockResolvedValue({
-      ...noAdvanceBalance,
-      amountDueIrr: 95_000,
-      unappliedAdvanceIrr: 30_000,
-    });
+  it("blocks an unapplied customer advance before gateway initiation", async () => {
+    const ReservationError = (await import("@/lib/finance/payment-attempt-reservation")).InvoicePaymentReservationError;
+    mocks.reserveZarinpalInvoicePaymentAttempt.mockRejectedValue(new ReservationError("CUSTOMER_ADVANCE_APPLICATION_REQUIRED"));
 
     const response = await POST(request());
     const body = await response.json();
 
     expect(response.status).toBe(409);
     expect(body.code).toBe("CUSTOMER_ADVANCE_APPLICATION_REQUIRED");
-    expect(body.amountDueIrr).toBe(95_000);
-    expect(mocks.paymentAttemptCreate).not.toHaveBeenCalled();
+    expect(mocks.providerCreate).not.toHaveBeenCalled();
   });
 
   it("does not initiate a gateway payment when verified evidence already covers the invoice", async () => {
-    mocks.getInvoiceAmountDueSnapshot.mockResolvedValue({
-      ...noAdvanceBalance,
-      verifiedInvoicePaymentsAppliedIrr: 125_000,
-      amountDueIrr: 0,
-    });
+    const ReservationError = (await import("@/lib/finance/payment-attempt-reservation")).InvoicePaymentReservationError;
+    mocks.reserveZarinpalInvoicePaymentAttempt.mockRejectedValue(new ReservationError("INVOICE_BALANCE_ALREADY_COVERED"));
 
     const response = await POST(request());
     const body = await response.json();
 
     expect(response.status).toBe(409);
     expect(body.code).toBe("INVOICE_BALANCE_ALREADY_COVERED");
-    expect(mocks.paymentAttemptCreate).not.toHaveBeenCalled();
+    expect(mocks.providerCreate).not.toHaveBeenCalled();
   });
 
-  it("uses the remaining verified amount due instead of the gross invoice total", async () => {
-    mocks.getInvoiceAmountDueSnapshot.mockResolvedValue({
-      ...noAdvanceBalance,
-      verifiedInvoicePaymentsAppliedIrr: 45_000,
-      amountDueIrr: 80_000,
-    });
-
+  it("uses the atomically reserved remaining due instead of the gross invoice total", async () => {
     const response = await POST(request());
+    const body = await response.json();
 
-    // The test intentionally stops before the provider request because no
-    // public callback base URL is configured.
-    expect(response.status).toBe(503);
-    expect(mocks.paymentAttemptCreate).toHaveBeenCalledWith(expect.objectContaining({
-      data: expect.objectContaining({
-        amountIrr: BigInt(80000),
-        currency: "IRR",
-        purpose: "INVOICE_PAYMENT",
+    expect(response.status).toBe(200);
+    expect(body.amount).toBe(80_000);
+    expect(mocks.reserveZarinpalInvoicePaymentAttempt).toHaveBeenCalledWith(
+      expect.any(Object),
+      expect.objectContaining({
+        invoiceId: "invoice-1",
+        payerUserId: "user-1",
+        customerId: "customer-1",
+        idempotencyKey: "idem-1",
+        expiresAt: expect.any(Date),
       }),
-    }));
-    expect(mocks.requestFingerprint).toHaveBeenCalledWith(expect.objectContaining({
-      amountIrr: 80_000,
-      currency: "IRR",
+    );
+    expect(mocks.providerCreate).toHaveBeenCalledWith(expect.objectContaining({
+      amount: 80_000,
+      orderId: "order-1",
     }));
   });
 
-  it("blocks legacy prepayment evidence before amount-due calculation", async () => {
+  it("blocks legacy prepayment evidence before payment reservation", async () => {
     mocks.inspectLegacyPrepayEvidence.mockResolvedValue({
       required: true,
       reason: "LEGACY_PREPAY_EVIDENCE",
@@ -204,21 +199,26 @@ describe("Zarinpal initiation financial-balance guards", () => {
 
     expect(response.status).toBe(409);
     expect(body.code).toBe("PREPAY_RECONCILIATION_REQUIRED");
-    expect(mocks.getInvoiceAmountDueSnapshot).not.toHaveBeenCalled();
-    expect(mocks.paymentAttemptCreate).not.toHaveBeenCalled();
+    expect(mocks.reserveZarinpalInvoicePaymentAttempt).not.toHaveBeenCalled();
   });
 
-  it("rejects an amount-due snapshot owned by another BillingCase", async () => {
-    mocks.getInvoiceAmountDueSnapshot.mockResolvedValue({
-      ...noAdvanceBalance,
-      billingCaseId: "billing-case-other",
+  it("reuses a previously reserved redirect without creating another provider request", async () => {
+    mocks.reserveZarinpalInvoicePaymentAttempt.mockResolvedValue({
+      status: "REUSED",
+      amountIrr: 80_000,
+      attempt: {
+        ...reserved.attempt,
+        status: "REDIRECT_READY",
+        providerAuthority: "A0001",
+      },
     });
 
     const response = await POST(request());
     const body = await response.json();
 
-    expect(response.status).toBe(409);
-    expect(body.code).toBe("BILLING_CASE_MISMATCH");
-    expect(mocks.paymentAttemptCreate).not.toHaveBeenCalled();
+    expect(response.status).toBe(200);
+    expect(body.reused).toBe(true);
+    expect(body.orderId).toBe("order-1");
+    expect(mocks.providerCreate).not.toHaveBeenCalled();
   });
 });
