@@ -16,7 +16,8 @@ const RESOURCE_ALLOWED_FIELDS: Record<string, readonly string[]> = {
   // Customers: editable profile fields
   customers: ["company", "taxId"],
   // Service categories: full edit
-  categories: ["slug", "name", "nameFa", "icon", "basePrice", "order", "active"],
+  // Category basePrice is legacy/unverified; customer prices come only from the IRR rate card.
+  categories: ["slug", "name", "nameFa", "icon", "order", "active"],
   // Reviews: status only (publish / unpublish / flag)
   reviews: ["status"],
   // Payments: status only (mark as REFUNDED, etc.)
