@@ -140,6 +140,8 @@ function makeDatabase(options: { beforeBatch?: () => void } = {}) {
   const d1 = {
     prepare(sql: string) {
       return {
+        sql,
+        values: [] as unknown[],
         bind(...values: unknown[]) {
           return { sql, values };
         },
