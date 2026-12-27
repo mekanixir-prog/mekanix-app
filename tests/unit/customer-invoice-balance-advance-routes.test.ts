@@ -142,7 +142,7 @@ describe("customer invoice balance and advance actions", () => {
   });
 
   it("returns a resume URL for an unexpired Zarinpal redirect attempt", async () => {
-    mocks.paymentAttemptFindUnique.mockResolvedValue({
+    mocks.paymentAttemptFindFirst.mockResolvedValue({
       status: "REDIRECT_READY",
       providerAuthority: "A0001",
       expiresAt: new Date(Date.now() + 60 * 60 * 1000),
