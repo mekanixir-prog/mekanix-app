@@ -49,6 +49,9 @@ export type ReservedInvoicePayment = {
 };
 
 const PAYABLE_STATUSES = ["SENT", "APPROVED", "OVERDUE"] as const;
+const ACTIVE_PAYMENT_ATTEMPT_STATUSES = [
+  "INITIATION_PENDING", "REDIRECT_READY", "CALLBACK_RECEIVED", "VERIFYING", "REVIEW_REQUIRED",
+] as const;
 
 function sameRequest(
   attempt: any,
@@ -159,8 +162,11 @@ async function reserveWithPrisma(
           throw new InvoicePaymentReservationError("CUSTOMER_ADVANCE_APPLICATION_REQUIRED");
         }
 
-        const activeAttempt = await tx.paymentAttempt.findUnique({
-          where: { activeInvoiceId: input.invoiceId },
+        const activeAttempt = await tx.paymentAttempt.findFirst({
+          where: {
+            billingCaseId: snapshot.billingCaseId,
+            status: { in: [...ACTIVE_PAYMENT_ATTEMPT_STATUSES] },
+          },
           select: { orderId: true, status: true },
         });
         if (activeAttempt) {
@@ -210,8 +216,11 @@ async function reserveWithPrisma(
           include: { billingCase: { select: { customerId: true } } },
         });
         if (winner && sameRequest(winner, input)) return asReserved(winner, "REUSED");
-        const active = await db.paymentAttempt.findUnique({
-          where: { activeInvoiceId: input.invoiceId },
+        const active = await db.paymentAttempt.findFirst({
+          where: {
+            billingCaseId: identity.billingCase.id,
+            status: { in: [...ACTIVE_PAYMENT_ATTEMPT_STATUSES] },
+          },
           select: { orderId: true, status: true },
         });
         if (active) throw new InvoicePaymentReservationError("ACTIVE_PAYMENT_ATTEMPT_EXISTS");
@@ -263,8 +272,11 @@ async function reserveWithD1(
     throw new InvoicePaymentReservationError("CUSTOMER_ADVANCE_APPLICATION_REQUIRED");
   }
 
-  const activeAttempt = await db.paymentAttempt.findUnique({
-    where: { activeInvoiceId: input.invoiceId },
+  const activeAttempt = await db.paymentAttempt.findFirst({
+    where: {
+      billingCaseId: snapshot.billingCaseId,
+      status: { in: [...ACTIVE_PAYMENT_ATTEMPT_STATUSES] },
+    },
     select: { orderId: true, status: true },
   });
   if (activeAttempt) {
@@ -301,7 +313,8 @@ async function reserveWithD1(
     'AND NOT EXISTS (SELECT 1 FROM "WalletLedger" wl WHERE wl."idempotencyKey" IN (\'prepay:\' || j."id" || \':LEDGER_HOLD\',\'prepay:\' || j."id" || \':LEDGER_COMMISSION\')) ' +
     'AND CAST(i."total" AS NUMERIC) - COALESCE((SELECT SUM(ipa."amountIrr") FROM "InvoicePaymentApplication" ipa WHERE ipa."invoiceId" = i."id"),0) ' +
     '- COALESCE((SELECT SUM(aa."amountIrr") FROM "AdvanceApplication" aa WHERE aa."invoiceId" = i."id"),0) = ? ' +
-    'AND NOT EXISTS (SELECT 1 FROM "PaymentAttempt" pa WHERE pa."activeInvoiceId" = i."id") ' +
+    'AND NOT EXISTS (SELECT 1 FROM "PaymentAttempt" pa WHERE pa."billingCaseId" = bc."id" ' +
+    'AND pa."status" IN (\'INITIATION_PENDING\',\'REDIRECT_READY\',\'CALLBACK_RECEIVED\',\'VERIFYING\',\'REVIEW_REQUIRED\')) ' +
     'AND NOT EXISTS (SELECT 1 FROM "CustomerAdvance" ca JOIN "PaymentReceipt" r ON r."id" = ca."receiptId" ' +
     'WHERE ca."billingCaseId" = bc."id" AND r."purpose" = \'CUSTOMER_ADVANCE\' AND r."invoiceId" IS NULL ' +
     'AND r."currency" = \'IRR\' AND r."verifiedAt" IS NOT NULL ' +
