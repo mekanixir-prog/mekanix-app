@@ -525,7 +525,7 @@ function AddPolicyDialog({
                 value={premiumAmount}
                 onChange={(e) => setPremiumAmount(e.target.value)}
                 className="mt-1"
-                placeholder="e.g. 50"
+                placeholder={isFa ? "مبلغ صحیح به ریال" : "Integer IRR amount"}
               />
             </div>
             <div>
@@ -535,7 +535,7 @@ function AddPolicyDialog({
                 value={coverageAmount}
                 onChange={(e) => setCoverageAmount(e.target.value)}
                 className="mt-1"
-                placeholder="e.g. 5000"
+                placeholder={isFa ? "مبلغ صحیح به ریال" : "Integer IRR amount"}
               />
             </div>
           </div>
@@ -685,7 +685,7 @@ function FileClaimDialog({
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
               className="mt-1"
-              placeholder="e.g. 250"
+              placeholder={isFa ? "مبلغ صحیح به ریال" : "Integer IRR amount"}
             />
             {amount && (
               <p className="mt-1 text-[11px] text-muted-foreground">
