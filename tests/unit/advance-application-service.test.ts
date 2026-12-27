@@ -161,7 +161,7 @@ describe("applyAvailableCustomerAdvancesToInvoice", () => {
 
   it("refuses to apply an advance while a payment attempt owns the invoice slot", async () => {
     const { db, tx } = prismaDb();
-    tx.paymentAttempt.findUnique.mockResolvedValue({
+    tx.paymentAttempt.findFirst.mockResolvedValue({
       orderId: "active-order",
       status: "REDIRECT_READY",
     });
@@ -231,7 +231,7 @@ describe("applyAvailableCustomerAdvancesToInvoice", () => {
       .mockResolvedValueOnce(initialSnapshot)
       .mockResolvedValue(finalSnapshot);
     const db = {
-      paymentAttempt: { findUnique: vi.fn().mockResolvedValue(null) },
+      paymentAttempt: { findFirst: vi.fn().mockResolvedValue(null) },
       customerAdvance: { findMany: vi.fn().mockResolvedValue([advance()]) },
       advanceApplication: {
         findMany: vi.fn().mockResolvedValue([{ amountIrr: BigInt(30_000) }]),
@@ -250,6 +250,8 @@ describe("applyAvailableCustomerAdvancesToInvoice", () => {
     expect(sql).toContain('SUM(ar."amountIrr")');
     expect(sql).toContain('SUM(ipa."amountIrr")');
     expect(sql).toContain('NOT EXISTS (SELECT 1 FROM "PaymentAttempt" pa');
+    expect(sql).toContain('pa."billingCaseId" = bc."id"');
+    expect(sql).toContain('pa."status" IN (\'INITIATION_PENDING\'');
     expect(sql).toContain('ON CONFLICT("idempotencyKey") DO NOTHING');
     expect(sql).toContain('bc."invoiceId" = i."id"');
   });
