@@ -515,3 +515,17 @@ The product owner approved canonical integer IRR for all persisted accounting va
 The prior API-flow table describes the old Toman-facing CARE proposal contract and is superseded by PR #246. The API now accepts integer IRR directly; the server does not multiply by ten. The atomic writer persists the validated IRR amount, and the customer-facing display uses the shared Rial formatter. The exported Zod schema has also been aligned with the route's safe-integer IRR rules and supported enums.
 
 The numeric regression fixtures retain the original approved economic value while changing the input denomination to IRR. This unit correction does not rewrite existing proposal rows, prove the provenance of legacy records, authorize payment/settlement, or close Issue #81.
+
+
+## Current owner decision — 2026-12-27 (supersedes earlier unit recommendations)
+
+The product owner requires **integer IRR (ریال ایران) end-to-end**, including all Persian UI display. No MEKANIX pricing, CARE proposal, technician part-price entry, admin control, invoice, payment, notification, export or report may accept, persist, calculate or display Toman. No ×10 or ÷10 conversion is permitted.
+
+The historical findings above describe the code at their stated review dates. They are not current implementation instructions where they conflict with the owner decision. On the current financial candidate branch:
+- CARE extra-proposal ingress validates safe nonnegative integer IRR directly, without conversion.
+- The atomic proposal writer persists the validated IRR amounts.
+- Customer notification no longer prints a Toman-denominated amount.
+- The shared formatter presents declared IRR directly and does not apply an FX rate or scale factor.
+- Historical rows remain subject to provenance review; this decision does not authorize relabelling or bulk conversion.
+
+Before release, rerun the full source-field search and prove that every active price writer/reader and UI surface uses the same integer-IRR contract. Any legacy path still labelled Toman must be blocked or migrated only with explicit source evidence; it must not be silently treated as IRR.
