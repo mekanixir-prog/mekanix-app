@@ -29,7 +29,7 @@ export function PaymentGatewayDialog({
 }: {
   open: boolean;
   onOpenChange: (v: boolean) => void;
-  amount: number; // integer IRR, supplied by the server-authoritative purchase flow
+  amount: number; // integer IRR; this component is simulator-only outside the production provider flow
   purpose: "vip" | "prepay" | "invoice" | "wallet_topup";
   description?: string;
   userId?: string;
