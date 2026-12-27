@@ -2,23 +2,31 @@ import { describe, expect, it } from "vitest";
 import { validateExtraProposalInput } from "@/lib/care-extra-pricing";
 
 describe("validateExtraProposalInput", () => {
-  it("normalizes valid integer toman inputs and computes a safe total", () => {
+  it("accepts integer IRR inputs without unit conversion and computes a safe total", () => {
     expect(validateExtraProposalInput({
       proposedItem: " تعویض فیلتر ",
-      partPrice: 125000,
+      partPrice: 12_500_000,
       quantity: 2,
-      laborPrice: 50000,
+      laborPrice: 5_000_000,
       findingId: "finding-1",
     })).toEqual({
       ok: true,
       value: {
         proposedItem: "تعویض فیلتر",
-        partPrice: 125000,
+        partPrice: 12_500_000,
         quantity: 2,
-        laborPrice: 50000,
+        laborPrice: 5_000_000,
         findingId: "finding-1",
       },
     });
+  });
+
+  it("rejects values whose total exceeds the safe integer IRR range", () => {
+    expect(validateExtraProposalInput({
+      proposedItem: "قطعه",
+      partPrice: Number.MAX_SAFE_INTEGER,
+      quantity: 2,
+    })).toMatchObject({ ok: false });
   });
 
   it.each([-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, Number.MAX_SAFE_INTEGER + 1, "1000"])(

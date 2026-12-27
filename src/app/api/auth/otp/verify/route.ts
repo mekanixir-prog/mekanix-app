@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import type { Prisma } from "@prisma/client";
 import { getDbForLib } from "@/lib/db-access";
 import { createSession } from "@/lib/auth";
 import { validateBody } from "@/lib/api-helpers";
@@ -6,12 +7,37 @@ import { rateLimitAsync, getClientId, RATE_LIMITS } from "@/lib/rate-limit";
 import { otpVerifySchema } from "@/lib/schemas";
 import { hashOtpCode, hashOtpPhone } from "@/lib/otp-crypto";
 import { AUTH_USER_SELECT } from "@/lib/user-select";
+import { maskTechnicianFinancialData } from "@/lib/money/financial-read-mask";
+import { getPhoneLookupVariants, normalizePhoneForStorage } from "@/lib/phone-normalization";
+function noStoreJson(body: unknown, init?: ResponseInit) {
+  const headers = new Headers(init?.headers);
+  headers.set("Cache-Control", "no-store");
+  return NextResponse.json(body, { ...init, headers });
+}
+
+function noStoreResponse(response: Response) {
+  const headers = new Headers(response.headers);
+  headers.set("Cache-Control", "no-store");
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
 
 const TECHNICIAN_INCLUDE = {
   specialties: true,
   certifications: true,
   serviceAreas: true,
 } as const;
+
+type OtpUser = Prisma.UserGetPayload<{
+  select: typeof AUTH_USER_SELECT & {
+    customer: true;
+    technician: { include: typeof TECHNICIAN_INCLUDE };
+  };
+}>;
 
 export async function POST(req: Request) {
   // Rate limit by client IP (5 verify attempts per minute) — uses the
@@ -24,13 +50,13 @@ export async function POST(req: Request) {
     RATE_LIMITS.OTP_VERIFY.windowMs
   );
   if (limited.unavailable) {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "سرویس محدودسازی درخواست موقتاً در دسترس نیست" },
       { status: 503, headers: { "Retry-After": "30" } }
     );
   }
   if (!limited.success) {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "تعداد تلاش‌ها بیش از حد است، بعداً تلاش کنید" },
       { status: 429, headers: { "Retry-After": String(Math.ceil(limited.resetMs / 1000)) } }
     );
@@ -41,10 +67,10 @@ export async function POST(req: Request) {
   // length and character-class so a malformed payload fails fast with a 400
   // (Persian error) instead of falling through to the DB lookup below.
   const body = await validateBody(req, otpVerifySchema);
-  if (!body.ok) return body.response;
+  if (!body.ok) return noStoreResponse(body.response);
 
   // Normalize phone: strip spaces, dashes, parentheses.
-  const phone = body.data.phone.replace(/[\s\-()]/g, "");
+  const phone = normalizePhoneForStorage(body.data.phone);
   const code = body.data.code;
   const name = body.data.name;
 
@@ -54,7 +80,7 @@ export async function POST(req: Request) {
   try {
     phoneRateLimitKey = hashOtpPhone(phone);
   } catch {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "سرویس احراز هویت موقتاً آماده نیست" },
       { status: 503, headers: { "Retry-After": "60" } }
     );
@@ -66,13 +92,13 @@ export async function POST(req: Request) {
     10 * 60 * 1000
   );
   if (phoneLimited.unavailable) {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "سرویس محدودسازی درخواست موقتاً در دسترس نیست" },
       { status: 503, headers: { "Retry-After": "30" } }
     );
   }
   if (!phoneLimited.success) {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "تعداد تلاش‌های کد تأیید برای این شماره بیش از حد است" },
       { status: 429, headers: { "Retry-After": String(Math.ceil(phoneLimited.resetMs / 1000)) } }
     );
@@ -85,7 +111,7 @@ export async function POST(req: Request) {
   try {
     codeHash = hashOtpCode(code);
   } catch {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "سرویس احراز هویت موقتاً آماده نیست" },
       { status: 503, headers: { "Retry-After": "60" } }
     );
@@ -117,92 +143,49 @@ export async function POST(req: Request) {
   });
 
   if (consumed.count === 0) {
-    return NextResponse.json({ error: "Invalid or expired code" }, { status: 400 });
+    return noStoreJson({ error: "Invalid or expired code" }, { status: 400 });
   }
 
-  // Try to find user by normalized phone first, then by phone digits only.
-  // This handles legacy users whose phones were stored with dashes/spaces
-  // (e.g. "+1-415-224-1180" should match "+14152241180").
-  //
-  // D1-02 FIX: previously used db.user.findMany({ select: { id, phone } })
-  // — an unbounded full-table scan on every OTP verify. Now uses a bounded
-  // query: try several common phone format variants as findUnique lookups
-  // (each is an indexed O(1) lookup on the @unique phone column).
-  const phoneDigits = phone.replace(/\D/g, "");
-  let user = await db.user.findUnique({
-    where: { phone },
-    select: { ...AUTH_USER_SELECT, customer: true, technician: { include: TECHNICIAN_INCLUDE } },
-  });
-
-  if (!user && phoneDigits) {
-    // D1-02 fix: try common phone format variants as indexed findUnique
-    // lookups instead of scanning all users. Each variant is an O(1) lookup
-    // on the @unique phone column.
-    //
-    // We generate variants that cover the most common formats:
-    //   Iranian (+98 912 345 6789):
-    //     +989123456789, 989123456789, 09123456789, +98 912 345 6789, +98-912-345-6789
-    //   International (+1-415-224-1180):
-    //     14152241180, +14152241180, +1-415-224-1180, +1 415 224 1180
-    //
-    // The key insight: we try the raw digits, +digits, and several
-    // formatted variants that cover 1-digit CC (US, etc.) and 2-digit CC
-    // (Iran, EU, etc.).
-
-    const phoneVariants = new Set<string>();
-
-    // Raw digits (no +)
-    phoneVariants.add(phoneDigits);
-
-    // +digits
-    phoneVariants.add(`+${phoneDigits}`);
-
-    // Iranian mobile numbers may arrive in international (+98...) or
-    // domestic (09...) form. Normalize both directions without treating the
-    // leading 0 of a domestic number as a one-digit country code.
-    let iranianInternationalDigits: string | null = null;
-    if (phoneDigits.startsWith("98") && phoneDigits.length === 12) {
-      iranianInternationalDigits = phoneDigits;
-    } else if (phoneDigits.startsWith("0") && phoneDigits.length === 11) {
-      iranianInternationalDigits = `98${phoneDigits.slice(1)}`;
+  // Always try the canonical identity first. Then inspect bounded legacy
+  // variants so old formatted accounts can be linked without creating a
+  // second identity. If variants resolve to different accounts, fail closed
+  // rather than silently choosing or merging one.
+  const phoneVariants = [
+    phone,
+    ...getPhoneLookupVariants(body.data.phone).filter((variant) => variant !== phone),
+  ];
+  let user: OtpUser | null = null;
+  for (const variant of phoneVariants) {
+    const match = await db.user.findUnique({
+      where: { phone: variant },
+      select: { ...AUTH_USER_SELECT, customer: true, technician: { include: TECHNICIAN_INCLUDE } },
+    });
+    if (!match) continue;
+    if (user && user.id !== match.id) {
+      return noStoreJson(
+        { error: "چند حساب با قالب‌های مختلف این شماره وجود دارد؛ برای یکسان‌سازی حساب‌ها با پشتیبانی تماس بگیرید" },
+        { status: 409 },
+      );
     }
+    user = match;
+  }
 
-    if (iranianInternationalDigits) {
-      const national = iranianInternationalDigits.slice(2);
-      phoneVariants.add(`+${iranianInternationalDigits}`);
-      phoneVariants.add(iranianInternationalDigits);
-      phoneVariants.add(`0${national}`);
-      phoneVariants.add(`+98 ${national.slice(0, 3)} ${national.slice(3, 6)} ${national.slice(6)}`);
-      phoneVariants.add(`+98-${national.slice(0, 3)}-${national.slice(3, 6)}-${national.slice(6)}`);
-    }
-
-    // US +1 format only: do not guess a country code from a domestic number.
-    if (phoneDigits.startsWith("1") && phoneDigits.length === 11) {
-      const rest = phoneDigits.slice(1);
-      phoneVariants.add(`+1-${rest.slice(0, 3)}-${rest.slice(3, 6)}-${rest.slice(6)}`);
-      phoneVariants.add(`+1 ${rest.slice(0, 3)} ${rest.slice(3, 6)} ${rest.slice(6)}`);
-    }
-
-    // Remove the original phone and empty strings
-    phoneVariants.delete(phone);
-    phoneVariants.delete("");
-
-    for (const variant of phoneVariants) {
-      user = await db.user.findUnique({
-        where: { phone: variant },
+  if (user && user.phone !== phone) {
+    try {
+      user = await db.user.update({
+        where: { id: user.id },
+        data: { phone },
         select: { ...AUTH_USER_SELECT, customer: true, technician: { include: TECHNICIAN_INCLUDE } },
       });
-      if (user) {
-        // Normalize the stored phone so future lookups match directly
-        if (user.phone !== phone) {
-          user = await db.user.update({
-            where: { id: user.id },
-            data: { phone },
-            select: { ...AUTH_USER_SELECT, customer: true, technician: { include: TECHNICIAN_INCLUDE } },
-          });
-        }
-        break;
+    } catch (error) {
+      const value = error as { code?: string } | null;
+      if (value?.code === "P2002") {
+        return noStoreJson(
+          { error: "برای این شماره بیش از یک حساب ثبت شده است؛ برای یکسان‌سازی با پشتیبانی تماس بگیرید" },
+          { status: 409 },
+        );
       }
+      throw error;
     }
   }
   let created = false;
@@ -253,7 +236,10 @@ export async function POST(req: Request) {
   // The session JWT is NEVER exposed to client-side JS: it lives only in the
   // HttpOnly cookie, which `fetch(..., { credentials: "include" })` sends
   // automatically on every same-origin API call.
-  const response = NextResponse.json({ user, created });
+  const safeUser = user?.technician
+    ? { ...user, technician: maskTechnicianFinancialData(user.technician) }
+    : user;
+  const response = noStoreJson({ user: safeUser, created });
   response.cookies.set("mekanix-token", token, {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",

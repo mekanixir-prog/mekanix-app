@@ -1,11 +1,14 @@
 import { NextResponse } from "next/server";
 import { getDbForLib } from "@/lib/db-access";
 import { requireAuth } from "@/lib/api-helpers";
+import { withNoStore } from "@/lib/no-store";
 import { sanitizeInput, ALLOWED_FIELDS } from "@/lib/auth";
+import { maskFinancialFields } from "@/lib/money/financial-read-mask";
+import { toSafeIntegerIrr } from "@/lib/money/provenance";
 
 // GET: list insurance policies for the authenticated user (+ their claims).
 // userId is derived from session — the `userId` query param is IGNORED (BOLA protection).
-export async function GET(req: Request) {
+async function GETHandler(req: Request) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
 
@@ -24,13 +27,16 @@ export async function GET(req: Request) {
     orderBy: { createdAt: "desc" },
     include: { vehicle: true, claims: { orderBy: { createdAt: "desc" } } },
   });
-  return NextResponse.json(policies);
+  return NextResponse.json(policies.map((policy) => ({
+    ...maskFinancialFields(policy, ["premiumAmount", "coverageAmount"]),
+    claims: policy.claims.map((claim) => maskFinancialFields(claim, ["amount"])),
+  })));
 }
 
 // POST: add a new insurance policy.
 // userId is derived from session — NEVER from request body.
 // Body is sanitized to only allow whitelisted insurance fields (mass-assignment protection).
-export async function POST(req: Request) {
+async function POSTHandler(req: Request) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
 
@@ -62,6 +68,12 @@ export async function POST(req: Request) {
     }
   }
 
+  const premiumAmount = toSafeIntegerIrr(safe.premiumAmount ?? 0);
+  const coverageAmount = toSafeIntegerIrr(safe.coverageAmount ?? 0);
+  if (premiumAmount === null || coverageAmount === null) {
+    return NextResponse.json({ error: "مبالغ بیمه‌نامه باید عدد صحیح نامنفی به ریال باشند", code: "INSURANCE_AMOUNT_INVALID_IRR" }, { status: 400 });
+  }
+
   const code = `POL-${Math.floor(6000 + Math.random() * 3000)}`;
   const startDate = new Date(safe.startDate);
   const endDate = new Date(safe.endDate);
@@ -79,12 +91,17 @@ export async function POST(req: Request) {
       type: ["third-party", "comprehensive", "zero"].includes(safe.type) ? safe.type : "third-party",
       startDate,
       endDate,
-      premiumAmount: typeof safe.premiumAmount === "number" ? safe.premiumAmount : parseFloat(safe.premiumAmount) || 0,
-      coverageAmount: typeof safe.coverageAmount === "number" ? safe.coverageAmount : parseFloat(safe.coverageAmount) || 0,
+      premiumAmount,
+      coverageAmount,
+      financialUnitStatus: "VERIFIED_IRR",
       notes: typeof safe.notes === "string" ? safe.notes.slice(0, 1000) : null,
       status: endDate > new Date() ? "active" : "expired",
     },
     include: { vehicle: true },
   });
-  return NextResponse.json(policy);
+  return NextResponse.json(maskFinancialFields(policy, ["premiumAmount", "coverageAmount"]));
 }
+
+
+export const GET = withNoStore(GETHandler);
+export const POST = withNoStore(POSTHandler);

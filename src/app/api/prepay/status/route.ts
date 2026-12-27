@@ -1,11 +1,13 @@
 import { NextResponse } from "next/server";
 import { getDbForLib } from "@/lib/db-access";
 import { requireAuth } from "@/lib/api-helpers";
+import { withNoStore } from "@/lib/no-store";
 import { requireJobParticipant } from "@/lib/auth";
+import { validatePrepayRecordSet } from "@/lib/prepay-reconciliation";
 
-// Read-only reconciliation lookup. It verifies the job marker and all
-// four financial records written by recordPrepayAtomically().
-export async function GET(req: Request) {
+// Read-only legacy-record inspection. These rows document the old simulator
+// writer only; they are not proof of a provider-verified receipt or settlement.
+async function GETHandler(req: Request) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
 
@@ -33,39 +35,67 @@ export async function GET(req: Request) {
       travelFee: true,
       platformCommission: true,
       netEarnings: true,
+      financialUnitStatus: true,
     },
   });
   if (!job) return NextResponse.json({ error: "کار یافت نشد" }, { status: 404 });
 
   const [prepayTxn, commissionTxn, holdLedger, commissionLedger] = await Promise.all([
-    db.walletTransaction.findUnique({ where: { idempotencyKey: `prepay:${job.id}:PREPAY` }, select: { id: true } }),
-    db.walletTransaction.findUnique({ where: { idempotencyKey: `prepay:${job.id}:COMMISSION` }, select: { id: true } }),
-    db.walletLedger.findUnique({ where: { idempotencyKey: `prepay:${job.id}:LEDGER_HOLD` }, select: { id: true } }),
-    db.walletLedger.findUnique({ where: { idempotencyKey: `prepay:${job.id}:LEDGER_COMMISSION` }, select: { id: true } }),
+    db.walletTransaction.findUnique({
+      where: { idempotencyKey: `prepay:${job.id}:PREPAY` },
+      select: { id: true, walletId: true, jobId: true, kind: true, status: true, grossAmount: true, commissionAmount: true, netAmount: true, idempotencyKey: true, financialUnitStatus: true },
+    }),
+    db.walletTransaction.findUnique({
+      where: { idempotencyKey: `prepay:${job.id}:COMMISSION` },
+      select: { id: true, walletId: true, jobId: true, kind: true, status: true, grossAmount: true, commissionAmount: true, netAmount: true, idempotencyKey: true, financialUnitStatus: true },
+    }),
+    db.walletLedger.findUnique({
+      where: { idempotencyKey: `prepay:${job.id}:LEDGER_HOLD` },
+      select: { id: true, walletId: true, type: true, amount: true, balanceBefore: true, balanceAfter: true, referenceType: true, referenceId: true, idempotencyKey: true, financialUnitStatus: true },
+    }),
+    db.walletLedger.findUnique({
+      where: { idempotencyKey: `prepay:${job.id}:LEDGER_COMMISSION` },
+      select: { id: true, walletId: true, type: true, amount: true, balanceBefore: true, balanceAfter: true, referenceType: true, referenceId: true, idempotencyKey: true, financialUnitStatus: true },
+    }),
   ]);
 
   const recordCount = [prepayTxn, commissionTxn, holdLedger, commissionLedger].filter(Boolean).length;
   if (job.prepayPaid && recordCount === 4) {
-    return NextResponse.json({
-      state: "COMMITTED",
-      prepay: {
-        jobId: job.id,
-        jobCode: job.code,
-        paidAt: job.prepayPaidAt,
-        inspectionFee: String(job.inspectionFee ?? 0),
-        travelFee: String(job.travelFee ?? 0),
-        commission: String(job.platformCommission ?? 0),
-        net: String(job.netEarnings ?? 0),
-      },
+    const reconciliation = validatePrepayRecordSet({
+      job,
+      prepayTransaction: prepayTxn,
+      commissionTransaction: commissionTxn,
+      holdLedger,
+      commissionLedger,
     });
+    if (!reconciliation.ok) {
+      return NextResponse.json({
+        state: "RECONCILIATION_REQUIRED",
+        jobId: job.id,
+        recordedFinancialRows: recordCount,
+        expectedFinancialRows: 4,
+        reason: reconciliation.reason,
+      }, { status: 409 });
+    }
+    // The legacy four-row set proves only that the old simulator writer committed.
+    // It does not prove a provider-verified receipt or a customer advance liability.
+    // Never expose this legacy wallet allocation as a settled/paid prepayment.
+    return NextResponse.json({
+      state: "RECONCILIATION_REQUIRED",
+      jobId: job.id,
+      recordedFinancialRows: recordCount,
+      expectedFinancialRows: 4,
+      reason: "PROVIDER_RECEIPT_AND_CUSTOMER_ADVANCE_NOT_VERIFIED",
+    }, { status: 409 });
   }
 
   if (!job.prepayPaid && recordCount === 0) {
     return NextResponse.json({
       state: "NOT_COMMITTED",
       jobId: job.id,
-      // Prepay remains a simulator-only route until issue #24 is completed.
-      retryAllowed: process.env.NODE_ENV !== "production",
+      // The legacy simulator is disabled until the receipt/advance/settlement
+      // lifecycle is implemented. A client retry cannot make it safe.
+      retryAllowed: false,
     });
   }
 
@@ -74,5 +104,9 @@ export async function GET(req: Request) {
     jobId: job.id,
     recordedFinancialRows: recordCount,
     expectedFinancialRows: 4,
+    reason: job.prepayPaid ? "FINANCIAL_RECORD_MISSING" : "ORPHAN_FINANCIAL_RECORDS",
   }, { status: 409 });
 }
+
+
+export const GET = withNoStore(GETHandler);

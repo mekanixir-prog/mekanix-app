@@ -2,7 +2,7 @@
 import { cn } from "@/lib/utils";
 import { motion } from "framer-motion";
 import { Star, MapPin, Clock, BadgeCheck, ChevronRight } from "lucide-react";
-import type { Technician } from "@/lib/api";
+import type { Technician, PublicTechnician } from "@/lib/api";
 import { StarRating } from "./primitives";
 import { TECH_LEVELS } from "@/lib/constants";
 import { fmtDistance, fmtDuration, haversine, toPersianDigits } from "@/lib/format";
@@ -15,24 +15,19 @@ export function TechnicianCard({
   onSelect,
   selected,
   rank,
-  inspectionFee,
-  travelFee,
   className,
 }: {
-  tech: Technician;
+  tech: PublicTechnician;
   distanceKm?: number;
   etaMins?: number;
   onSelect?: () => void;
   selected?: boolean;
   rank?: number;
-  inspectionFee?: number;
-  travelFee?: number;
   className?: string;
 }) {
-  const { t, isFa, money } = useT();
+  const { t, isFa } = useT();
   const lang = isFa ? "fa" : "en";
   const level = TECH_LEVELS.find((l) => l.slug === tech.level) ?? TECH_LEVELS[0];
-  const hasFees = inspectionFee != null || travelFee != null;
   return (
     <motion.button
       type="button"
@@ -90,24 +85,6 @@ export function TechnicianCard({
         </div>
       </div>
 
-      {/* Fees strip (optional — shown when inspectionFee/travelFee provided) */}
-      {hasFees && (
-        <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-border/60 bg-background/40 px-2.5 py-1.5 text-[10px]">
-          {inspectionFee != null && (
-            <span className="inline-flex items-center gap-1 text-muted-foreground">
-              <span>{t("fees.inspectionFee")}:</span>
-              <span className="font-medium text-foreground">{money(inspectionFee)}</span>
-            </span>
-          )}
-          {travelFee != null && (
-            <span className="inline-flex items-center gap-1 text-muted-foreground">
-              <span>{t("fees.travelFee")}:</span>
-              <span className="font-medium text-foreground">{money(travelFee)}</span>
-            </span>
-          )}
-        </div>
-      )}
-
       <div className="mt-3 flex items-center justify-between border-t border-border pt-3 text-[11px]">
         <div className="flex items-center gap-3 text-muted-foreground">
           <span className="inline-flex items-center gap-1">
@@ -122,7 +99,7 @@ export function TechnicianCard({
           )}
         </div>
         <div className="flex items-center gap-1.5">
-          <span className="font-display text-sm font-semibold">{money(Number(tech.hourlyRate))}<span className="text-[10px] text-muted-foreground">/{t("common.hr")}</span></span>
+          <span className="max-w-[140px] text-right text-[10px] text-muted-foreground">{t("fees.centralRateCard")}</span>
           <ChevronRight className="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
         </div>
       </div>

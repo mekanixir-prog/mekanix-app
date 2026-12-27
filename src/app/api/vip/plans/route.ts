@@ -1,13 +1,8 @@
 import { NextResponse } from "next/server";
-import { getDbForLib } from "@/lib/db-access";
 
-// List all active VIP plans (sorted by order) — public, no auth required.
+// The legacy three-tier VipPlan catalogue is retired. Annual passenger/heavy
+// prices live in CommercialPolicy, but sales remain unavailable until the
+// annual entitlement, verified payment and refund lifecycle is rebuilt.
 export async function GET() {
-  const db = await getDbForLib();
-  const plans = await db.vipPlan.findMany({
-    where: { active: true },
-    orderBy: { order: "asc" },
-    include: { subscriptions: false },
-  });
-  return NextResponse.json(plans);
+  return NextResponse.json([]);
 }

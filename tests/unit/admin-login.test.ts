@@ -119,6 +119,7 @@ describe("SEC-13 — admin login user enumeration mitigation", () => {
     const req = makeLoginRequest("nonexistent@example.com", "anypassword");
     const res = await POST(req);
     expect(res.status).toBe(401);
+    expect(res.headers.get("Cache-Control")).toBe("no-store");
     const body = await res.json();
     expect(body.error).toBe(UNAUTH_MSG);
   });
@@ -137,6 +138,7 @@ describe("SEC-13 — admin login user enumeration mitigation", () => {
     const req = makeLoginRequest("admin@mekanix.ir", "wrongpassword");
     const res = await POST(req);
     expect(res.status).toBe(401);
+    expect(res.headers.get("Cache-Control")).toBe("no-store");
     const body = await res.json();
     expect(body.error).toBe(UNAUTH_MSG);
   });
@@ -196,6 +198,7 @@ describe("SEC-13 — admin login user enumeration mitigation", () => {
     const req = makeLoginRequest("admin", "admin12345");
     const res = await POST(req);
     expect(res.status).toBe(200);
+    expect(res.headers.get("Cache-Control")).toBe("no-store");
     const body = await res.json();
     expect(body.token).toBeUndefined();
     expect(res.headers.get("set-cookie")).toContain("mekanix_admin_session=");
@@ -265,8 +268,7 @@ describe("SEC-5 — admin login rate limit + audit log", () => {
     expect(ipArgs[1]).toBe(5); // max attempts
     expect(ipArgs[2]).toBe(15 * 60_000); // 15 min window
     const accountKey = mockRateLimitAsync.mock.calls[1][0] as string;
-    expect(accountKey).toMatch(/^admin-login:account:[a-f0-9]{64}$/);
-    expect(accountKey).not.toContain("nobody@example.com");
+    expect(accountKey).toBe("admin-login:account:unknown");
   });
 
   it("failed login (wrong password) creates audit log entry with action FAILED_ADMIN_LOGIN", async () => {

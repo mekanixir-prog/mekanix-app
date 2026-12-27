@@ -27,7 +27,7 @@
 //  (idempotent, identical to the bash version, overwritten on next install).
 // ═══════════════════════════════════════════════════════════════════════
 
-import { readFileSync, writeFileSync, copyFileSync, existsSync, unlinkSync, rmSync } from "node:fs";
+import { readFileSync, writeFileSync, copyFileSync, existsSync, unlinkSync, rmSync, openSync, closeSync, fsyncSync, ftruncateSync, writeSync, constants } from "node:fs";
 import { resolve, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execSync } from "node:child_process";
@@ -106,21 +106,41 @@ function injectEngineType(schemaPath) {
 
 /** Apply the OpenNext preview-props patch (idempotent). */
 function patchOpenNext(manifestPath) {
-  if (!existsSync(manifestPath)) {
-    console.log("  \u26a0\ufe0f  load-manifest.js not found, skipping patch");
-    return;
+  let fd;
+  try {
+    const noFollow = typeof constants.O_NOFOLLOW === "number" ? constants.O_NOFOLLOW : 0;
+    fd = openSync(manifestPath, constants.O_RDWR | noFollow);
+  } catch (error) {
+    if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") {
+      console.log("  \\u26a0\\ufe0f  load-manifest.js not found, skipping patch");
+      return;
+    }
+    throw error;
   }
-  const content = readFileSync(manifestPath, "utf8");
-  if (content.includes("preview-props")) {
-    console.log("  \u26a0\ufe0f  Patch already applied, skipping");
-    return;
+
+  try {
+    // The target is opened once and all subsequent operations use this descriptor.
+    // O_NOFOLLOW rejects symlink substitution on platforms that support it.
+    const content = readFileSync(fd, "utf8");
+    if (content.includes("preview-props")) {
+      console.log("  \\u26a0\\ufe0f  Patch already applied, skipping");
+      return;
+    }
+    if (!content.includes(GLOB_BEFORE)) {
+      console.log("  \\u26a0\\ufe0f  Glob pattern not found in load-manifest.js, skipping patch");
+      return;
+    }
+
+    // Keep one file descriptor from open through read and write. The optional
+    // O_NOFOLLOW flag rejects symlink substitution on platforms that support it.
+    const patched = Buffer.from(content.replace(GLOB_BEFORE, GLOB_AFTER), "utf8");
+    ftruncateSync(fd, 0);
+    writeSync(fd, patched, 0, patched.length, 0);
+    fsyncSync(fd);
+    console.log("  \\u2705 Patch applied through a verified file descriptor (preview-props.json glob)");
+  } finally {
+    closeSync(fd);
   }
-  if (!content.includes(GLOB_BEFORE)) {
-    console.log("  \u26a0\ufe0f  Glob pattern not found in load-manifest.js, skipping patch");
-    return;
-  }
-  writeFileSync(manifestPath, content.replace(GLOB_BEFORE, GLOB_AFTER));
-  console.log("  \u2705 Patch applied (preview-props.json glob)");
 }
 
 // ═════════════════════════════════════════════════════════════════════════

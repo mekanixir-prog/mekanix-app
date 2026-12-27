@@ -2,9 +2,9 @@ name: CodeQL Security Analysis
 
 on:
   push:
-    branches: [main]
+    branches: [main, "fix/**", "feat/**", "chore/**", "docs/**", "test/**"]
   pull_request:
-    branches: [main]
+    branches: [main, "fix/**", "feat/**", "chore/**", "docs/**", "test/**"]
   schedule:
     - cron: "17 4 * * 1"
   workflow_dispatch:
@@ -39,3 +39,32 @@ jobs:
         uses: github/codeql-action/analyze@v4
         with:
           category: "/language:javascript-typescript"
+      - name: Report open CodeQL alert metadata for triage
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/${GITHUB_REPOSITORY}/code-scanning/alerts?state=open&per_page=100" \
+            --jq '.[] | select(.tool.name == "CodeQL") | select(.rule.security_severity_level == "high" or .rule.security_severity_level == "critical") | {number: .number, rule: .rule.id, severity: .rule.security_severity_level, ref: .most_recent_instance.ref, path: .most_recent_instance.location.path, line: .most_recent_instance.location.start_line, url: .html_url}'
+
+      - name: Report CodeQL alert instances for triage
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          alert_numbers=$(gh api "repos/${GITHUB_REPOSITORY}/code-scanning/alerts?state=open&per_page=100" \
+            --jq '.[] | select(.tool.name == "CodeQL") | select(.rule.security_severity_level == "high" or .rule.security_severity_level == "critical") | .number')
+          if [ -z "$alert_numbers" ]; then
+            echo "No open High/Critical CodeQL alerts."
+            exit 0
+          fi
+          while IFS= read -r alert_number; do
+            echo "Instances for CodeQL alert $alert_number:"
+            gh api "repos/${GITHUB_REPOSITORY}/code-scanning/alerts/$alert_number/instances?per_page=100" \
+              --jq '.[] | {ref: .ref, path: .location.path, line: .location.start_line, message: .message.text}'
+          done <<< "$alert_numbers"
+
+

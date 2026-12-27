@@ -5,6 +5,23 @@ import { rateLimitAsync, getClientId } from "@/lib/rate-limit";
 import { otpSendSchema } from "@/lib/schemas";
 import { generateOtpCode, hashOtpCode, hashOtpPhone } from "@/lib/otp-crypto";
 import { assertSmsProviderReady, sendOtp } from "@/lib/sms-provider";
+import { normalizePhoneForStorage } from "@/lib/phone-normalization";
+function noStoreJson(body: unknown, init?: ResponseInit) {
+  const headers = new Headers(init?.headers);
+  headers.set("Cache-Control", "no-store");
+  return NextResponse.json(body, { ...init, headers });
+}
+
+function noStoreResponse(response: Response) {
+  const headers = new Headers(response.headers);
+  headers.set("Cache-Control", "no-store");
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
 
 // Send an OTP code to a phone number.
 // - Rate-limited per-phone (5 / 10min) AND per-IP (20 / hour).
@@ -21,17 +38,19 @@ export async function POST(req: Request) {
   // fails fast with a 400 (and Persian error) instead of consuming rate-limit
   // budget or hitting Prisma with malformed input.
   const body = await validateBody(req, otpSendSchema);
-  if (!body.ok) return body.response;
+  if (!body.ok) return noStoreResponse(body.response);
 
   // Normalize phone: strip spaces, dashes, parentheses before storing/lookup.
   // The schema already proved the input is well-formed, so this only sanitizes
   // formatting — it can no longer reject a previously-accepted payload.
-  const phone = body.data.phone.replace(/[\s\-()]/g, "");
+  const phone = normalizePhoneForStorage(body.data.phone);
+  // Keep the provider-facing receptor format compatible with the existing SMS adapter.
+  const deliveryPhone = body.data.phone.replace(/[\s\-()]/g, "");
 
   if (!phone || phone.length < 8) {
     // Defensive: schema should already prevent this, but keep the guard in case
     // the normalization above unexpectedly strips too much (e.g. an all-dashes input).
-    return NextResponse.json({ error: "شماره موبایل معتبر وارد کنید" }, { status: 400 });
+    return noStoreJson({ error: "شماره موبایل معتبر وارد کنید" }, { status: 400 });
   }
 
   // Rate limit by phone (5 per 10 min) — protects a single user from OTP spam.
@@ -41,20 +60,20 @@ export async function POST(req: Request) {
   try {
     phoneRateLimitKey = hashOtpPhone(phone);
   } catch {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "سرویس احراز هویت موقتاً آماده نیست" },
       { status: 503, headers: { "Retry-After": "60" } }
     );
   }
   const phoneLimited = await rateLimitAsync(`otp-send:phone:${phoneRateLimitKey}`, 5, 10 * 60 * 1000);
   if (phoneLimited.unavailable) {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "سرویس محدودسازی درخواست موقتاً در دسترس نیست" },
       { status: 503, headers: { "Retry-After": "30" } }
     );
   }
   if (!phoneLimited.success) {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "تعداد درخواست‌های کد تأیید برای این شماره بیش از حد است" },
       { status: 429, headers: { "Retry-After": String(Math.ceil(phoneLimited.resetMs / 1000)) } }
     );
@@ -65,13 +84,13 @@ export async function POST(req: Request) {
   const clientId = getClientId(req);
   const ipLimited = await rateLimitAsync(`otp-send:ip:${clientId}`, 20, 60 * 60 * 1000);
   if (ipLimited.unavailable) {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "سرویس محدودسازی درخواست موقتاً در دسترس نیست" },
       { status: 503, headers: { "Retry-After": "30" } }
     );
   }
   if (!ipLimited.success) {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "تعداد درخواست‌ها از این آدرس بیش از حد است" },
       { status: 429, headers: { "Retry-After": String(Math.ceil(ipLimited.resetMs / 1000)) } }
     );
@@ -83,7 +102,7 @@ export async function POST(req: Request) {
     assertSmsProviderReady();
   } catch (error) {
     console.error("[otp/send] SMS provider is not ready:", error instanceof Error ? error.message : "configuration error");
-    return NextResponse.json(
+    return noStoreJson(
       { error: "سرویس ارسال پیامک در حال حاضر آماده نیست" },
       { status: 503, headers: { "Retry-After": "60" } }
     );
@@ -105,7 +124,7 @@ export async function POST(req: Request) {
   try {
     codeHash = hashOtpCode(code);
   } catch {
-    return NextResponse.json(
+    return noStoreJson(
       { error: "سرویس احراز هویت موقتاً آماده نیست" },
       { status: 503, headers: { "Retry-After": "60" } }
     );
@@ -114,21 +133,38 @@ export async function POST(req: Request) {
   // Invalidate any previous unconsumed codes for this phone (only the newest one is valid).
   const db = await getDbForLib();
   await db.otpCode.updateMany({ where: { phone, consumed: false }, data: { consumed: true } });
-  await db.otpCode.create({ data: { phone, code: codeHash, expiresAt } });
+  try {
+    // A partial unique index guarantees at most one pending challenge per
+    // canonical phone even when two requests interleave between the update
+    // and insert above. The request that loses that race must not send an OTP.
+    await db.otpCode.create({ data: { phone, code: codeHash, expiresAt } });
+  } catch (error) {
+    const value = error as { code?: string; message?: string } | null;
+    const isPendingPhoneConflict =
+      value?.code === "P2002" ||
+      /OtpCode_one_pending_per_phone_idx|UNIQUE constraint failed: OtpCode\.phone/i.test(value?.message ?? "");
+    if (isPendingPhoneConflict) {
+      return noStoreJson(
+        { error: "برای این شماره هم‌زمان کد دیگری ثبت شده است؛ آخرین کد پیامک‌شده را وارد کنید", code: "OTP_SEND_CONFLICT" },
+        { status: 409 },
+      );
+    }
+    throw error;
+  }
 
   // Deliver the OTP only after provider readiness has been proven.
   // On any delivery failure, consume the newly stored hash so an undelivered
   // code cannot remain usable. Never log the phone number or plaintext OTP.
   let smsResult: Awaited<ReturnType<typeof sendOtp>>;
   try {
-    smsResult = await sendOtp(phone, code);
+    smsResult = await sendOtp(deliveryPhone, code);
   } catch {
     await db.otpCode.updateMany({
       where: { phone, code: codeHash, consumed: false },
       data: { consumed: true },
     }).catch(() => undefined);
     console.error("[otp/send] SMS delivery threw; plaintext OTP and recipient were not logged");
-    return NextResponse.json(
+    return noStoreJson(
       { error: "ارسال پیامک ناموفق بود؛ کمی بعد دوباره تلاش کنید" },
       { status: 503, headers: { "Retry-After": "30" } }
     );
@@ -140,7 +176,7 @@ export async function POST(req: Request) {
       data: { consumed: true },
     }).catch(() => undefined);
     console.error("[otp/send] SMS delivery failed; provider details were withheld from logs");
-    return NextResponse.json(
+    return noStoreJson(
       { error: "ارسال پیامک ناموفق بود؛ کمی بعد دوباره تلاش کنید" },
       { status: 502, headers: { "Retry-After": "30" } }
     );
@@ -162,5 +198,5 @@ export async function POST(req: Request) {
       error: smsResult.error,
     };
   }
-  return NextResponse.json(response);
+  return noStoreJson(response);
 }

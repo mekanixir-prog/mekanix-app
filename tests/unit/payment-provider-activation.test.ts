@@ -48,7 +48,7 @@ describe("payment provider fail-closed activation boundary", () => {
     expect(result.authority).toMatch(/^sim_/);
   });
 
-  it("rejects selecting a real provider before sandbox certification and route wiring", async () => {
+  it("rejects selecting IDPay through the generic provider selector; only the guarded Zarinpal Sandbox routes are exposed", async () => {
     vi.stubEnv("NODE_ENV", "development");
     vi.stubEnv("PAYMENT_PROVIDER", "idpay");
     vi.stubEnv("IDPAY_API_KEY", "test-api-key");
@@ -58,7 +58,7 @@ describe("payment provider fail-closed activation boundary", () => {
       description: "Development test",
       callbackUrl: "https://mekanix.test/api/gateway/callback",
       orderId: "order-4",
-    })).rejects.toThrow("not enabled yet");
+    })).rejects.toThrow("Generic provider selection remains simulator-only");
   });
 
   it("never reports live readiness while the authoritative route integration is absent", async () => {

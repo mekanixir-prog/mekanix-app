@@ -1,3 +1,4 @@
+import { withNoStore } from "@/lib/no-store";
 import { NextResponse } from "next/server";
 import { getDbForLib } from "@/lib/db-access";
 import {
@@ -8,7 +9,7 @@ import {
 } from "@/lib/admin-auth";
 import { writeAuditLog } from "@/lib/admin-api";
 
-export async function POST(req: Request) {
+async function POSTHandler(req: Request) {
   const hasCookie = Boolean(getAdminCookieToken(req));
   if (hasCookie && !isSameOriginRequest(req)) {
     return NextResponse.json({ error: "درخواست از مبدأ نامعتبر است" }, { status: 403 });
@@ -37,3 +38,6 @@ export async function POST(req: Request) {
   clearAdminSessionCookie(response, req);
   return response;
 }
+
+
+export const POST = withNoStore(POSTHandler);

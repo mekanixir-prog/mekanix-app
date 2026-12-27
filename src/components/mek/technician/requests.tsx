@@ -130,8 +130,8 @@ function RequestCard({ job, userLat, userLng, acting, onAccept, onReject, onOpen
           <p className="mt-0.5 text-xs text-muted-foreground line-clamp-2">{job.request.description}</p>
         </button>
         <div className="shrink-0 text-right">
-          <p className="font-display text-lg font-bold text-amber">{money(Number(job.technician.hourlyRate) * 1.5)}</p>
-          <p className="text-[10px] text-muted-foreground">{t("tech.requests.estPayout")}</p>
+          <p className="font-display text-lg font-bold text-muted-foreground">—</p>
+          <p className="max-w-[120px] text-[10px] text-muted-foreground">{t("tech.requests.payoutPending")}</p>
         </div>
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted-foreground">

@@ -20,31 +20,13 @@ export const RATE_LIMITS = {
   OTP_VERIFY: { max: 5, windowMs: 60_000 },       // 5 per minute
   PAYMENT: { max: 5, windowMs: 60_000 },           // 5 per minute
   WITHDRAW: { max: 3, windowMs: 3_600_000 },       // 3 per hour
+  MECHANIC_APPLICATION: { max: 3, windowMs: 3_600_000 }, // 3 applications per hour per client IP
   API_DEFAULT: { max: 60, windowMs: 60_000 },      // 60 per minute
 } as const;
 
 // ──────────── Client ID extraction ────────────
 
-export function getClientId(req: Request, userId?: string): string {
-  if (userId) return userId;
-
-  // Cloudflare overwrites CF-Connecting-IP with the actual visitor address.
-  // Never prefer the first X-Forwarded-For entry: clients can supply a forged
-  // prefix and proxies append their observed address later in the chain.
-  const cloudflareIp = req.headers.get("cf-connecting-ip")?.trim();
-  if (cloudflareIp) return cloudflareIp;
-
-  // For non-Cloudflare reverse proxies, the right-most entry is the closest
-  // trusted hop (and is the value appended by the proxy).
-  const forwarded = req.headers.get("x-forwarded-for");
-  if (forwarded) {
-    const entries = forwarded.split(",").map((value) => value.trim()).filter(Boolean);
-    const rightMost = entries[entries.length - 1];
-    if (rightMost) return rightMost;
-  }
-
-  return "anonymous";
-}
+export { getClientId } from "./client-ip";
 
 // ──────────── In-memory store (fast path) ────────────
 // Used when D1 is not available (dev mode without DB) — single-instance only.

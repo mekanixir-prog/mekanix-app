@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/api-helpers";
+import { withNoStore } from "@/lib/no-store";
 import { revokeSession } from "@/lib/auth";
 
 // POST /api/auth/logout
@@ -16,7 +17,7 @@ import { revokeSession } from "@/lib/auth";
 // `mekanix-token` cookie (matching `getSessionFromRequest`). The token is
 // extracted the same way so we can hash it and find the Session DB row.
 
-export async function POST(req: Request) {
+async function POSTHandler(req: Request) {
   // 1. Authenticate the request (also applies default API rate limit).
   //    `requireAuth` from `@/lib/api-helpers` returns either the Session
   //    or a NextResponse(401/429) — we pass 401/429 straight through.
@@ -48,3 +49,6 @@ export async function POST(req: Request) {
   response.cookies.delete("mekanix-token");
   return response;
 }
+
+
+export const POST = withNoStore(POSTHandler);

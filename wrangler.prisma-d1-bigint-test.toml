@@ -1,0 +1,9 @@
+name = "mekanix-prisma-d1-bigint-test"
+main = "workers/prisma-d1-bigint-test/index.ts"
+compatibility_date = "2026-10-30"
+compatibility_flags = ["nodejs_compat"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "mekanix-prisma-d1-bigint-test"
+database_id = "00000000-0000-0000-0000-000000000276"

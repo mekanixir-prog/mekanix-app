@@ -19,7 +19,8 @@ import { z } from "zod";
 export const careBookingSchema = z.object({
   vehicleId: z.string({ error: "خودرو الزامی است" }).min(1, "خودرو الزامی است"),
   packageId: z.string().min(1).optional(),
-  serviceType: z.string().max(100).optional(),
+  serviceType: z.enum(["periodic"]).default("periodic"),
+  expectedPricingVersion: z.string({ error: "نسخه نرخ‌نامه الزامی است" }).min(1).max(64),
   location: z.string({ error: "محل الزامی است" }).min(1, "محل الزامی است").max(300, "محل بیش از حد طولانی است"),
   lat: z.number({ error: "عرض جغرافیایی باید عدد باشد" }).min(-90, "عرض جغرافیایی نامعتبر است").max(90, "عرض جغرافیایی نامعتبر است").optional(),
   lng: z.number({ error: "طول جغرافیایی باید عدد باشد" }).min(-180, "طول جغرافیایی نامعتبر است").max(180, "طول جغرافیایی نامعتبر است").optional(),
@@ -58,27 +59,27 @@ export type FindingCreateInput = z.infer<typeof findingCreateSchema>;
 // POST /api/care/bookings/[id]/extra-proposal
 export const extraProposalSchema = z.object({
   // Either reference an existing finding, or inline a new finding payload:
-  findingId: z.string().min(1).optional(),
+  findingId: z.string().min(1).max(128).optional(),
   finding: z
     .object({
-      category: z.string().min(1).max(100).optional(),
-      title: z.string().min(1).max(200),
+      category: z.string().min(1).max(64).optional(),
+      title: z.string().min(1).max(160),
       description: z.string().max(2000).optional(),
-      severity: z.enum(["LOW", "MEDIUM", "HIGH", "CRITICAL"]).optional(),
+      severity: z.enum(["INFO", "LOW", "MEDIUM", "HIGH", "CRITICAL"]).optional(),
     })
     .optional(),
-  // Proposed item / cost:
-  proposedItem: z.string().min(1, "شرح پیشنهاد الزامی است").max(200),
+  // All proposal money inputs are safe integer Iranian Rial (IRR).
+  proposedItem: z.string().min(1, "شرح پیشنهاد الزامی است").max(160),
   description: z.string().max(2000).optional(),
-  partName: z.string().max(200).optional(),
-  partBrand: z.string().max(100).optional(),
-  partNumber: z.string().max(100).optional(),
-  partType: z.enum(["OEM", "AFTERMARKET", "USED", "GENERIC"]).optional(),
-  quantity: z.number().int().min(1).max(999).optional(),
-  partPrice: z.number().min(0).max(10_000_000).optional(),
-  laborPrice: z.number().min(0).max(10_000_000).optional(),
+  partName: z.string().max(160).optional(),
+  partBrand: z.string().max(120).optional(),
+  partNumber: z.string().max(120).optional(),
+  partType: z.enum(["OEM", "AFTERMARKET", "ALTERNATIVE"]).optional(),
+  quantity: z.number().int().min(1).max(100).optional(),
+  partPrice: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
+  laborPrice: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
   imageUrl: z.string().url().max(2048).optional(),
-  technicianNote: z.string().max(2000).optional(),
+  technicianNote: z.string().max(1000).optional(),
 });
 
 export type ExtraProposalInput = z.infer<typeof extraProposalSchema>;

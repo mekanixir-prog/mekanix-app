@@ -2,8 +2,11 @@ import { PARTICIPANT_USER_SELECT } from "@/lib/user-select";
 import { NextResponse } from "next/server";
 import { getDbForLib } from "@/lib/db-access";
 import { requireAuth } from "@/lib/api-helpers";
+import { withNoStore } from "@/lib/no-store";
 import { getCustomerFromSession, getTechnicianFromSession } from "@/lib/auth";
 import { wantsLite, liteResponse } from "@/lib/lite-response";
+import { maskJobFinancialData } from "@/lib/money/financial-read-mask";
+import { findLegacyPrepayEvidenceJobIds } from "@/lib/prepay-reconciliation";
 
 const include = {
   request: { include: { customer: { include: { user: { select: PARTICIPANT_USER_SELECT } } }, vehicle: true } },
@@ -16,9 +19,13 @@ const include = {
   tracking: { orderBy: { ts: "asc" } },
 } as const;
 
-export async function GET(req: Request) {
+async function GETHandler(req: Request) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
+
+  if (!["CUSTOMER", "TECHNICIAN", "ADMIN"].includes(session.role)) {
+    return NextResponse.json({ error: "دسترسی مجاز نیست" }, { status: 403 });
+  }
 
   const url = new URL(req.url);
   const status = url.searchParams.get("status");
@@ -45,5 +52,13 @@ export async function GET(req: Request) {
     include,
   });
   const lite = wantsLite(req);
-  return NextResponse.json(liteResponse(list, lite));
+  const prepayEvidenceJobIds = await findLegacyPrepayEvidenceJobIds(db, list);
+  const maskedList = list.map((job) => maskJobFinancialData(
+    job as unknown as Record<string, unknown>,
+    prepayEvidenceJobIds.has(job.id),
+  ));
+  return NextResponse.json(liteResponse(maskedList, lite));
 }
+
+
+export const GET = withNoStore(GETHandler);

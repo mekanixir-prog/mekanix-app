@@ -2,9 +2,12 @@ import { PARTICIPANT_USER_SELECT } from "@/lib/user-select";
 import { NextResponse } from "next/server";
 import { getDbForLib } from "@/lib/db-access";
 import { requireAuth } from "@/lib/api-helpers";
+import { withNoStore } from "@/lib/no-store";
+import { maskJobFinancialData } from "@/lib/money/financial-read-mask";
 import { requireJobParticipant, getTechnicianFromSession } from "@/lib/auth";
+import { findLegacyPrepayEvidenceJobIds } from "@/lib/prepay-reconciliation";
 
-export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
+async function PATCHHandler(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
 
@@ -70,5 +73,14 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       tracking: true,
     },
   });
-  return NextResponse.json(fresh);
+  const prepayEvidenceJobIds = fresh
+    ? await findLegacyPrepayEvidenceJobIds(db, [fresh])
+    : new Set<string>();
+  return NextResponse.json(maskJobFinancialData(
+    fresh as unknown as Record<string, unknown>,
+    fresh ? prepayEvidenceJobIds.has(fresh.id) : false,
+  ));
 }
+
+
+export const PATCH = withNoStore(PATCHHandler);

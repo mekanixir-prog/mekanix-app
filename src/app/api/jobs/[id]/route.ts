@@ -2,7 +2,10 @@ import { PARTICIPANT_USER_SELECT } from "@/lib/user-select";
 import { NextResponse } from "next/server";
 import { getDbForLib } from "@/lib/db-access";
 import { requireAuth } from "@/lib/api-helpers";
+import { withNoStore } from "@/lib/no-store";
 import { requireJobParticipant } from "@/lib/auth";
+import { maskJobFinancialData } from "@/lib/money/financial-read-mask";
+import { findLegacyPrepayEvidenceJobIds } from "@/lib/prepay-reconciliation";
 
 const include = {
   request: { include: { customer: { include: { user: { select: PARTICIPANT_USER_SELECT } } }, vehicle: true } },
@@ -15,7 +18,7 @@ const include = {
   tracking: { orderBy: { ts: "asc" } },
 } as const;
 
-export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
+async function GETHandler(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
 
@@ -26,5 +29,12 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   const db = await getDbForLib();
   const job = await db.job.findUnique({ where: { id }, include });
   if (!job) return NextResponse.json({ error: "Not found" }, { status: 404 });
-  return NextResponse.json(job);
+  const prepayEvidenceJobIds = await findLegacyPrepayEvidenceJobIds(db, [job]);
+  return NextResponse.json(maskJobFinancialData(
+    job as unknown as Record<string, unknown>,
+    prepayEvidenceJobIds.has(job.id),
+  ));
 }
+
+
+export const GET = withNoStore(GETHandler);

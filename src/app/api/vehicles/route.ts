@@ -2,10 +2,11 @@ import { PARTICIPANT_USER_SELECT } from "@/lib/user-select";
 import { NextResponse } from "next/server";
 import { getDbForLib } from "@/lib/db-access";
 import { requireAuth, validateBody } from "@/lib/api-helpers";
+import { withNoStore } from "@/lib/no-store";
 import { getCustomerFromSession, sanitizeInput, ALLOWED_FIELDS } from "@/lib/auth";
 import { vehicleCreateSchema } from "@/lib/schemas";
 
-export async function GET(req: Request) {
+async function GETHandler(req: Request) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
 
@@ -34,7 +35,7 @@ export async function GET(req: Request) {
   return NextResponse.json(vehicles);
 }
 
-export async function POST(req: Request) {
+async function POSTHandler(req: Request) {
   const session = await requireAuth(req);
   if (session instanceof NextResponse) return session;
 
@@ -65,3 +66,7 @@ export async function POST(req: Request) {
   });
   return NextResponse.json(vehicle);
 }
+
+
+export const GET = withNoStore(GETHandler);
+export const POST = withNoStore(POSTHandler);

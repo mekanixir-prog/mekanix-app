@@ -55,6 +55,7 @@ model User {
   mechanicApplication MechanicApplication?
   vipSubscriptions    UserVipSubscription[]
   gatewayLogs         PaymentGatewayLog[]
+  paymentAttempts     PaymentAttempt[]
   supportTickets      SupportTicket[]
   referralsMade       Referral[]            @relation("referralsMade")
   referralsReceived   Referral[]            @relation("referralsReceived")
@@ -119,6 +120,9 @@ model Customer {
 
   vehicles        Vehicle[]
   serviceRequests ServiceRequest[]
+  paymentReceipts PaymentReceipt[]
+  customerAdvances CustomerAdvance[]
+  billingCases BillingCase[]
 }
 
 // ───────────────────────── Technician ─────────────────────────
@@ -319,6 +323,7 @@ model Job {
   diagnosisRecords   Diagnosis[]
   parts              Part[]
   invoice            Invoice?
+  billingCase        BillingCase?
   messages           Message[]
   reviews            Review[]            @relation("revJob")
   tracking           TrackingEvent[]
@@ -389,18 +394,47 @@ model Invoice {
   laborTotal Decimal       @default(0)
   partsTotal Decimal       @default(0)
   travelFee  Decimal       @default(0)
+  inspectionFee Decimal       @default(0)
+  emergencyFee  Decimal       @default(0)
   subtotal   Decimal       @default(0)
   taxRate    Decimal       @default(0.09)
   taxTotal   Decimal       @default(0)
   discount   Decimal       @default(0)
   total      Decimal       @default(0)
   currency   String        @default("IRR")
+  pricingVersion String?
+  commercialPolicyVersion Int?
+  commercialPolicySnapshot String?
   notes      String?
   status     InvoiceStatus @default(DRAFT)
   createdAt  DateTime      @default(now())
   updatedAt  DateTime      @updatedAt
 
   payment Payment?
+  billingCase BillingCase?
+  paymentReceipts PaymentReceipt[]
+  paymentAttempts PaymentAttempt[]
+  invoicePaymentApplications InvoicePaymentApplication[]
+  advanceApplications AdvanceApplication[]
+}
+
+model BillingCase {
+  id          String    @id @default(cuid())
+  jobId       String    @unique
+  job         Job       @relation(fields: [jobId], references: [id], onDelete: Restrict)
+  customerId  String
+  customer    Customer  @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  invoiceId   String?   @unique
+  invoice     Invoice?  @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  status      String    @default("OPEN")
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @default(now()) @updatedAt
+
+  paymentReceipts  PaymentReceipt[]
+  paymentAttempts  PaymentAttempt[]
+  customerAdvances CustomerAdvance[]
+
+  @@index([customerId, status, createdAt])
 }
 
 enum InvoiceStatus {
@@ -434,6 +468,11 @@ enum PaymentStatus {
   SUCCEEDED
   FAILED
   REFUNDED
+}
+
+enum ReceiptPurpose {
+  INVOICE_PAYMENT
+  CUSTOMER_ADVANCE
 }
 
 // ───────────────────────── Reviews ─────────────────────────
@@ -526,6 +565,9 @@ model OtpCode {
   userId    String?
   user      User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  // Raw SQLite/D1 + PostgreSQL migrations maintain the partial unique index
+  // OtpCode_one_pending_per_phone_idx (phone WHERE consumed = false).
+  // Prisma schema syntax cannot express this partial unique constraint.
   @@index([phone, createdAt])
 }
 
@@ -537,7 +579,7 @@ model MechanicApplication {
   id              String            @id @default(cuid())
   code            String            @unique
   fullName        String
-  phone           String
+  phone           String            @unique
   email           String?
   city            String?
   experienceYears Int               @default(0)
@@ -558,6 +600,8 @@ model MechanicApplication {
 
 enum ApplicationStatus {
   PENDING
+  APPROVING
+  REJECTING
   APPROVED
   REJECTED
   ON_HOLD
@@ -844,6 +888,12 @@ enum GatewayStatus {
 
 model PaymentGatewayLog {
   financialUnitStatus String   @default("UNVERIFIED")
+  // Server-owned target for purpose-specific gateway attempts (currently VIP plan).
+  targetPlanId String?
+  // Immutable purchase-time entitlement snapshot; null only for legacy attempts.
+  targetPlanDurationDays Int?
+  // Client-generated retry key; globally unique to prevent duplicate attempts.
+  idempotencyKey String? @unique
   id              String        @id @default(cuid())
   code            String        @unique // PG-...
   userId          String?
@@ -864,6 +914,162 @@ model PaymentGatewayLog {
 
   @@index([userId, status])
   @@index([status])
+
+  receipt PaymentReceipt?
+}
+
+// ───────────────────────── Verified receipts & customer advances ─────────────────────────
+// Only provider-verified receipts are persisted here. Failed/pending attempts
+// remain in PaymentGatewayLog; callback payloads are not stored as receipt proof.
+// Amounts are integer IRR. Applications/refunds are append-only business records;
+// balances are derived from their sums, never trusted from a mutable cached field.
+
+model PaymentAttempt {
+  id                       String   @id @default(cuid())
+  orderId                  String   @unique
+  idempotencyKey           String   @unique
+  requestFingerprint       String
+  payerUserId              String
+  payer                    User     @relation(fields: [payerUserId], references: [id], onDelete: Restrict)
+  billingCaseId            String
+  billingCase              BillingCase @relation(fields: [billingCaseId], references: [id], onDelete: Restrict)
+  invoiceId                String?
+  invoice                  Invoice? @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  // Unique nullable slot serializes concurrent active payment attempts per invoice.
+  activeInvoiceId          String?  @unique
+  purpose                  ReceiptPurpose
+  provider                 String   @default("ZARINPAL")
+  status                   String   @default("CREATED")
+  amountIrr                BigInt
+  currency                 String   @default("IRR")
+  financialUnitStatus      String   @default("VERIFIED_IRR")
+  providerAuthority        String?  @unique
+  providerReferenceId      String?
+  verificationEvidenceHash String?
+  expiresAt                DateTime
+  callbackReceivedAt      DateTime?
+  verifiedAt               DateTime?
+  failureCode              String?
+  createdAt                DateTime @default(now())
+  updatedAt                DateTime @updatedAt
+  receipt                  PaymentReceipt?
+
+  @@unique([provider, providerReferenceId])
+  @@index([payerUserId, status, createdAt])
+  @@index([billingCaseId, createdAt])
+  @@index([invoiceId, status, createdAt])
+}
+
+model PaymentReceipt {
+  id                       String        @id @default(cuid())
+  customerId               String
+  customer                 Customer      @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  billingCaseId            String
+  billingCase              BillingCase   @relation(fields: [billingCaseId], references: [id], onDelete: Restrict)
+  invoiceId                String?
+  invoice                  Invoice?      @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  gatewayLogId             String?       @unique
+  gatewayLog               PaymentGatewayLog? @relation(fields: [gatewayLogId], references: [id], onDelete: Restrict)
+  paymentAttemptId         String?       @unique
+  paymentAttempt           PaymentAttempt? @relation(fields: [paymentAttemptId], references: [id], onDelete: Restrict)
+  purpose                  ReceiptPurpose
+  provider                 String
+  providerReceiptId        String
+  sourceEventKey           String        @unique
+  amountIrr                BigInt
+  currency                 String        @default("IRR")
+  verificationEvidenceHash String
+  verifiedAt               DateTime
+  createdAt                DateTime      @default(now())
+
+  customerAdvance          CustomerAdvance?
+  invoiceApplications      InvoicePaymentApplication[]
+
+  @@unique([provider, providerReceiptId])
+  @@index([customerId, createdAt])
+  @@index([billingCaseId, createdAt])
+  @@index([invoiceId, purpose, createdAt])
+}
+
+model CustomerAdvance {
+  id           String        @id @default(cuid())
+  receiptId    String        @unique
+  receipt      PaymentReceipt @relation(fields: [receiptId], references: [id], onDelete: Restrict)
+  customerId   String
+  customer     Customer      @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  billingCaseId String
+  billingCase  BillingCase   @relation(fields: [billingCaseId], references: [id], onDelete: Restrict)
+  createdAt    DateTime      @default(now())
+
+  applications AdvanceApplication[]
+  refunds      AdvanceRefund[]
+
+  @@index([customerId, createdAt])
+  @@index([billingCaseId, createdAt])
+}
+
+model InvoicePaymentApplication {
+  id             String        @id @default(cuid())
+  receiptId      String
+  receipt        PaymentReceipt @relation(fields: [receiptId], references: [id], onDelete: Restrict)
+  invoiceId      String
+  invoice        Invoice       @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  amountIrr      BigInt
+  idempotencyKey String        @unique
+  createdAt      DateTime      @default(now())
+
+  @@index([receiptId, createdAt])
+  @@index([invoiceId, createdAt])
+}
+
+model AdvanceApplication {
+  id             String        @id @default(cuid())
+  advanceId      String
+  advance        CustomerAdvance @relation(fields: [advanceId], references: [id], onDelete: Restrict)
+  invoiceId      String
+  invoice        Invoice       @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  amountIrr      BigInt
+  idempotencyKey String        @unique
+  createdAt      DateTime      @default(now())
+
+  @@index([advanceId, createdAt])
+  @@index([invoiceId, createdAt])
+}
+
+model AdvanceRefund {
+  id                       String        @id @default(cuid())
+  advanceId                String
+  advance                  CustomerAdvance @relation(fields: [advanceId], references: [id], onDelete: Restrict)
+  amountIrr                BigInt
+  provider                 String?
+  providerRefundId         String?
+  idempotencyKey           String        @unique
+  confirmationEvidenceHash String
+  confirmedAt              DateTime
+  createdAt                DateTime      @default(now())
+
+  @@unique([provider, providerRefundId])
+  @@index([advanceId, confirmedAt])
+}
+
+model PaymentOutboxEvent {
+  id             String   @id @default(cuid())
+  eventType      String
+  aggregateType  String
+  aggregateId    String
+  payload        String   // JSON snapshot; never store card secrets or OTPs
+  idempotencyKey String   @unique
+  status         String   @default("PENDING") // PENDING | PROCESSING | PROCESSED | DEAD
+  attempts       Int      @default(0)
+  availableAt    DateTime @default(now())
+  lockedAt       DateTime?
+  processedAt    DateTime?
+  lastError      String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([status, availableAt])
+  @@index([aggregateType, aggregateId, createdAt])
 }
 
 // ───────────────────────── Platform Settings ─────────────────────────
@@ -1008,7 +1214,7 @@ model WalletLedger {
   id              String   @id @default(cuid())
   walletId        String
   wallet          Wallet   @relation(fields: [walletId], references: [id], onDelete: Cascade)
-  type            String   // CREDIT | DEBIT | HOLD | RELEASE | REFUND | COMMISSION | WITHDRAWAL
+  type            String   // CREDIT | DEBIT | HOLD | RELEASE | REFUND | COMMISSION | WITHDRAWAL | PAYOUT (zero-delta settlement audit event)
   amount          Decimal    @default(0)
   balanceBefore   Decimal    @default(0)
   balanceAfter    Decimal    @default(0)
@@ -1259,6 +1465,8 @@ model PricingSnapshot {
   bookingId       String?  @unique
   servicePrice    Decimal    @default(0)
   visitPrice      Decimal    @default(0)
+  inspectionPrice Decimal  @default(0)
+  emergencyPrice  Decimal  @default(0)
   laborPrice      Decimal    @default(0)
   partsPrice      Decimal    @default(0)
   discount        Decimal    @default(0)

@@ -1,0 +1,20 @@
+// Isolated schema used only to verify PrismaD1 BigInt round-trips on Wrangler local D1.
+// This is NOT part of the application schema and has no migration relationship.
+generator client {
+  provider   = "prisma-client-js"
+  output     = "../workers/prisma-d1-bigint-test/generated"
+  engineType = "client"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model PrismaD1BigIntProbe {
+  id             String @id
+  amountIrr      BigInt
+  idempotencyKey String @unique
+
+  @@map("PrismaD1BigIntProbe")
+}

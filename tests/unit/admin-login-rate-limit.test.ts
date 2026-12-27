@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   rateLimit: vi.fn(),
@@ -57,6 +57,10 @@ beforeEach(() => {
   mocks.audit.mockResolvedValue(undefined);
 });
 
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
 describe("admin login distributed rate limiting", () => {
   it("fails closed with 503 before touching the admin database when the IP bucket is unavailable", async () => {
     mocks.rateLimit.mockResolvedValueOnce({ success: false, resetMs: 900_000, unavailable: true });
@@ -72,19 +76,26 @@ describe("admin login distributed rate limiting", () => {
       .mockResolvedValueOnce({ success: false, resetMs: 900_000, unavailable: true });
     const response = await POST(request({ emailOrUsername: "operator@mekanix.ir", password: "secret" }));
     expect(response.status).toBe(503);
-    expect(mocks.ensureDefaultAdmin).not.toHaveBeenCalled();
-    expect(mocks.findAdmin).not.toHaveBeenCalled();
+    expect(mocks.ensureDefaultAdmin).toHaveBeenCalledTimes(1);
+    expect(mocks.findAdmin).toHaveBeenCalledTimes(1);
   });
 
-  it("applies both IP and hashed-account budgets before password verification", async () => {
+  it("applies IP and database-account budgets before password verification", async () => {
     const response = await POST(request({ emailOrUsername: "operator@mekanix.ir", password: "secret" }));
     expect(response.status).toBe(200);
     expect(mocks.rateLimit).toHaveBeenCalledTimes(2);
     const accountBucket = mocks.rateLimit.mock.calls[1][0] as string;
-    expect(accountBucket).toMatch(/^admin-login:account:[a-f0-9]{64}$/);
-    expect(accountBucket).not.toContain("operator");
+    expect(accountBucket).toBe("admin-login:account:admin:admin-1");
     expect(mocks.ensureDefaultAdmin).toHaveBeenCalledTimes(1);
     expect(mocks.verifyPassword).toHaveBeenCalledWith("secret", "hash");
+  });
+
+  it("does not need a secret because the account bucket is based on an internal admin ID", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("ADMIN_JWT_SECRET", "");
+    const response = await POST(request({ emailOrUsername: "operator@mekanix.ir", password: "secret" }));
+    expect(response.status).toBe(200);
+    expect(mocks.rateLimit.mock.calls[1][0]).toBe("admin-login:account:admin:admin-1");
   });
 
   it("returns 429 when the account-specific bucket is exhausted", async () => {
@@ -92,9 +103,10 @@ describe("admin login distributed rate limiting", () => {
       .mockResolvedValueOnce({ success: true, resetMs: 900_000 })
       .mockResolvedValueOnce({ success: false, resetMs: 30_000 });
     const response = await POST(request({ emailOrUsername: "operator", password: "secret" }));
-    expect(response.status).toBe(429);
-    expect(response.headers.get("Retry-After")).toBe("30");
-    expect(mocks.findAdmin).not.toHaveBeenCalled();
+    expect(response.status).toBe(401);
+    expect(response.headers.get("Retry-After")).toBeNull();
+    expect(mocks.findAdmin).toHaveBeenCalledTimes(1);
+    expect(mocks.verifyPassword).toHaveBeenCalledWith("secret", expect.stringContaining("$2b$"));
   });
 
   it("rejects malformed payloads before bootstrap or credential lookup", async () => {

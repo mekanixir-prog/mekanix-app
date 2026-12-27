@@ -1,12 +1,28 @@
 import { NextResponse } from "next/server";
 import { getDbForLib } from "@/lib/db-access";
 import { getSessionFromRequest } from "@/lib/auth";
+import { maskTechnicianFinancialData } from "@/lib/money/financial-read-mask";
 
 const TECHNICIAN_INCLUDE = {
   specialties: true,
   certifications: true,
   serviceAreas: true,
 } as const;
+
+function noStoreJson(body: unknown, init?: ResponseInit) {
+  const headers = new Headers(init?.headers);
+  headers.set("Cache-Control", "no-store");
+  return NextResponse.json(body, { ...init, headers });
+}
+
+function maskSessionFinancialData<T extends { technician?: unknown }>(user: T): T {
+  const technician = user.technician;
+  if (!technician || typeof technician !== "object") return user;
+  return {
+    ...user,
+    technician: maskTechnicianFinancialData(technician as Record<string, unknown>),
+  };
+}
 
 // Safe user select — NEVER expose password
 const SAFE_USER_SELECT = {
@@ -29,7 +45,7 @@ const SAFE_USER_SELECT = {
 export async function POST(req: Request) {
   const session = await getSessionFromRequest(req);
   if (!session) {
-    return NextResponse.json({ error: "احراز هویت نشده" }, { status: 401 });
+    return noStoreJson({ error: "احراز هویت نشده" }, { status: 401 });
   }
 
   const db = await getDbForLib();
@@ -43,7 +59,7 @@ export async function POST(req: Request) {
   });
 
   if (!user) {
-    return NextResponse.json({ error: "کاربر یافت نشد" }, { status: 404 });
+    return noStoreJson({ error: "کاربر یافت نشد" }, { status: 404 });
   }
 
   // Ensure customer record exists (for users created before customer profile was required)
@@ -59,18 +75,18 @@ export async function POST(req: Request) {
           technician: { include: TECHNICIAN_INCLUDE },
         },
       });
-      if (fresh) return NextResponse.json({ user: fresh });
+      if (fresh) return noStoreJson({ user: maskSessionFinancialData(fresh) });
     } catch {}
   }
 
-  return NextResponse.json({ user });
+  return noStoreJson({ user: maskSessionFinancialData(user) });
 }
 
 // GET also requires JWT
 export async function GET(req: Request) {
   const session = await getSessionFromRequest(req);
   if (!session) {
-    return NextResponse.json({ error: "احراز هویت نشده" }, { status: 401 });
+    return noStoreJson({ error: "احراز هویت نشده" }, { status: 401 });
   }
 
   const db = await getDbForLib();
@@ -84,8 +100,8 @@ export async function GET(req: Request) {
   });
 
   if (!user) {
-    return NextResponse.json({ error: "کاربر یافت نشد" }, { status: 404 });
+    return noStoreJson({ error: "کاربر یافت نشد" }, { status: 404 });
   }
 
-  return NextResponse.json({ user });
+  return noStoreJson({ user: maskSessionFinancialData(user) });
 }

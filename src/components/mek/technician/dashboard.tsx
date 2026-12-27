@@ -6,7 +6,7 @@ import {
 } from "lucide-react";
 import type { DemoUser } from "@/lib/use-active-user";
 import { useApp } from "@/lib/store";
-import { api, type Job, type Payment } from "@/lib/api";
+import { api, type Job } from "@/lib/api";
 import { StatCard, SectionHeader, EmptyState } from "@/components/mek/shared/primitives";
 import { StatusBadge, UrgencyBadge } from "@/components/mek/shared/status-badge";
 import { MekIcon, iconForMachineType } from "@/components/mek/shared/icons";
@@ -18,39 +18,40 @@ import { toast } from "sonner";
 
 export function TechnicianDashboard({ user }: { user: DemoUser }) {
   const { go } = useApp();
-  const { t, isFa, money } = useT();
+  const { t, isFa } = useT();
   const [jobs, setJobs] = useState<Job[] | null>(null);
   const [online, setOnline] = useState(user.technician?.status === "ONLINE");
-  const [todayEarnings, setTodayEarnings] = useState(0);
-  const [weekEarnings, setWeekEarnings] = useState(0);
+  const busy = user.technician?.status === "ON_JOB";
 
   useEffect(() => {
     if (!user.technician) return;
-    api.listJobs({ technicianId: user.technician.id }).then((list) => {
-      setJobs(list);
-      const active = list.filter((j) => ["ACCEPTED", "EN_ROUTE", "ARRIVED", "DIAGNOSING", "REPAIRING", "WAITING_APPROVAL"].includes(j.status));
-      // mock today/week earnings from completed jobs
-      const completed = list.filter((j) => j.status === "COMPLETED");
-      const today = completed.slice(0, 2).reduce((s, j) => s + (j.invoice?.total != null ? Number(j.invoice.total) : 0), 0);
-      const week = completed.reduce((s, j) => s + (j.invoice?.total != null ? Number(j.invoice.total) : 0), 0);
-      setTodayEarnings(today);
-      setWeekEarnings(week);
-    }).catch(() => setJobs([]));
+    api.listJobs({ technicianId: user.technician.id })
+      .then(setJobs)
+      .catch(() => setJobs([]));
   }, [user]);
 
   const toggleOnline = async () => {
     const next = !online;
-    setOnline(next);
     try {
-      await fetch(`/api/technicians/${user.technician!.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status: next ? "ONLINE" : "OFFLINE", availableNow: next }),
-      });
+      let location: { lat: number; lng: number } | undefined;
+      if (next) {
+        if (!navigator.geolocation) throw new Error(t("tech.dashboard.locationRequired"));
+        location = await new Promise((resolve, reject) => {
+          navigator.geolocation.getCurrentPosition(
+            (position) => resolve({
+              lat: position.coords.latitude,
+              lng: position.coords.longitude,
+            }),
+            () => reject(new Error(t("tech.dashboard.locationRequired"))),
+            { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 }
+          );
+        });
+      }
+      await api.updateTechnicianAvailability(user.technician!.id, next, location);
+      setOnline(next);
       toast.success(next ? t("tech.dashboard.onlineNow") : t("tech.dashboard.offlineNow"));
-    } catch {
-      setOnline(!next);
-      toast.error(t("tech.dashboard.statusUpdateFail"));
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t("tech.dashboard.statusUpdateFail"));
     }
   };
 
@@ -65,27 +66,27 @@ export function TechnicianDashboard({ user }: { user: DemoUser }) {
         <div className="relative flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="relative">
-              <div className={`grid size-11 place-items-center rounded-xl border ${online ? "border-emerald-glow/40 bg-emerald-glow/10" : "border-border bg-muted"}`}>
-                <CircleDot className={`size-5 ${online ? "text-emerald-glow" : "text-muted-foreground"}`} />
+              <div className={`grid size-11 place-items-center rounded-xl border ${online ? "border-emerald-glow/40 bg-emerald-glow/10" : busy ? "border-amber/40 bg-amber/10" : "border-border bg-muted"}`}>
+                <CircleDot className={`size-5 ${online ? "text-emerald-glow" : busy ? "text-amber" : "text-muted-foreground"}`} />
               </div>
               {online && <span className="absolute -bottom-0.5 -right-0.5 size-3 rounded-full border-2 border-card bg-emerald-glow mk-status-pulse" />}
             </div>
             <div>
-              <p className="font-display text-sm font-semibold">{online ? t("tech.dashboard.youOnline") : t("tech.dashboard.youOffline")}</p>
-              <p className="text-[11px] text-muted-foreground">{online ? t("tech.dashboard.receivingJobs") : t("tech.dashboard.toggleOn")}</p>
+              <p className="font-display text-sm font-semibold">{busy ? t("tech.dashboard.onJob") : online ? t("tech.dashboard.youOnline") : t("tech.dashboard.youOffline")}</p>
+              <p className="text-[11px] text-muted-foreground">{busy ? t("tech.dashboard.finishCurrentJob") : online ? t("tech.dashboard.receivingJobs") : t("tech.dashboard.toggleOn")}</p>
             </div>
           </div>
           <div className="flex items-center gap-2">
-            <span className="text-xs text-muted-foreground">{online ? t("common.online") : t("common.offline")}</span>
-            <Switch checked={online} onCheckedChange={toggleOnline} />
+            <span className="text-xs text-muted-foreground">{busy ? t("tech.dashboard.onJob") : online ? t("common.online") : t("common.offline")}</span>
+            <Switch checked={online} onCheckedChange={toggleOnline} disabled={user.technician?.status === "ON_JOB"} />
           </div>
         </div>
       </div>
 
       {/* KPIs */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard label={t("tech.dashboard.today")} value={money(todayEarnings)} icon={Wallet} tone="amber" sub={t("tech.dashboard.earnings")} />
-        <StatCard label={t("tech.dashboard.thisWeek")} value={money(weekEarnings)} icon={TrendingUp} tone="emerald" sub={t("tech.dashboard.revenue")} />
+        <StatCard label={t("tech.dashboard.today")} value="—" icon={Wallet} tone="amber" sub={t("tech.dashboard.settlementPending")} />
+        <StatCard label={t("tech.dashboard.thisWeek")} value="—" icon={TrendingUp} tone="emerald" sub={t("tech.dashboard.settlementPending")} />
         <StatCard label={t("tech.dashboard.rating")} value={isFa ? toPersianDigits((user.technician?.rating ?? 0).toFixed(1)) : (user.technician?.rating ?? 0).toFixed(1)} icon={Star} tone="violet" sub={`${isFa ? toPersianDigits(user.technician?.reviewCount ?? 0) : user.technician?.reviewCount ?? 0} ${t("common.reviews")}`} />
         <StatCard label={t("tech.dashboard.completed")} value={isFa ? toPersianDigits(user.technician?.completedJobs ?? 0) : user.technician?.completedJobs ?? 0} icon={Zap} tone="blue" sub={t("tech.dashboard.lifetimeJobs")} />
       </div>
