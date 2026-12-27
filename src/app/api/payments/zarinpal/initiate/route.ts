@@ -2,11 +2,11 @@ import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/api-helpers";
 import { getDbForLib } from "@/lib/db-access";
 import { readIdempotencyKey, requestFingerprint } from "@/lib/idempotency";
-import { toSafeIntegerIrr } from "@/lib/money/provenance";
 import { getClientId, rateLimitAsync, RATE_LIMITS } from "@/lib/rate-limit";
 import { getZarinpalSandboxProvider } from "@/lib/payment-provider";
 import { isZarinpalSandboxEnabled } from "@/lib/zarinpal-sandbox-guard";
 import { inspectLegacyPrepayEvidence } from "@/lib/prepay-reconciliation";
+import { getInvoiceAmountDueSnapshot } from "@/lib/finance/invoice-amount-due";
 
 
 function json(body: unknown, status = 200) {
@@ -53,8 +53,6 @@ export async function POST(req: Request) {
   if (invoice.financialUnitStatus !== "VERIFIED_IRR" || invoice.currency !== "IRR") {
     return json({ error: "منشأ و واحد ریال فاکتور تأیید نشده است", code: "INVOICE_IRR_PROVENANCE_REQUIRED" }, 409);
   }
-  const amount = toSafeIntegerIrr(invoice.total);
-  if (amount === null || amount <= 0) return json({ error: "مبلغ فاکتور باید عدد صحیح مثبت و امن به ریال باشد", code: "INVOICE_AMOUNT_INVALID" }, 409);
   if (!["SENT", "APPROVED", "OVERDUE"].includes(invoice.status)) {
     return json({ error: "وضعیت فعلی فاکتور برای پرداخت مجاز نیست", code: "INVOICE_NOT_PAYABLE" }, 409);
   }
@@ -67,10 +65,6 @@ export async function POST(req: Request) {
     return json({ error: "پرونده مالی فاکتور با مالک آن تطبیق ندارد", code: "BILLING_CASE_MISMATCH" }, 409);
   }
 
-  // This route currently charges the immutable gross invoice total. Until the
-  // transactional amount-due service is implemented, any historical payment,
-  // customer advance, or invoice application makes the remaining balance
-  // ambiguous. Fail closed rather than charging the gross amount again.
   const legacyPrepayEvidence = await inspectLegacyPrepayEvidence(
     db,
     invoice.jobId,
@@ -84,25 +78,10 @@ export async function POST(req: Request) {
     }, 409);
   }
 
-  const [legacyPayment, invoicePaymentApplication, advanceApplication, customerAdvance] = await Promise.all([
-    db.payment.findUnique({
-      where: { invoiceId: invoice.id },
-      select: { id: true, status: true },
-    }),
-    db.invoicePaymentApplication.findFirst({
-      where: { invoiceId: invoice.id },
-      select: { id: true },
-    }),
-    db.advanceApplication.findFirst({
-      where: { invoiceId: invoice.id },
-      select: { id: true },
-    }),
-    db.customerAdvance.findFirst({
-      where: { billingCaseId: billingCase.id },
-      select: { id: true },
-    }),
-  ]);
-
+  const legacyPayment = await db.payment.findUnique({
+    where: { invoiceId: invoice.id },
+    select: { id: true, status: true },
+  });
   if (legacyPayment) {
     return json({
       error: "برای این فاکتور سابقه پرداخت قدیمی وجود دارد؛ تطبیق مالی پیش از دریافت مجدد الزامی است",
@@ -111,12 +90,43 @@ export async function POST(req: Request) {
     }, 409);
   }
 
-  if (invoicePaymentApplication || advanceApplication || customerAdvance) {
+  let amountDue;
+  try {
+    amountDue = await getInvoiceAmountDueSnapshot(db, invoice.id);
+  } catch (error) {
+    const code = error && typeof error === "object" && "code" in error &&
+      typeof (error as { code?: unknown }).code === "string"
+      ? (error as { code: string }).code
+      : "INVOICE_BALANCE_UNAVAILABLE";
     return json({
-      error: "برای این پرونده سابقه اعتبار یا اعمال پرداخت وجود دارد؛ محاسبه مانده قابل پرداخت هنوز فعال نیست",
-      code: "INVOICE_BALANCE_RECONCILIATION_REQUIRED",
+      error: "سوابق رسید و اعمال مالی فاکتور برای محاسبه مانده قابل پرداخت کامل و قابل تطبیق نیست",
+      code,
     }, 409);
   }
+  if (
+    amountDue.billingCaseId !== billingCase.id ||
+    amountDue.customerId !== billingCase.customerId
+  ) {
+    return json({ error: "مالکیت پرونده مالی با سوابق رسید و اعمال تطبیق ندارد", code: "BILLING_CASE_MISMATCH" }, 409);
+  }
+  if (amountDue.amountDueIrr <= 0) {
+    return json({
+      error: "مانده فاکتور با رسیدها و پیش‌پرداخت‌های اعمال‌شده پوشش داده شده است؛ ثبت تسویه نهایی هنوز انجام نشده است",
+      code: "INVOICE_BALANCE_ALREADY_COVERED",
+      amountDueIrr: 0,
+      currency: "IRR",
+    }, 409);
+  }
+  if (amountDue.unappliedAdvanceIrr > 0) {
+    return json({
+      error: "پیش‌پرداخت تأییدشده باید پیش از دریافت مبلغ باقی‌مانده، در همین پرونده مالی اعمال شود",
+      code: "CUSTOMER_ADVANCE_APPLICATION_REQUIRED",
+      unappliedAdvanceIrr: amountDue.unappliedAdvanceIrr,
+      amountDueIrr: amountDue.amountDueIrr,
+      currency: "IRR",
+    }, 409);
+  }
+  const amount = amountDue.amountDueIrr;
 
   const fingerprint = await requestFingerprint({
     invoiceId: invoice.id,
@@ -148,12 +158,6 @@ export async function POST(req: Request) {
     }
     return json({ error: "تلاش پرداخت با این کلید قبلاً ایجاد شده و نیازمند پیگیری وضعیت است", code: "ATTEMPT_ALREADY_EXISTS", status: existingByKey.status }, 409);
   }
-
-  const existingReceipt = await db.paymentReceipt.findFirst({
-    where: { invoiceId: invoice.id, purpose: "INVOICE_PAYMENT" },
-    select: { id: true },
-  });
-  if (existingReceipt) return json({ error: "برای این فاکتور رسید پرداخت ثبت شده است و باید پیش از تلاش مجدد تطبیق شود", code: "INVOICE_RECEIPT_EXISTS" }, 409);
 
   const activeAttempt = await db.paymentAttempt.findUnique({
     where: { activeInvoiceId: invoice.id },
