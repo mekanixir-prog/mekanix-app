@@ -630,3 +630,12 @@ Wallet / WalletTransaction / WalletLedger فعلی، زیر‌دفتر کیف پ
 - شکست دقیق-head قبلی `8c087b67561d984c24c483bfe57554abd704ff62`: خطای import کامپوننت `Label` در پروفایل تکنسین رفع شد؛ سه آزمون ناسازگار با قرارداد جدید در حال اصلاح‌اند (ویرایش قیمت قدیمی دسته‌بندی، و وابستگی فاکتور مشتری به نرخ تکنسین).
 - اصلاحات کد و آزمون‌ها در Commit `ffe6b5a5ea63076986a1e8ee35869880876f7007` ثبت شده‌اند. این SHA هنوز به‌عنوان نسخه تست‌شده تأیید نشده است؛ باید تمام Workflowهای PR روی SHA بعد از ثبت این یادداشت دوباره اجرا شوند.
 - PR #292 همچنان Draft / NO-GO است. هیچ Merge به `main`، Migration عملیاتی، انتشار، فعال‌سازی درگاه واقعی یا جابه‌جایی پول انجام نشده است.
+
+
+### 2026-12-27 — consolidation of duplicated financial settings
+
+- `PricingRateCard` schema v2 is the only customer tariff source for service/visit/inspection/distance/emergency charges. It no longer stores tax, commission, discounts or VIP.
+- `CommercialPolicy` schema v2 is the only owner of tax, commission, discounts, settlement, withdrawals and VIP, including annual passenger/heavy price references and four free periodic visits per year. VIP covers periodic visit/inspection only; repairs and parts remain excluded.
+- Legacy v1 settings are projected into v2 admin views without changing amounts; original v1 snapshots are retained in history. Runtime price calculation and invoice snapshots reject stale schema versions until the normalized v2 versions are explicitly saved.
+- Tax remains non-executable; if the stored tax flag is enabled, invoice pricing fails closed pending approved legal classification, invoice scope and calculation implementation. The preview calculator remains non-transactional.
+- The old Silver/Gold/Platinum VIP catalogue and plan-based initiation/subscription APIs are retired; GET plans returns an empty list and legacy POST routes return 404. No VIP sales or entitlement activation is enabled by this change.

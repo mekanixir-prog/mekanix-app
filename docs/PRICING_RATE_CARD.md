@@ -103,3 +103,12 @@ The following ownership rules apply to all new pricing work:
 - The legacy Silver/Gold/Platinum VIP plan catalogue is hidden while the canonical VIP policy is disabled; old USD-style monthly/yearly copy was removed. Approved annual passenger/heavy rates remain recorded but are not yet a live subscription flow.
 - Insurance policy premium/coverage and claim amount inputs now use non-negative/positive safe-integer IRR contracts; new policy records are explicitly marked `VERIFIED_IRR` only after those validated IRR inputs are submitted. Historical insurance records remain unverified unless separately reconciled.
 - These changes do not convert any historical seed or customer data and do not activate technician compensation, referral rewards, tax, commission, cancellation charges, VIP, payouts or real payments.
+
+
+### 2026-12-27 — single ownership for pricing vs financial policy
+
+- `PricingRateCard` schema v2 is limited to customer service tariffs: asset-class visit/inspection fees, fixed service fees, included distance, per-kilometre fee and emergency surcharge.
+- Tax, commission, manual-discount limits, settlement/withdrawal policy and annual VIP product prices/benefits have one owner: `CommercialPolicy` schema v2. They must not be reintroduced into the rate card.
+- The admin rate-card endpoint projects legacy v1 policy fields out of the active tariff view and preserves the original v1 record in version history. The commercial-policy admin endpoint adds the annual passenger/heavy VIP price fields while preserving the original v1 snapshot. Neither migration changes monetary values or converts historical amounts.
+- Production calculation fails closed on legacy schema v1 until an administrator explicitly saves the normalized v2 record. The tax engine remains preview-only; enabling the stored tax flag blocks invoice calculation rather than applying an unapproved tax base/scope.
+- Legacy three-tier VIP catalogue, plan-based initiation and subscription endpoints are disabled (empty catalogue / HTTP 404). Annual prices are recorded only in CommercialPolicy; this does not activate sales, payment, entitlement or refunds.

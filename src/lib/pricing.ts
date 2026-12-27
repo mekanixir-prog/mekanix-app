@@ -1,6 +1,6 @@
 // Pricing Engine — calculates service prices per the canonical MEKANIX IRR rate card.
 //
-// FinalPrice = Labor + Parts + Travel + Inspection + Emergency - Discount + Tax
+// FinalPrice = Labor + Parts + Travel + Inspection + Emergency + approved Tax (discount is currently zero)
 //
 // All monetary inputs, intermediate results, and returned amounts are integer IRR.
 // There are no minor-unit, Toman, or implicit currency-scale conversions.
@@ -21,7 +21,7 @@
 //   partsPrice    ← parts
 //   discount      ← discount
 //   taxRate       ← taxRate
-//   taxTotal      ← taxTotal
+//   taxTotal      ← taxTotal              (zero until commercial tax policy is executable)
 //   total         ← total                (subtotal after discount + taxTotal)
 //   currency      ← currency             ("IRR")
 //   pricingVersion← pricingVersion      (versioned IRR rate-card identifier)
@@ -44,8 +44,8 @@
 //   visitPrice    ← travel               (on-site visit / travel fee)
 //   laborPrice    ← labor
 //   partsPrice    ← parts
-//   discount      ← discount             (VIP or promo)
-//   taxRate       ← taxRate              (0.09 = 9% VAT)
+//   discount      ← discount             (zero until a separately approved discount flow exists)
+//   taxRate       ← taxRate              (zero until commercial tax policy is executable)
 //   taxTotal      ← taxTotal
 //   total         ← total                (subtotal after discount + taxTotal)
 //   currency      ← currency             ("IRR")
@@ -182,24 +182,13 @@ export async function calculatePrice(input: PricingInput): Promise<PricingBreakd
   const subtotal = labor.add(parts).add(travel).add(inspection).add(emergency);
   const discount = new Decimal(0);
 
-  let taxRate = 0;
-  let taxTotal = new Decimal(0);
   if (commercialPolicy.tax.enabled) {
-    if (process.env.MEKANIX_TAX_IRR_APPROVED !== "true") {
-      throw new Error("Tax calculation is disabled until MEKANIX_TAX_IRR_APPROVED=true and the commercial tax policy is approved");
-    }
-    if (commercialPolicy.tax.invoiceScope !== "TECHNICIAN_SERVICE") {
-      throw new Error("این دامنه صورتحساب مالیاتی هنوز در موتور فاکتور پیاده‌سازی نشده است");
-    }
-    const taxable = commercialPolicy.tax.taxableServiceCodes.includes(serviceCode);
-    const exempt = commercialPolicy.tax.exemptServiceCodes.includes(serviceCode);
-    if (!taxable && !exempt) throw new Error("طبقه‌بندی مالیاتی خدمت مشخص نشده است؛ صدور فاکتور متوقف شد");
-    if (taxable) {
-      taxRate = commercialPolicy.tax.defaultRateBps / 10_000;
-      // Only the technician service lines are in scope; parts, dispatch and inspection are excluded.
-      taxTotal = labor.add(emergency).mul(commercialPolicy.tax.defaultRateBps).div(10_000);
-    }
+    throw new Error("سیاست مالیات فقط برای پیش‌نمایش ثبت شده است؛ تا تصویب مبنای قانونی، دامنه صورتحساب و آداپتور محاسبه، مالیات به فاکتور اعمال نمی‌شود");
   }
+  // Tax and discount remain zero in executable pricing until their separate
+  // commercial-policy calculation and approval gates are implemented.
+  const taxRate = 0;
+  const taxTotal = new Decimal(0);
   const total = subtotal.add(taxTotal);
 
   return {
