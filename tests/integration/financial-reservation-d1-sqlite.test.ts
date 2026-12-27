@@ -219,16 +219,20 @@ function makeDatabase(options: { beforeBatch?: () => void } = {}) {
     },
     paymentAttempt: {
       findUnique: vi.fn(async ({ where }: any) => {
-        let row: any = null;
-        if (where.idempotencyKey) {
-          row = sqlite.prepare(
-            'SELECT pa.*,bc."customerId" FROM "PaymentAttempt" pa JOIN "BillingCase" bc ON bc."id" = pa."billingCaseId" WHERE pa."idempotencyKey" = ?'
-          ).get(where.idempotencyKey);
-        } else if (where.activeInvoiceId) {
-          row = sqlite.prepare(
-            'SELECT pa.*,bc."customerId" FROM "PaymentAttempt" pa JOIN "BillingCase" bc ON bc."id" = pa."billingCaseId" WHERE pa."activeInvoiceId" = ?'
-          ).get(where.activeInvoiceId);
-        }
+        if (!where.idempotencyKey) return null;
+        const row = sqlite.prepare(
+          'SELECT pa.*,bc."customerId" FROM "PaymentAttempt" pa JOIN "BillingCase" bc ON bc."id" = pa."billingCaseId" WHERE pa."idempotencyKey" = ?'
+        ).get(where.idempotencyKey) as any;
+        return attemptRow(row);
+      }),
+      findFirst: vi.fn(async ({ where }: any) => {
+        const statuses = where.status?.in ?? [];
+        if (!where.billingCaseId || statuses.length === 0) return null;
+        const placeholders = statuses.map(() => "?").join(",");
+        const row = sqlite.prepare(
+          'SELECT pa.*,bc."customerId" FROM "PaymentAttempt" pa JOIN "BillingCase" bc ON bc."id" = pa."billingCaseId" ' +
+          `WHERE pa."billingCaseId" = ? AND pa."status" IN (${placeholders}) LIMIT 1`
+        ).get(where.billingCaseId, ...statuses) as any;
         return attemptRow(row);
       }),
     },
