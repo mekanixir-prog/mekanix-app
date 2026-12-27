@@ -60,11 +60,17 @@ async function GETHandler(req: Request, { params }: { params: Promise<{ id: stri
 
   const activePaymentAttempt = await db.paymentAttempt.findUnique({
     where: { activeInvoiceId: invoice.id },
-    select: { status: true, expiresAt: true },
+    select: { status: true, expiresAt: true, providerAuthority: true },
   });
 
   try {
     const snapshot = await getInvoiceAmountDueSnapshot(db, invoice.id);
+    const activePaymentUrl =
+      activePaymentAttempt?.status === "REDIRECT_READY" &&
+      activePaymentAttempt.providerAuthority &&
+      activePaymentAttempt.expiresAt > new Date()
+        ? `https://sandbox.zarinpal.com/pg/StartPay/${encodeURIComponent(activePaymentAttempt.providerAuthority)}`
+        : null;
     return NextResponse.json({
       invoiceId: snapshot.invoiceId,
       grossAmountIrr: snapshot.grossAmountIrr,
@@ -77,6 +83,7 @@ async function GETHandler(req: Request, { params }: { params: Promise<{ id: stri
       financialUnitStatus: invoice.financialUnitStatus,
       activePaymentAttemptStatus: activePaymentAttempt?.status ?? null,
       activePaymentAttemptExpiresAt: activePaymentAttempt?.expiresAt?.toISOString?.() ?? null,
+      activePaymentUrl,
     });
   } catch (error) {
     if (error instanceof InvoiceAmountDueError) {
