@@ -150,14 +150,16 @@ export async function recordZarinpalVerifiedReceiptAtomically(
       'INSERT INTO "CustomerAdvance" ("id", "receiptId", "customerId", "billingCaseId", "createdAt") ' +
       'SELECT ?, r."id", r."customerId", r."billingCaseId", ? FROM "PaymentReceipt" r ' +
       'JOIN "PaymentAttempt" a ON a."id" = r."paymentAttemptId" ' +
-      'WHERE a."orderId" = ? AND a."purpose" = \'CUSTOMER_ADVANCE\' AND r."purpose" = \'CUSTOMER_ADVANCE\' ' +
+      'WHERE a."orderId" = ? AND a."purpose" = \'CUSTOMER_ADVANCE\' AND a."invoiceId" IS NULL ' +
+      'AND r."purpose" = \'CUSTOMER_ADVANCE\' AND r."invoiceId" IS NULL ' +
       'ON CONFLICT("receiptId") DO NOTHING'
     ).bind(crypto.randomUUID(), now, input.orderId);
     const insertInvoicePaymentApplication = d1.prepare(
       'INSERT INTO "InvoicePaymentApplication" ("id", "receiptId", "invoiceId", "amountIrr", "idempotencyKey", "createdAt") ' +
       'SELECT ?, r."id", r."invoiceId", r."amountIrr", ?, ? FROM "PaymentReceipt" r ' +
       'JOIN "PaymentAttempt" a ON a."id" = r."paymentAttemptId" ' +
-      'WHERE a."orderId" = ? AND a."purpose" = \'INVOICE_PAYMENT\' AND r."purpose" = \'INVOICE_PAYMENT\' AND r."invoiceId" IS NOT NULL ' +
+      'WHERE a."orderId" = ? AND a."purpose" = \'INVOICE_PAYMENT\' AND r."purpose" = \'INVOICE_PAYMENT\' ' +
+      'AND r."invoiceId" IS NOT NULL AND r."invoiceId" = a."invoiceId" ' +
       'ON CONFLICT("idempotencyKey") DO NOTHING'
     ).bind(crypto.randomUUID(), invoiceApplicationKey, now, input.orderId);
     const assertClassification = d1.prepare(
