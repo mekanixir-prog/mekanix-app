@@ -172,15 +172,14 @@ async function applyWithPrisma(
       const code = error && typeof error === "object" && "code" in error
         ? String((error as { code?: unknown }).code)
         : "";
-      if ((code === "P2034" || /serialization failure|database is locked|SQLITE_BUSY/i.test(String(error))) &&
-          attemptNumber < 2) {
-        continue;
-      }
-      if (code === "P2034" || /serialization failure|database is locked|SQLITE_BUSY/i.test(String(error))) {
-        throw new AdvanceApplicationPersistenceError("ADVANCE_APPLICATION_RETRY_REQUIRED");
-      }
+      const retryableConflict = code === "P2034" || code === "P2002" ||
+        /serialization failure|database is locked|SQLITE_BUSY/i.test(String(error));
+      if (retryableConflict && attemptNumber < 2) continue;
       if (code === "P2002") {
         throw new AdvanceApplicationPersistenceError("ADVANCE_APPLICATION_CONFLICT");
+      }
+      if (retryableConflict) {
+        throw new AdvanceApplicationPersistenceError("ADVANCE_APPLICATION_RETRY_REQUIRED");
       }
       throw error;
     }
@@ -212,6 +211,7 @@ async function applyWithD1(
   let applicationsCreated = 0;
   let appliedAmountIrr = 0;
   const statements: Array<ReturnType<typeof d1.prepare>> = [];
+  const applicationKeys: string[] = [];
   const now = new Date().toISOString();
 
   for (const advance of advances) {
@@ -264,16 +264,16 @@ async function applyWithD1(
       snapshot.billingCaseId, snapshot.customerId,
     );
     statements.push(insert, assertInserted);
+    applicationKeys.push(idempotencyKey);
 
-    applicationsCreated += 1;
-    appliedAmountIrr += amountToApply;
     due -= amountToApply;
     invoiceAdvanceApplied += amountToApply;
   }
 
+  let batchResults: Awaited<ReturnType<typeof d1.batch>> = [];
   if (statements.length > 0) {
     try {
-      await d1.batch(statements);
+      batchResults = await d1.batch(statements);
     } catch (error) {
       if (/malformed JSON|ADVANCE_APPLICATION_CASE_MISMATCH/i.test(String(error))) {
         throw new AdvanceApplicationPersistenceError("ADVANCE_APPLICATION_RETRY_REQUIRED");
@@ -282,9 +282,20 @@ async function applyWithD1(
     }
   }
 
+  for (let index = 0; index < applicationKeys.length; index += 1) {
+    if (batchResults[index * 2]?.meta?.changes === 1) applicationsCreated += 1;
+  }
+  if (applicationKeys.length > 0) {
+    const persisted = await db.advanceApplication.findMany({
+      where: { idempotencyKey: { in: applicationKeys } },
+      select: { amountIrr: true },
+    });
+    appliedAmountIrr = sumAmounts(persisted.map((row) => row.amountIrr));
+  }
+
   const fresh = await getInvoiceAmountDueSnapshot(db, invoiceId);
   return {
-    status: applicationsCreated > 0 ? "APPLIED" : "NO_AVAILABLE_ADVANCE",
+    status: appliedAmountIrr > 0 ? "APPLIED" : "NO_AVAILABLE_ADVANCE",
     snapshot: fresh,
     applicationsCreated,
     appliedAmountIrr,
