@@ -268,8 +268,7 @@ describe("SEC-5 — admin login rate limit + audit log", () => {
     expect(ipArgs[1]).toBe(5); // max attempts
     expect(ipArgs[2]).toBe(15 * 60_000); // 15 min window
     const accountKey = mockRateLimitAsync.mock.calls[1][0] as string;
-    expect(accountKey).toMatch(/^admin-login:account:[a-f0-9]{64}$/);
-    expect(accountKey).not.toContain("nobody@example.com");
+    expect(accountKey).toBe("admin-login:account:unknown");
   });
 
   it("failed login (wrong password) creates audit log entry with action FAILED_ADMIN_LOGIN", async () => {

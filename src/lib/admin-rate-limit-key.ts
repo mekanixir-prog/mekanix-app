@@ -1,11 +1,8 @@
-import { createHmac } from "node:crypto";
-
 /**
- * Creates a stable, opaque rate-limit bucket from a login identifier.
- * This is not a password hash; passwords are verified by the bcrypt auth layer.
+ * Stable account bucket based on an internal database identifier.
+ * Never derive a rate-limit key from a password or raw login identifier.
  */
-export function createAdminAccountRateLimitKey(identifier: string, secret: string): string {
-  return createHmac("sha256", secret)
-    .update(identifier.trim().toLowerCase())
-    .digest("hex");
+export function createAdminAccountRateLimitKey(adminId: string | null | undefined): string {
+  const normalized = typeof adminId === "string" ? adminId.trim() : "";
+  return normalized ? `admin:${normalized}` : "unknown";
 }

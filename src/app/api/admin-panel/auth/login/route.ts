@@ -19,12 +19,10 @@ const DUMMY_HASH =
   "$2b$12$tpLZmwp/I64rrSkfS/Pjc.YRC4Gl7ZJs9.O5eret1H/OpfxNlSkFO";
 const UNAUTH_MSG = "ایمیل/یوزرنیم یا پسورد اشتباه است";
 
-// SEC-5: Rate limit admin login (5 attempts per 15 min per IP) + audit log
-// all login attempts (failed + successful). Brute-force mitigation:
-//   - 5 attempts per 15 min per IP = max ~20 attempts/hour per IP
-//   - Failed attempts are audit-logged (with the attempted emailOrUsername
-//     redacted to a hash) so an operator can investigate attack patterns.
-//   - Successful attempts are audit-logged for compliance / forensics.
+// SEC-5: Apply a distributed IP bucket and an account bucket derived only
+// from the internal AdminUser.id (unknown users share a separate bucket).
+// Account-bucket exhaustion returns the same 401 response as bad credentials
+// to avoid revealing whether a username maps to a real admin account.
 //
 // Fail-closed policy: shared-store outage returns 503. Admin credentials
 // are too sensitive to bypass a missing distributed rate-limit counter.
@@ -77,22 +75,15 @@ export async function POST(req: Request) {
     return noStoreJson({ error: "ایمیل/یوزرنیم و پسورد الزامی است" }, { status: 400 });
   }
   const identifier = emailOrUsername.trim();
-  // This is a pseudonymous rate-limit bucket key, not a password hash.
-  // Key it with the dedicated admin secret so identifiers cannot be
-  // dictionary-reversed from a leaked shared rate-limit store.
-  const accountRateLimitSecret = process.env.ADMIN_JWT_SECRET;
-  if (!accountRateLimitSecret && process.env.NODE_ENV === "production") {
-    return noStoreJson(
-      { error: "سرویس احراز هویت موقتاً در دسترس نیست؛ لطفاً بعداً تلاش کنید" },
-      { status: 503 },
-    );
-  }
-  // This is a keyed rate-limit identifier derived from the username, not the password.
-  // The password is verified separately with bcrypt in admin-auth.ts.
-  const accountKey = createAdminAccountRateLimitKey(
-    identifier,
-    accountRateLimitSecret ?? "mekanix-admin-dev-secret-change-me",
-  );
+  await ensureDefaultAdmin();
+  const db = await getDbForLib();
+  const admin = await db.adminUser.findFirst({
+    where: { OR: [{ email: identifier.toLowerCase() }, { username: identifier }] },
+  });
+
+  // The account bucket is based on a server-side database ID, never on the
+  // submitted username/email. Unknown identifiers share a separate bucket.
+  const accountKey = createAdminAccountRateLimitKey(admin?.id ?? null);
   const accountLimit = await rateLimitAsync(`admin-login:account:${accountKey}`, LOGIN_RATE_LIMIT.max, LOGIN_RATE_LIMIT.windowMs);
   if (accountLimit.unavailable) {
     return noStoreJson(
@@ -100,28 +91,12 @@ export async function POST(req: Request) {
       { status: 503, headers: { "Retry-After": String(Math.max(1, Math.ceil(accountLimit.resetMs / 1000))) } }
     );
   }
-  if (!accountLimit.success) {
-    return noStoreJson(
-      { error: "درخواست‌های بیش از حد — لطفاً ۱۵ دقیقه دیگر تلاش کنید" },
-      { status: 429, headers: { "Retry-After": String(Math.max(1, Math.ceil(accountLimit.resetMs / 1000))) } }
-    );
-  }
 
-  await ensureDefaultAdmin();
-  const db = await getDbForLib();
-  const admin = await db.adminUser.findFirst({
-    where: { OR: [{ email: identifier.toLowerCase() }, { username: identifier }] },
-  });
+  // Always perform bcrypt work. A rate-limited known account uses DUMMY_HASH
+  // and receives the same generic 401 as an unknown account or bad password.
+  const ok = await verifyPassword(password, admin && accountLimit.success ? admin.passwordHash : DUMMY_HASH);
 
-  // SEC-13: Always call verifyPassword — when admin is not found, compare
-  // against DUMMY_HASH so the bcrypt timing is consistent across both
-  // "user not found" and "wrong password" responses. This closes the
-  // timing side-channel that would otherwise reveal user existence.
-  const ok = admin
-    ? await verifyPassword(password, admin.passwordHash)
-    : await verifyPassword(password, DUMMY_HASH);
-
-  if (!admin || !ok) {
+  if (!admin || !accountLimit.success || !ok) {
     // SEC-5: audit log failed login (best-effort — never block on audit).
     // When admin is null, we still log with adminId="unknown" so operators
     // can see attempted-user patterns in the audit log.
@@ -129,11 +104,11 @@ export async function POST(req: Request) {
       await writeAuditLog({
         session: admin
           ? { adminId: admin.id, username: admin.username, role: admin.role }
-          : { adminId: "unknown", username: identifier, role: "unknown" },
+          : { adminId: "unknown", username: "unknown", role: "unknown" },
         action: "FAILED_ADMIN_LOGIN",
         entity: "AdminUser",
         entityId: admin?.id,
-        after: { accountHash: accountKey, reason: admin ? "wrong_password" : "user_not_found" },
+        after: { accountBucket: accountKey, reason: !accountLimit.success ? "account_rate_limited" : admin ? "wrong_password" : "user_not_found" },
         req,
       });
     } catch (e) {
