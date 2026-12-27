@@ -10,6 +10,16 @@ function json(body: unknown, status = 200) {
   return NextResponse.json(body, { status, headers: { "Cache-Control": "no-store" } });
 }
 
+function callbackResultRedirect(url: URL, status: "verified" | "review_required" | "pending", invoiceId: string | null) {
+  const target = new URL("/payment/callback", url.origin);
+  target.searchParams.set("status", status);
+  if (invoiceId) target.searchParams.set("invoiceId", invoiceId);
+  return NextResponse.redirect(target, {
+    status: 303,
+    headers: { "Cache-Control": "no-store" },
+  });
+}
+
 /**
  * GET /api/payments/zarinpal/callback
  * The browser redirect is an untrusted signal. Only the server-to-server
@@ -35,13 +45,7 @@ export async function GET(req: Request) {
   }
 
   if (attempt.status === "VERIFIED" && attempt.receipt) {
-    return json({
-      ok: true,
-      status: "VERIFIED",
-      receiptId: attempt.receipt.id,
-      alreadyRecorded: true,
-      fulfillment: "NOT_APPLIED",
-    });
+    return callbackResultRedirect(url, "verified", attempt.invoiceId ?? null);
   }
 
   // The browser-controlled Status query parameter is never authoritative.
@@ -57,7 +61,7 @@ export async function GET(req: Request) {
   if (claimed.count === 0) {
     const current = await db.paymentAttempt.findUnique({ where: { id: attempt.id }, include: { receipt: true } });
     if (current?.status === "VERIFIED" && current.receipt) {
-      return json({ ok: true, status: "VERIFIED", receiptId: current.receipt.id, alreadyRecorded: true, fulfillment: "NOT_APPLIED" });
+      return callbackResultRedirect(url, "verified", current.invoiceId ?? null);
     }
     if (!current || !["CALLBACK_RECEIVED", "VERIFYING", "REVIEW_REQUIRED"].includes(current.status)) {
       return json({ error: "وضعیت تلاش پرداخت برای تأیید مجاز نیست", code: "ATTEMPT_STATE_CONFLICT", status: current?.status }, 409);
@@ -85,7 +89,7 @@ export async function GET(req: Request) {
       where: { id: attempt.id, status: "VERIFYING" },
       data: { status: "REVIEW_REQUIRED", failureCode: "PROVIDER_VERIFY_UNAVAILABLE" },
     });
-    return json({ error: "سرویس تأیید زرین‌پال موقتاً در دسترس نیست؛ پرداخت برای بررسی امن نگه داشته شد", code: "ZARINPAL_VERIFY_UNAVAILABLE" }, 503);
+    return callbackResultRedirect(url, "pending", attempt.invoiceId ?? null);
   }
 
   if (!verified.success || !verified.refId || verified.amount !== Number(attempt.amountIrr)) {
@@ -93,7 +97,7 @@ export async function GET(req: Request) {
       where: { id: attempt.id, status: "VERIFYING" },
       data: { status: "REVIEW_REQUIRED", failureCode: "PROVIDER_VERIFICATION_NOT_CONFIRMED" },
     });
-    return json({ error: "زرین‌پال پرداخت را با مبلغ مورد انتظار تأیید نکرد؛ پرونده برای بررسی نگه داشته شد", code: "ZARINPAL_VERIFICATION_NOT_CONFIRMED" }, 409);
+    return callbackResultRedirect(url, "review_required", attempt.invoiceId ?? null);
   }
 
   const verifiedAt = new Date();
@@ -116,20 +120,12 @@ export async function GET(req: Request) {
       verificationEvidenceHash: evidenceHash,
       verifiedAt,
     });
-    return json({
-      ok: true,
-      status: "VERIFIED",
-      orderId,
-      receiptId: result.receiptId,
-      alreadyRecorded: result.alreadyRecorded,
-      fulfillment: "NOT_APPLIED",
-      message: "رسید پرداخت تأیید و ثبت شد؛ اعمال آن روی فاکتور تا تکمیل چرخه تسویه انجام نمی‌شود.",
-    });
+    return callbackResultRedirect(url, "verified", attempt.invoiceId ?? null);
   } catch {
     await db.paymentAttempt.updateMany({
       where: { id: attempt.id, status: "VERIFYING" },
       data: { status: "REVIEW_REQUIRED", failureCode: "VERIFIED_RECEIPT_PERSISTENCE_REQUIRES_RECONCILIATION" },
     }).catch(() => undefined);
-    return json({ error: "تأیید درگاه انجام شد اما ثبت رسید کامل نشد؛ برای جلوگیری از پرداخت تکراری، تلاش را دوباره ایجاد نکنید", code: "RECEIPT_PERSISTENCE_REQUIRES_RECONCILIATION" }, 503);
+    return callbackResultRedirect(url, "review_required", attempt.invoiceId ?? null);
   }
 }
