@@ -35,6 +35,7 @@ export function buildCommercialPolicyInvoiceSnapshot(
 
   const current = stored.current;
   if (current.currency !== "IRR" || current.displayCurrency !== "IRR") throw new Error("واحد سیاست تجاری برای Snapshot فاکتور صریحاً IRR نیست");
+  if (current.schemaVersion !== 2) throw new Error("نسخه ساختار سیاست تجاری برای Snapshot فاکتور قدیمی است");
   if (typeof current.version !== "number" || !Number.isSafeInteger(current.version) ||
       current.version < 1 || current.version > 1_000_000 ||
       typeof current.effectiveAt !== "string" ||
@@ -48,7 +49,7 @@ export function buildCommercialPolicyInvoiceSnapshot(
     "schemaVersion" | "version" | "currency" | "displayCurrency" | "effectiveAt" | "updatedAt" | "updatedBy"
   >;
   const snapshot = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     version: current.version,
     currency: "IRR",
     displayCurrency: "IRR",

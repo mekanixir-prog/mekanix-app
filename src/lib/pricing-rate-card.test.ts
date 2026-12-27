@@ -31,7 +31,8 @@ describe("MEKANIX editable rate card", () => {
     expect(() => validatePricingRateCard({ ...editable(), fees: { ...editable().fees, passenger: { ...editable().fees.passenger, visitBaseIrr: 1.5 } } })).toThrow();
     expect(() => validatePricingRateCard({ ...editable(), fees: { ...editable().fees, heavy: { ...editable().fees.heavy, perKmIrr: -1 } } })).toThrow();
   });
-  it("never allows VIP to include repairs or parts", () => {
-    expect(() => validatePricingRateCard({ ...editable(), vip: { ...editable().vip, excludesRepairsAndParts: false } })).toThrow();
+  it("rejects duplicated commercial-policy fields from the tariff rate card", () => {
+    expect(() => validatePricingRateCard({ ...editable(), tax: { enabled: false, rateBps: 0 } })).toThrow(/CommercialPolicy/);
+    expect(() => validatePricingRateCard({ ...editable(), vip: { enabled: false } })).toThrow(/CommercialPolicy/);
   });
 });

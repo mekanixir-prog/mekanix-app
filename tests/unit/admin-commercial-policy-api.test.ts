@@ -118,6 +118,21 @@ describe("admin commercial policy API", () => {
     expect(mocks.audit).not.toHaveBeenCalled();
   });
 
+  it("upgrades the policy shape for the admin view while preserving the original v1 record", async () => {
+    mocks.admin.mockResolvedValue({ adminId: "admin-1", username: "admin", role: "ADMIN" });
+    const legacy = { ...DEFAULT_COMMERCIAL_POLICY, schemaVersion: 1, vip: {
+      enabled: false, autoRenew: false, refundMode: "PRORATED_UNUSED_FULL_MONTHS_LESS_USED_VISITS", freePeriodicVisitsPerYear: 4,
+    } };
+    mocks.findUnique.mockResolvedValueOnce({ value: JSON.stringify({ current: legacy, history: [] }) });
+    const response = await GET(new Request("https://mekanix.test/api/admin-panel/commercial-policy"));
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.current.schemaVersion).toBe(2);
+    expect(body.current.vip.annualPassengerPriceIrr).toBe(18_000_000);
+    expect(body.current.vip.annualHeavyPriceIrr).toBe(60_000_000);
+    expect(body.history[0]).toMatchObject({ schemaVersion: 1 });
+  });
+
   it("returns the draft defaults to an authenticated reader when no record exists", async () => {
     mocks.admin.mockResolvedValue({ adminId: "admin-1", username: "admin", role: "ADMIN" });
     const response = await GET(new Request("https://mekanix.test/api/admin-panel/commercial-policy"));

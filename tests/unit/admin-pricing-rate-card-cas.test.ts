@@ -27,7 +27,7 @@ vi.mock("@/lib/admin-api", () => ({
   writeAuditLog: mocks.writeAuditLog,
 }));
 
-import { PUT } from "@/app/api/admin-panel/pricing/route";
+import { GET, PUT } from "@/app/api/admin-panel/pricing/route";
 import { DEFAULT_PRICING_RATE_CARD, PRICING_RATE_CARD_KEY } from "@/lib/pricing-rate-card";
 
 const session = { adminId: "admin-1", username: "admin", role: "SUPER_ADMIN" };
@@ -61,6 +61,27 @@ describe("admin pricing rate-card compare-and-set", () => {
     expect(response.status).toBe(400);
     expect(mocks.findUnique).toHaveBeenCalledTimes(1);
     expect(mocks.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("projects legacy duplicated policy fields out of the active rate card and preserves the old row in history", async () => {
+    const legacy = {
+      ...DEFAULT_PRICING_RATE_CARD,
+      schemaVersion: 1,
+      tax: { enabled: false, rateBps: 0 },
+      commission: { enabled: false, rateBps: 0, appliesTo: "LABOR_ONLY" },
+      vip: { enabled: false, annualPassengerPriceIrr: 18_000_000, annualHeavyPriceIrr: 60_000_000, freePeriodicVisitsPerYear: 4, coversVisitAndInspection: true, excludesRepairsAndParts: true },
+      discounts: { maxManualDiscountBps: 1000 },
+    };
+    mocks.findUnique.mockResolvedValueOnce({ value: JSON.stringify({ current: legacy, history: [] }) });
+    const response = await GET(new Request("https://mekanix.test/api/admin-panel/pricing"));
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.current.schemaVersion).toBe(2);
+    expect(body.current).not.toHaveProperty("tax");
+    expect(body.current).not.toHaveProperty("commission");
+    expect(body.current).not.toHaveProperty("vip");
+    expect(body.current).not.toHaveProperty("discounts");
+    expect(body.history[0]).toMatchObject({ schemaVersion: 1, tax: { enabled: false } });
   });
 
   it("uses the original row as the CAS predicate and rejects a concurrent update", async () => {

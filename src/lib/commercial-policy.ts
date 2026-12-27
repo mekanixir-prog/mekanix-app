@@ -3,7 +3,7 @@ import { assertIrrInteger } from "@/lib/money/irr";
 export const COMMERCIAL_POLICY_KEY = "mekanix.commercial-policy.v1";
 
 export type CommercialPolicy = {
-  schemaVersion: 1;
+  schemaVersion: 2;
   version: number;
   currency: "IRR";
   displayCurrency: "IRR";
@@ -46,9 +46,13 @@ export type CommercialPolicy = {
   };
   vip: {
     enabled: boolean;
+    annualPassengerPriceIrr: number;
+    annualHeavyPriceIrr: number;
+    freePeriodicVisitsPerYear: number;
+    coversVisitAndInspection: true;
+    excludesRepairsAndParts: true;
     autoRenew: false;
     refundMode: "PRORATED_UNUSED_FULL_MONTHS_LESS_USED_VISITS";
-    freePeriodicVisitsPerYear: number;
   };
   discounts: {
     maxManualDiscountBps: number;
@@ -59,7 +63,7 @@ export type CommercialPolicy = {
 };
 
 export const DEFAULT_COMMERCIAL_POLICY: CommercialPolicy = {
-  schemaVersion: 1,
+  schemaVersion: 2,
   version: 1,
   currency: "IRR",
   displayCurrency: "IRR",
@@ -102,9 +106,13 @@ export const DEFAULT_COMMERCIAL_POLICY: CommercialPolicy = {
   },
   vip: {
     enabled: false,
+    annualPassengerPriceIrr: 18_000_000,
+    annualHeavyPriceIrr: 60_000_000,
+    freePeriodicVisitsPerYear: 4,
+    coversVisitAndInspection: true,
+    excludesRepairsAndParts: true,
     autoRenew: false,
     refundMode: "PRORATED_UNUSED_FULL_MONTHS_LESS_USED_VISITS",
-    freePeriodicVisitsPerYear: 4,
   },
   discounts: {
     maxManualDiscountBps: 1000,
@@ -164,6 +172,7 @@ export function validateCommercialPolicy(value: unknown): Omit<CommercialPolicy,
     throw new TypeError("دوره برداشت نامعتبر است");
   }
   if (withdrawals.feeMode !== "ACTUAL_PROVIDER_FEE") throw new TypeError("کارمزد برداشت باید بر اساس هزینه واقعی ارائه‌دهنده باشد");
+  if (vip.coversVisitAndInspection !== true || vip.excludesRepairsAndParts !== true) throw new TypeError("مزایای VIP باید فقط بازدید دوره‌ای و بازرسی را پوشش دهد و تعمیر/قطعه را مستثنا کند");
   if (vip.autoRenew !== false || vip.refundMode !== "PRORATED_UNUSED_FULL_MONTHS_LESS_USED_VISITS") {
     throw new TypeError("سیاست تمدید یا بازپرداخت VIP نامعتبر است");
   }
@@ -218,9 +227,13 @@ export function validateCommercialPolicy(value: unknown): Omit<CommercialPolicy,
     },
     vip: {
       enabled: boolean(vip.enabled, "vip.enabled"),
+      annualPassengerPriceIrr: integer(vip.annualPassengerPriceIrr, "vip.annualPassengerPriceIrr", 0, Number.MAX_SAFE_INTEGER),
+      annualHeavyPriceIrr: integer(vip.annualHeavyPriceIrr, "vip.annualHeavyPriceIrr", 0, Number.MAX_SAFE_INTEGER),
+      freePeriodicVisitsPerYear: integer(vip.freePeriodicVisitsPerYear, "vip.freePeriodicVisitsPerYear", 0, 24),
+      coversVisitAndInspection: true,
+      excludesRepairsAndParts: true,
       autoRenew: false,
       refundMode: "PRORATED_UNUSED_FULL_MONTHS_LESS_USED_VISITS",
-      freePeriodicVisitsPerYear: integer(vip.freePeriodicVisitsPerYear, "vip.freePeriodicVisitsPerYear", 0, 24),
     },
     discounts: {
       maxManualDiscountBps: integer(discounts.maxManualDiscountBps, "discounts.maxManualDiscountBps", 0, 5000),
@@ -244,10 +257,11 @@ export async function getCommercialPolicy() {
   if (!record(stored) || !record(stored.current)) throw new Error("ساختار سیاست مالی ذخیره‌شده نامعتبر است");
   const current = stored.current;
   if (current.currency !== "IRR" || current.displayCurrency !== "IRR") throw new Error("واحد سیاست تجاری ذخیره‌شده صریحاً IRR نیست");
+  if (current.schemaVersion !== 2) throw new Error("ساختار سیاست تجاری قدیمی است؛ ابتدا آن را از پنل سیاست‌های مالی ارتقا دهید");
   const clean = validateCommercialPolicy(current);
   return {
     ...clean,
-    schemaVersion: 1 as const,
+    schemaVersion: 2 as const,
     version: integer(current.version, "version", 1, 1_000_000),
     currency: "IRR" as const,
     displayCurrency: "IRR" as const,

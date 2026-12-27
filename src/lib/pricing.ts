@@ -55,6 +55,7 @@ import Decimal from "decimal.js";
 import { getDbForLib } from "./db-access";
 import { assertIrrInteger } from "./money/irr";
 import { getPricingRateCard, normalizeVehicleAssetClass, type ServiceCode } from "./pricing-rate-card";
+import { getCommercialPolicy } from "./commercial-policy";
 
 /**
  * Production pricing is fail-closed until the canonical IRR rate card has
@@ -154,6 +155,7 @@ export async function calculatePrice(input: PricingInput): Promise<PricingBreakd
   }
 
   const card = await getPricingRateCard();
+  const commercialPolicy = await getCommercialPolicy();
   const assetClass = normalizeVehicleAssetClass(input.vehicleType);
   const serviceCode = input.serviceCode;
   if (!serviceCode) {
@@ -180,11 +182,24 @@ export async function calculatePrice(input: PricingInput): Promise<PricingBreakd
   const subtotal = labor.add(parts).add(travel).add(inspection).add(emergency);
   const discount = new Decimal(0);
 
-  if (card.tax.enabled && card.tax.rateBps > 0 && process.env.MEKANIX_TAX_IRR_APPROVED !== "true") {
-    throw new Error("Tax calculation is disabled until MEKANIX_TAX_IRR_APPROVED=true and tax policy is reviewed");
+  let taxRate = 0;
+  let taxTotal = new Decimal(0);
+  if (commercialPolicy.tax.enabled) {
+    if (process.env.MEKANIX_TAX_IRR_APPROVED !== "true") {
+      throw new Error("Tax calculation is disabled until MEKANIX_TAX_IRR_APPROVED=true and the commercial tax policy is approved");
+    }
+    if (commercialPolicy.tax.invoiceScope !== "TECHNICIAN_SERVICE") {
+      throw new Error("این دامنه صورتحساب مالیاتی هنوز در موتور فاکتور پیاده‌سازی نشده است");
+    }
+    const taxable = commercialPolicy.tax.taxableServiceCodes.includes(serviceCode);
+    const exempt = commercialPolicy.tax.exemptServiceCodes.includes(serviceCode);
+    if (!taxable && !exempt) throw new Error("طبقه‌بندی مالیاتی خدمت مشخص نشده است؛ صدور فاکتور متوقف شد");
+    if (taxable) {
+      taxRate = commercialPolicy.tax.defaultRateBps / 10_000;
+      // Only the technician service lines are in scope; parts, dispatch and inspection are excluded.
+      taxTotal = labor.add(emergency).mul(commercialPolicy.tax.defaultRateBps).div(10_000);
+    }
   }
-  const taxRate = card.tax.enabled ? card.tax.rateBps / 10_000 : 0;
-  const taxTotal = card.tax.enabled ? subtotal.mul(card.tax.rateBps).div(10_000) : new Decimal(0);
   const total = subtotal.add(taxTotal);
 
   return {

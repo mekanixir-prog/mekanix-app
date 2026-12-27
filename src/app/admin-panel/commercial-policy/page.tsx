@@ -15,7 +15,7 @@ type Policy = {
   commission: { enabled: boolean; passengerRateBps: number; heavyRateBps: number; base: "LABOR_AFTER_DISCOUNT"; includesEmergencySurcharge: boolean; excludesParts: true; excludesDispatchAndInspection: true; excludesTax: true; excludesThirdPartyAmounts: true };
   settlement: { enabled: boolean; disputeWindowHours: number; payoutCadence: "WEEKLY" | "TWICE_MONTHLY" | "MONTHLY"; payoutDelayBusinessDays: number; holdDisputedAmountOnly: boolean; rollingReserveBps: number };
   withdrawals: { enabled: boolean; minimumIrr: number; maximumIrr: number; cadence: "WEEKLY" | "TWICE_MONTHLY" | "MONTHLY"; feeMode: "ACTUAL_PROVIDER_FEE" };
-  vip: { enabled: boolean; autoRenew: false; refundMode: "PRORATED_UNUSED_FULL_MONTHS_LESS_USED_VISITS"; freePeriodicVisitsPerYear: number };
+  vip: { enabled: boolean; annualPassengerPriceIrr: number; annualHeavyPriceIrr: number; freePeriodicVisitsPerYear: number; coversVisitAndInspection: true; excludesRepairsAndParts: true; autoRenew: false; refundMode: "PRORATED_UNUSED_FULL_MONTHS_LESS_USED_VISITS" };
   discounts: { maxManualDiscountBps: number; commissionBase: "AFTER_DISCOUNT"; requireReason: true; requireAudit: true };
 };
 
@@ -236,10 +236,12 @@ export default function CommercialPolicyPage() {
           <h2 className="text-lg font-bold">۵. اشتراک VIP و تخفیف</h2>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {toggle("سیاست VIP در تنظیمات فعال باشد", policy.vip.enabled, (v) => update("vip", { ...policy.vip, enabled: v }))}
+            {money("اشتراک سالانه سواری (ریال)", policy.vip.annualPassengerPriceIrr, (v) => update("vip", { ...policy.vip, annualPassengerPriceIrr: v }))}
+            {money("اشتراک سالانه ماشین‌آلات سنگین (ریال)", policy.vip.annualHeavyPriceIrr, (v) => update("vip", { ...policy.vip, annualHeavyPriceIrr: v }))}
             <label className="block space-y-1 text-sm"><span className="text-muted-foreground">بازدید دوره‌ای رایگان در سال</span><input type="number" min="0" max="24" value={policy.vip.freePeriodicVisitsPerYear} onChange={(e) => update("vip", { ...policy.vip, freePeriodicVisitsPerYear: Math.min(24, Math.max(0, Number(e.target.value) || 0)) })} className="w-full rounded-lg border border-border bg-background px-3 py-2.5" /></label>
             {percent("سقف تخفیف دستی", policy.discounts.maxManualDiscountBps, (v) => update("discounts", { ...policy.discounts, maxManualDiscountBps: v }), 50)}
           </div>
-          <div className="rounded-lg bg-muted/40 p-3 text-xs leading-6">تمدید خودکار خاموش است. بازپرداخت پیشنهادی بر اساس ماه‌های کامل استفاده‌نشده و پس از کسر ارزش بازدیدهای مصرف‌شده محاسبه می‌شود. برای اعمال این فرمول، ارزش قراردادی هر بازدید و الزامات حقوق مصرف‌کننده باید پیش از فروش نهایی شود. تخفیف نیازمند ثبت علت و سابقه حسابرسی است.</div>
+          <div className="rounded-lg bg-muted/40 p-3 text-xs leading-6">تعمیر و قطعه خارج از اشتراک است؛ فقط بازدید دوره‌ای و بازرسی تا سقف طرح پوشش دارد. قیمت‌های سالانه این بخش مرجع واحد VIP هستند و نرخ‌نامه خدمات منبع دوم قیمت اشتراک نیست. تمدید خودکار خاموش است. بازپرداخت پیشنهادی بر اساس ماه‌های کامل استفاده‌نشده و پس از کسر ارزش بازدیدهای مصرف‌شده محاسبه می‌شود. برای اعمال این فرمول، ارزش قراردادی هر بازدید و الزامات حقوق مصرف‌کننده باید پیش از فروش نهایی شود. تخفیف نیازمند ثبت علت و سابقه حسابرسی است.</div>
         </section>
 
         <section className="space-y-4 rounded-2xl border border-amber-500/30 bg-card p-5">

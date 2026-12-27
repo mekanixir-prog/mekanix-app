@@ -24,6 +24,11 @@ describe("MEKANIX commercial policy", () => {
     expect(DEFAULT_COMMERCIAL_POLICY.settlement.enabled).toBe(false);
     expect(DEFAULT_COMMERCIAL_POLICY.withdrawals.enabled).toBe(false);
     expect(DEFAULT_COMMERCIAL_POLICY.vip.enabled).toBe(false);
+    expect(DEFAULT_COMMERCIAL_POLICY.vip.annualPassengerPriceIrr).toBe(18_000_000);
+    expect(DEFAULT_COMMERCIAL_POLICY.vip.annualHeavyPriceIrr).toBe(60_000_000);
+    expect(DEFAULT_COMMERCIAL_POLICY.vip.freePeriodicVisitsPerYear).toBe(4);
+    expect(DEFAULT_COMMERCIAL_POLICY.vip.coversVisitAndInspection).toBe(true);
+    expect(DEFAULT_COMMERCIAL_POLICY.vip.excludesRepairsAndParts).toBe(true);
     expect(DEFAULT_COMMERCIAL_POLICY.displayCurrency).toBe("IRR");
   });
 

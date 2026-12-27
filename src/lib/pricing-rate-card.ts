@@ -5,15 +5,11 @@ export const PRICING_RATE_CARD_KEY = "mekanix.pricing.rate-card.v1";
 export type AssetClass = "passenger" | "heavy";
 export type ServiceCode = "diagnostic" | "electrical" | "cooling" | "brakes" | "periodic" | "engine_minor" | "engine_major" | "transmission" | "hydraulic" | "undercarriage";
 export interface PricingRateCard {
-  schemaVersion: 1; version: number; currency: "IRR"; displayCurrency: "IRR";
+  schemaVersion: 2; version: number; currency: "IRR"; displayCurrency: "IRR";
   effectiveAt: string; updatedAt: string; updatedBy: string;
   fees: Record<AssetClass, { visitBaseIrr: number; inspectionIrr: number; includedKm: number; perKmIrr: number }>;
   serviceFeesIrr: Record<AssetClass, Record<ServiceCode, number | null>>;
   emergencySurchargeBps: number;
-  tax: { enabled: boolean; rateBps: number };
-  commission: { enabled: boolean; rateBps: number; appliesTo: "LABOR_ONLY" | "LABOR_AND_VISIT" | "INVOICE_SUBTOTAL" };
-  vip: { enabled: boolean; annualPassengerPriceIrr: number; annualHeavyPriceIrr: number; freePeriodicVisitsPerYear: number; coversVisitAndInspection: boolean; excludesRepairsAndParts: true };
-  discounts: { maxManualDiscountBps: number };
 }
 const passenger: Record<ServiceCode, number | null> = {
   diagnostic: 8_000_000, electrical: 12_000_000, cooling: 12_000_000, brakes: 15_000_000,
@@ -26,17 +22,13 @@ const heavy: Record<ServiceCode, number | null> = {
   transmission: 120_000_000, hydraulic: 80_000_000, undercarriage: 90_000_000,
 };
 export const DEFAULT_PRICING_RATE_CARD: PricingRateCard = {
-  schemaVersion: 1, version: 1, currency: "IRR", displayCurrency: "IRR",
+  schemaVersion: 2, version: 1, currency: "IRR", displayCurrency: "IRR",
   effectiveAt: "2026-11-04T00:00:00.000Z", updatedAt: "2026-11-04T00:00:00.000Z", updatedBy: "MEKANIX_DEFAULT_RATE_CARD",
   fees: {
     passenger: { visitBaseIrr: 5_000_000, inspectionIrr: 6_000_000, includedKm: 10, perKmIrr: 100_000 },
     heavy: { visitBaseIrr: 20_000_000, inspectionIrr: 20_000_000, includedKm: 10, perKmIrr: 300_000 },
   },
   serviceFeesIrr: { passenger, heavy }, emergencySurchargeBps: 3000,
-  tax: { enabled: false, rateBps: 0 },
-  commission: { enabled: false, rateBps: 0, appliesTo: "LABOR_ONLY" },
-  vip: { enabled: false, annualPassengerPriceIrr: 18_000_000, annualHeavyPriceIrr: 60_000_000, freePeriodicVisitsPerYear: 4, coversVisitAndInspection: true, excludesRepairsAndParts: true },
-  discounts: { maxManualDiscountBps: 1000 },
 };
 function isRecord(v: unknown): v is Record<string, unknown> { return Boolean(v) && typeof v === "object" && !Array.isArray(v); }
 function irr(v: unknown, name: string): number { assertIrrInteger(v, name); return v; }
@@ -45,7 +37,8 @@ function int(v: unknown, name: string, min: number, max: number): number {
   return v;
 }
 export function validatePricingRateCard(value: unknown): Omit<PricingRateCard, "schemaVersion" | "version" | "currency" | "displayCurrency" | "effectiveAt" | "updatedAt" | "updatedBy"> {
-  if (!isRecord(value) || ("currency" in value && value.currency !== "IRR") || ("displayCurrency" in value && value.displayCurrency !== "IRR") || !isRecord(value.fees) || !isRecord(value.serviceFeesIrr) || !isRecord(value.tax) || !isRecord(value.commission) || !isRecord(value.vip) || !isRecord(value.discounts)) throw new TypeError("ساختار نرخ‌نامه نامعتبر است");
+  if (!isRecord(value) || ("currency" in value && value.currency !== "IRR") || ("displayCurrency" in value && value.displayCurrency !== "IRR") || !isRecord(value.fees) || !isRecord(value.serviceFeesIrr)) throw new TypeError("ساختار نرخ‌نامه نامعتبر است");
+  if (["tax", "commission", "vip", "discounts"].some((key) => key in value)) throw new TypeError("سیاست مالی، مالیات، کمیسیون، تخفیف و VIP باید فقط در CommercialPolicy نگهداری شوند");
   const codes: ServiceCode[] = ["diagnostic","electrical","cooling","brakes","periodic","engine_minor","engine_major","transmission","hydraulic","undercarriage"];
   const fees = {} as PricingRateCard["fees"];
   const serviceFeesIrr = {} as PricingRateCard["serviceFeesIrr"];
@@ -62,23 +55,9 @@ export function validatePricingRateCard(value: unknown): Omit<PricingRateCard, "
     for (const code of codes) items[code] = s[code] === null ? null : irr(s[code], asset + "." + code);
     serviceFeesIrr[asset] = items;
   }
-  if (typeof value.tax.enabled !== "boolean" || typeof value.commission.enabled !== "boolean" || typeof value.vip.enabled !== "boolean") throw new TypeError("وضعیت سیاست مالی نامعتبر است");
-  const appliesTo = value.commission.appliesTo;
-  if (appliesTo !== "LABOR_ONLY" && appliesTo !== "LABOR_AND_VISIT" && appliesTo !== "INVOICE_SUBTOTAL") throw new TypeError("پایه کمیسیون نامعتبر است");
-  if (value.vip.coversVisitAndInspection !== true || value.vip.excludesRepairsAndParts !== true) throw new TypeError("مزایای VIP باید محدود به بازدید دوره‌ای باشد");
-  if (value.tax.enabled || value.commission.enabled || value.vip.enabled) throw new TypeError("فعال‌سازی مالیات، کمیسیون یا VIP تا تکمیل اتصال مالی و تأیید جداگانه مجاز نیست");
   return {
     fees, serviceFeesIrr,
     emergencySurchargeBps: int(value.emergencySurchargeBps, "emergencySurchargeBps", 0, 10000),
-    tax: { enabled: value.tax.enabled, rateBps: int(value.tax.rateBps, "tax.rateBps", 0, 10000) },
-    commission: { enabled: value.commission.enabled, rateBps: int(value.commission.rateBps, "commission.rateBps", 0, 5000), appliesTo },
-    vip: {
-      enabled: value.vip.enabled, annualPassengerPriceIrr: irr(value.vip.annualPassengerPriceIrr, "vip.annualPassengerPriceIrr"),
-      annualHeavyPriceIrr: irr(value.vip.annualHeavyPriceIrr, "vip.annualHeavyPriceIrr"),
-      freePeriodicVisitsPerYear: int(value.vip.freePeriodicVisitsPerYear, "vip.freePeriodicVisitsPerYear", 0, 24),
-      coversVisitAndInspection: true, excludesRepairsAndParts: true,
-    },
-    discounts: { maxManualDiscountBps: int(value.discounts.maxManualDiscountBps, "discounts.maxManualDiscountBps", 0, 5000) },
   };
 }
 export function normalizeVehicleAssetClass(vehicleType: string): AssetClass {
@@ -103,9 +82,10 @@ export async function getPricingRateCard(): Promise<PricingRateCard> {
   if (!isRecord(parsed) || !isRecord(parsed.current)) throw new Error("ساختار نرخ‌نامه ذخیره‌شده نامعتبر است");
   const current = parsed.current;
   if (current.currency !== "IRR" || current.displayCurrency !== "IRR") throw new Error("واحد نرخ‌نامه ذخیره‌شده صریحاً IRR نیست؛ قیمت‌گذاری متوقف شد");
+  if (current.schemaVersion !== 2) throw new Error("ساختار نرخ‌نامه قدیمی است؛ ابتدا آن را از پنل نرخ‌نامه به نسخه جدید ارتقا دهید");
   const clean = validatePricingRateCard(current);
   return {
-    ...clean, schemaVersion: 1, version: int(current.version, "version", 1, 1_000_000),
+    ...clean, schemaVersion: 2, version: int(current.version, "version", 1, 1_000_000),
     currency: "IRR", displayCurrency: "IRR",
     effectiveAt: typeof current.effectiveAt === "string" ? current.effectiveAt : "",
     updatedAt: typeof current.updatedAt === "string" ? current.updatedAt : "",

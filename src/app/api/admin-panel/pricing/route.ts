@@ -11,9 +11,15 @@ function decodeStored(row: StoredSettingRow): Stored {
   if (!row) return { current: DEFAULT_PRICING_RATE_CARD, history: [] };
   const value = JSON.parse(row.value) as Partial<Stored>;
   if (!value.current || !Array.isArray(value.history)) throw new Error("ساختار نرخ‌نامه نامعتبر است");
-  if (value.current.currency !== "IRR" || value.current.displayCurrency !== "IRR") throw new Error("واحد نرخ‌نامه جاری صریحاً IRR نیست؛ از بازبرچسب‌گذاری خودکار جلوگیری شد");
-  // Historical versions are returned unchanged; the admin UI shows metadata only.
-  return { current: value.current, history: value.history.slice(0, 20) };
+  const raw = value.current as PricingRateCard & Record<string, unknown>;
+  if (raw.currency !== "IRR" || raw.displayCurrency !== "IRR") throw new Error("واحد نرخ‌نامه جاری صریحاً IRR نیست؛ از بازبرچسب‌گذاری خودکار جلوگیری شد");
+  if (!Number.isSafeInteger(raw.version) || raw.version < 1) throw new Error("نسخه نرخ‌نامه نامعتبر است");
+  const { tax: _tax, commission: _commission, vip: _vip, discounts: _discounts, ...tariffOnly } = raw;
+  const clean = validatePricingRateCard({ ...tariffOnly, schemaVersion: 2 });
+  const current: PricingRateCard = { ...clean, schemaVersion: 2, version: raw.version, currency: "IRR", displayCurrency: "IRR", effectiveAt: raw.effectiveAt, updatedAt: raw.updatedAt, updatedBy: raw.updatedBy };
+  const needsUpgrade = raw.schemaVersion !== 2 || _tax !== undefined || _commission !== undefined || _vip !== undefined || _discounts !== undefined;
+  const history = [...(needsUpgrade ? [raw as PricingRateCard] : []), ...(value.history.slice(0, 20) as PricingRateCard[])].slice(0, 20);
+  return { current, history };
 }
 
 async function read(db: Awaited<ReturnType<typeof getDbForLib>>): Promise<Stored> {
@@ -58,7 +64,7 @@ export async function PUT(req: Request) {
     const clean = validatePricingRateCard(submittedRateCard);
     const now = new Date().toISOString();
     const current: PricingRateCard = {
-      ...clean, schemaVersion: 1, version: before.current.version + 1, currency: "IRR", displayCurrency: "IRR",
+      ...clean, schemaVersion: 2, version: before.current.version + 1, currency: "IRR", displayCurrency: "IRR",
       effectiveAt: now, updatedAt: now, updatedBy: session.username || session.adminId,
     };
     const next: Stored = { current, history: [before.current, ...before.history].slice(0, 20) };

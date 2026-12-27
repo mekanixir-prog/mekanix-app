@@ -19,15 +19,15 @@ function decodeStored(value: string | null | undefined): Stored {
   if (!stored.current || typeof stored.current !== "object" || !Array.isArray(stored.history)) {
     throw new Error("ساختار سیاست مالی نامعتبر است");
   }
-  const current = stored.current as CommercialPolicy;
-  if (current.currency !== "IRR" || current.displayCurrency !== "IRR") throw new Error("واحد سیاست تجاری جاری صریحاً IRR نیست؛ از بازبرچسب‌گذاری خودکار جلوگیری شد");
-  const clean = validateCommercialPolicy(current);
-  if (!Number.isSafeInteger(current.version) || current.version < 1) throw new Error("نسخه سیاست مالی نامعتبر است");
-  return {
-    current: { ...clean, schemaVersion: 1, version: current.version, currency: "IRR", displayCurrency: "IRR", effectiveAt: current.effectiveAt, updatedAt: current.updatedAt, updatedBy: current.updatedBy },
-    // Preserve historical unit metadata; never relabel old policy snapshots as IRR.
-    history: stored.history.slice(0, 20) as CommercialPolicy[],
-  };
+  const raw = stored.current as CommercialPolicy & Record<string, unknown>;
+  if (raw.currency !== "IRR" || raw.displayCurrency !== "IRR") throw new Error("واحد سیاست تجاری جاری صریحاً IRR نیست؛ از بازبرچسب‌گذاری خودکار جلوگیری شد");
+  if (!Number.isSafeInteger(raw.version) || raw.version < 1) throw new Error("نسخه سیاست مالی نامعتبر است");
+  const rawVip = raw.vip && typeof raw.vip === "object" ? raw.vip as Record<string, unknown> : {};
+  const migrated = { ...DEFAULT_COMMERCIAL_POLICY, ...raw, schemaVersion: 2, vip: { ...DEFAULT_COMMERCIAL_POLICY.vip, ...rawVip } };
+  const clean = validateCommercialPolicy(migrated);
+  const current: CommercialPolicy = { ...clean, schemaVersion: 2, version: raw.version, currency: "IRR", displayCurrency: "IRR", effectiveAt: String(raw.effectiveAt ?? ""), updatedAt: String(raw.updatedAt ?? ""), updatedBy: String(raw.updatedBy ?? "") };
+  const history = [...(raw.schemaVersion !== 2 ? [raw as CommercialPolicy] : []), ...(stored.history.slice(0, 20) as CommercialPolicy[])].slice(0, 20);
+  return { current, history };
 }
 
 export async function GET(req: Request) {
@@ -75,7 +75,7 @@ export async function PUT(req: Request) {
     const now = new Date().toISOString();
     const current: CommercialPolicy = {
       ...clean,
-      schemaVersion: 1,
+      schemaVersion: 2,
       version: before.current.version + 1,
       currency: "IRR",
       displayCurrency: "IRR",
