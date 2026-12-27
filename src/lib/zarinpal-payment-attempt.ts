@@ -284,5 +284,5 @@ export async function recordZarinpalVerifiedReceiptAtomically(
     });
     await ensureVerifiedReceiptClassification(tx, attempt, receipt, input.providerReferenceId, input.amountIrr, input.verifiedAt);
     return { receiptId: receipt.id, alreadyRecorded: false };
-  });
+  }, { isolationLevel: "Serializable" });
 }
