@@ -15,7 +15,7 @@ function receipt(overrides: Record<string, unknown> = {}) {
     customerId: "customer-1",
     provider: "ZARINPAL",
     providerReceiptId: "provider-ref-1",
-    amountIrr: 25_000n,
+    amountIrr: BigInt(25000),
     currency: "IRR",
     verificationEvidenceHash: "sha256:" + "a".repeat(64),
     verifiedAt,
@@ -30,7 +30,7 @@ function invoice(overrides: Record<string, unknown> = {}) {
     purpose: "CUSTOMER_ADVANCE",
     invoiceId: null,
     providerReceiptId: "advance-ref-1",
-    amountIrr: 30_000n,
+    amountIrr: BigInt(30000),
   });
   const advance = {
     id: "advance-1",
@@ -55,7 +55,7 @@ function invoice(overrides: Record<string, unknown> = {}) {
     invoicePaymentApplications: [{
       id: "payment-application-1",
       receiptId: paymentReceipt.id,
-      amountIrr: 25_000n,
+      amountIrr: BigInt(25000),
       receipt: paymentReceipt,
     }],
     advanceApplications: [],
@@ -96,13 +96,13 @@ describe("getInvoiceAmountDueSnapshot", () => {
       id: "advance-application-1",
       advanceId: advance.id,
       invoiceId: "invoice-1",
-      amountIrr: 20_000n,
+      amountIrr: BigInt(20000),
     }];
     source.advanceApplications = [{
       id: "advance-application-1",
       advanceId: advance.id,
       invoiceId: "invoice-1",
-      amountIrr: 20_000n,
+      amountIrr: BigInt(20000),
       advance,
     }];
 
@@ -136,7 +136,7 @@ describe("getInvoiceAmountDueSnapshot", () => {
 
   it("rejects a receipt not fully represented by invoice application evidence", async () => {
     const source = invoice() as any;
-    source.invoicePaymentApplications[0].amountIrr = 20_000n;
+    source.invoicePaymentApplications[0].amountIrr = BigInt(20000);
 
     await expect(getInvoiceAmountDueSnapshot(dbWith(source) as never, "invoice-1"))
       .rejects.toMatchObject({ code: "FINANCIAL_EVIDENCE_MISMATCH" });
@@ -159,8 +159,8 @@ describe("getInvoiceAmountDueSnapshot", () => {
 
   it("rejects overpaid invoices rather than returning a negative amount due", async () => {
     const source = invoice() as any;
-    source.invoicePaymentApplications[0].amountIrr = 100_001n;
-    source.paymentReceipts[0].amountIrr = 100_001n;
+    source.invoicePaymentApplications[0].amountIrr = BigInt(100001);
+    source.paymentReceipts[0].amountIrr = BigInt(100001);
 
     await expect(getInvoiceAmountDueSnapshot(dbWith(source) as never, "invoice-1"))
       .rejects.toMatchObject({ code: "INVOICE_ALREADY_OVERPAID" });
