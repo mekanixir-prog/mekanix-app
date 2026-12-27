@@ -175,6 +175,8 @@ export async function getInvoiceAmountDueSnapshot(
   }
 
   let advanceApplicationsTotal = BigInt(0);
+  const invoiceAdvanceSums = new Map<string, bigint>();
+  const referencedAdvances = new Map<string, any>();
   for (const application of invoice.advanceApplications ?? []) {
     const advance = application.advance;
     if (
@@ -193,12 +195,21 @@ export async function getInvoiceAmountDueSnapshot(
     if (application.invoiceId !== invoice.id) {
       throw new InvoiceAmountDueError("FINANCIAL_EVIDENCE_MISMATCH");
     }
-    advanceApplicationsTotal += amount(application.amountIrr, true);
+    const appliedAmount = amount(application.amountIrr, true);
+    advanceApplicationsTotal += appliedAmount;
+    invoiceAdvanceSums.set(application.advanceId, (invoiceAdvanceSums.get(application.advanceId) ?? BigInt(0)) + appliedAmount);
+    referencedAdvances.set(application.advanceId, advance);
     if (advanceApplicationsTotal > MAX_SAFE_IRR) throw new InvoiceAmountDueError("IRR_AMOUNT_INVALID");
   }
 
+  const caseAdvances = invoice.billingCase.customerAdvances ?? [];
+  const caseAdvanceIds = new Set(caseAdvances.map((advance: any) => advance.id));
+  if ([...referencedAdvances.keys()].some((advanceId) => !caseAdvanceIds.has(advanceId))) {
+    throw new InvoiceAmountDueError("FINANCIAL_EVIDENCE_MISMATCH");
+  }
+
   let unappliedAdvanceTotal = BigInt(0);
-  for (const advance of invoice.billingCase.customerAdvances ?? []) {
+  for (const advance of caseAdvances) {
     const receiptAmount = assertVerifiedReceipt(advance.receipt, {
       purpose: "CUSTOMER_ADVANCE",
       invoiceId: null,
@@ -210,7 +221,10 @@ export async function getInvoiceAmountDueSnapshot(
     }
 
     const priorApplications = sum((advance.applications ?? []).map((row: any) => row.amountIrr));
-    if ((advance.applications ?? []).some((row: any) => row.invoiceId !== invoice.id)) {
+    if (
+      priorApplications !== (invoiceAdvanceSums.get(advance.id) ?? BigInt(0)) ||
+      (advance.applications ?? []).some((row: any) => row.invoiceId !== invoice.id)
+    ) {
       throw new InvoiceAmountDueError("FINANCIAL_EVIDENCE_MISMATCH");
     }
     const confirmedRefunds = sum((advance.refunds ?? []).map((row: any) => row.amountIrr));
