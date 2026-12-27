@@ -142,6 +142,33 @@ describe("verified Zarinpal receipt classification", () => {
     expect(tx.customerAdvance.upsert).not.toHaveBeenCalled();
   });
 
+  it("fails closed when the BillingCase fence cannot be acquired", async () => {
+    const { db, tx } = makePrismaDb("INVOICE_PAYMENT", "invoice-1");
+    tx.billingCase.updateMany.mockResolvedValue({ count: 0 });
+
+    await expect(recordZarinpalVerifiedReceiptAtomically(db as never, verifiedInput))
+      .rejects.toThrow("Unable to acquire the BillingCase financial fence");
+    expect(tx.paymentAttempt.updateMany).not.toHaveBeenCalled();
+    expect(tx.paymentReceipt.create).not.toHaveBeenCalled();
+  });
+
+  it("replays an existing verified receipt under the same BillingCase fence", async () => {
+    const { db, tx, receipt, attempt } = makePrismaDb("INVOICE_PAYMENT", "invoice-1");
+    tx.paymentAttempt.findUnique.mockResolvedValue({
+      ...attempt,
+      status: "VERIFIED",
+      providerReferenceId: verifiedInput.providerReferenceId,
+      receipt,
+    });
+
+    const result = await recordZarinpalVerifiedReceiptAtomically(db as never, verifiedInput);
+
+    expect(result).toEqual({ receiptId: "receipt-1", alreadyRecorded: true });
+    expect(tx.billingCase.updateMany).toHaveBeenCalledTimes(1);
+    expect(tx.paymentAttempt.updateMany).not.toHaveBeenCalled();
+    expect(tx.paymentReceipt.create).not.toHaveBeenCalled();
+  });
+
   it("uses the D1 atomic batch for both classification paths and their assertion", async () => {
     const statements: Array<{ sql: string }> = [];
     const d1 = {
