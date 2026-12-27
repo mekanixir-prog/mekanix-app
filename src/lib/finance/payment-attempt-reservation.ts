@@ -167,7 +167,7 @@ async function reserveWithPrisma(
             billingCaseId: snapshot.billingCaseId,
             OR: [
               { status: { in: [...ACTIVE_PAYMENT_ATTEMPT_STATUSES] } },
-              { activeInvoiceId: invoiceId },
+              { activeInvoiceId: input.invoiceId },
             ],
           },
           select: { orderId: true, status: true },
@@ -282,7 +282,10 @@ async function reserveWithD1(
   const activeAttempt = await db.paymentAttempt.findFirst({
     where: {
       billingCaseId: snapshot.billingCaseId,
-      status: { in: [...ACTIVE_PAYMENT_ATTEMPT_STATUSES] },
+      OR: [
+        { status: { in: [...ACTIVE_PAYMENT_ATTEMPT_STATUSES] } },
+        { activeInvoiceId: input.invoiceId },
+      ],
     },
     select: { orderId: true, status: true },
   });
@@ -355,8 +358,14 @@ async function reserveWithD1(
       include: { billingCase: { select: { customerId: true } } },
     });
     if (winner && sameRequest(winner, input, fingerprint)) return asReserved(winner, "REUSED");
-    const active = await db.paymentAttempt.findUnique({
-      where: { activeInvoiceId: input.invoiceId },
+    const active = await db.paymentAttempt.findFirst({
+      where: {
+        billingCaseId: snapshot.billingCaseId,
+        OR: [
+          { status: { in: [...ACTIVE_PAYMENT_ATTEMPT_STATUSES] } },
+          { activeInvoiceId: input.invoiceId },
+        ],
+      },
       select: { orderId: true, status: true },
     });
     if (active) throw new InvoicePaymentReservationError("ACTIVE_PAYMENT_ATTEMPT_EXISTS");
