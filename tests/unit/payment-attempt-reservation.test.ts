@@ -88,9 +88,9 @@ function prismaDb(options: {
     paymentAttempt: {
       findUnique: vi.fn().mockImplementation(async ({ where }: any) => {
         if (where.idempotencyKey) return options.existing ?? null;
-        if (where.activeInvoiceId) return options.active ?? null;
         return null;
       }),
+      findFirst: vi.fn().mockResolvedValue(options.active ?? null),
       create: vi.fn().mockResolvedValue(options.create ?? attempt()),
     },
   };
@@ -99,9 +99,9 @@ function prismaDb(options: {
     paymentAttempt: {
       findUnique: vi.fn().mockImplementation(async ({ where }: any) => {
         if (where.idempotencyKey) return options.existing ?? null;
-        if (where.activeInvoiceId) return options.active ?? null;
         return null;
       }),
+      findFirst: vi.fn().mockResolvedValue(options.active ?? null),
     },
     $transaction: vi.fn(async (callback: (client: typeof tx) => Promise<unknown>) => callback(tx)),
   };
@@ -240,6 +240,7 @@ describe("reserveZarinpalInvoicePaymentAttempt", () => {
           .mockResolvedValueOnce(null)
           .mockResolvedValueOnce(null)
           .mockResolvedValueOnce(persisted),
+        findFirst: vi.fn().mockResolvedValue(null),
       },
     };
 
@@ -251,6 +252,8 @@ describe("reserveZarinpalInvoicePaymentAttempt", () => {
     const sql = statements.map((statement) => statement.sql).join("\\n");
     expect(sql).toContain('UPDATE "BillingCase" SET "updatedAt" = ?');
     expect(sql).toContain('NOT EXISTS (SELECT 1 FROM "PaymentAttempt" pa');
+    expect(sql).toContain('pa."billingCaseId" = bc."id"');
+    expect(sql).toContain('pa."status" IN (\'INITIATION_PENDING\'');
     expect(sql).toContain('NOT EXISTS (SELECT 1 FROM "CustomerAdvance" ca');
     expect(sql).toContain('NOT EXISTS (SELECT 1 FROM "WalletTransaction" wt');
     expect(sql).toContain('NOT EXISTS (SELECT 1 FROM "WalletLedger" wl');
@@ -267,7 +270,10 @@ describe("reserveZarinpalInvoicePaymentAttempt", () => {
     mocks.getD1Binding.mockResolvedValue(d1);
     const db = {
       invoice: { findUnique: vi.fn().mockResolvedValue(invoiceIdentity) },
-      paymentAttempt: { findUnique: vi.fn().mockResolvedValue(null) },
+      paymentAttempt: {
+        findUnique: vi.fn().mockResolvedValue(null),
+        findFirst: vi.fn().mockResolvedValue(null),
+      },
     };
 
     await expect(reserveZarinpalInvoicePaymentAttempt(db as never, input))
