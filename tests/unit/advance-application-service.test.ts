@@ -60,6 +60,9 @@ function advance(overrides: Record<string, unknown> = {}) {
 
 function prismaDb(advances = [advance()]) {
   const tx = {
+    billingCase: {
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+    },
     paymentAttempt: {
       findUnique: vi.fn().mockResolvedValue(null),
     },
@@ -106,6 +109,10 @@ describe("applyAvailableCustomerAdvancesToInvoice", () => {
       select: { id: true },
     });
     expect(db.$transaction).toHaveBeenCalledTimes(1);
+    expect(tx.billingCase.updateMany).toHaveBeenCalledWith({
+      where: { id: "billing-case-1" },
+      data: { updatedAt: expect.any(Date) },
+    });
     expect(mocks.getInvoiceAmountDueSnapshot).toHaveBeenCalledTimes(2);
   });
 
@@ -196,8 +203,13 @@ describe("applyAvailableCustomerAdvancesToInvoice", () => {
         return { bind: (..._values: unknown[]) => ({ sql }) };
       },
       batch: vi.fn(async (items: Array<{ sql: string }>) => {
-        expect(items).toHaveLength(2);
-        return [{ meta: { changes: 1 } }, { meta: { changes: 0 } }];
+        expect(items).toHaveLength(4);
+        return [
+          { meta: { changes: 1 } },
+          { meta: { changes: 0 } },
+          { meta: { changes: 1 } },
+          { meta: { changes: 0 } },
+        ];
       }),
     };
     mocks.getD1Binding.mockResolvedValue(d1);
@@ -214,6 +226,7 @@ describe("applyAvailableCustomerAdvancesToInvoice", () => {
     expect(result.status).toBe("APPLIED");
     expect(d1.batch).toHaveBeenCalledTimes(1);
     const sql = statements.map((statement) => statement.sql).join("\\n");
+    expect(sql).toContain('UPDATE "BillingCase" SET "updatedAt" = ?');
     expect(sql).toContain('JOIN "BillingCase" bc');
     expect(sql).toContain('JOIN "PaymentReceipt" r');
     expect(sql).toContain('SUM(aa."amountIrr")');
