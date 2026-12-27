@@ -131,6 +131,13 @@ async function applyWithPrisma(
         // Re-read all evidence only after taking the shared BillingCase write
         // fence used by payment-attempt reservation.
         let snapshot = await getInvoiceAmountDueSnapshot(tx, invoiceId);
+        const invoiceState = await tx.invoice.findUnique({
+          where: { id: invoiceId },
+          select: { status: true },
+        });
+        if (!invoiceState || !["SENT", "APPROVED", "OVERDUE"].includes(invoiceState.status)) {
+          throw new AdvanceApplicationPersistenceError("ADVANCE_APPLICATION_CONFLICT");
+        }
         const activeAttempt = await tx.paymentAttempt.findUnique({
           where: { activeInvoiceId: invoiceId },
           select: { orderId: true, status: true },
@@ -264,6 +271,7 @@ async function applyWithD1(
       'JOIN "Invoice" i ON i."id" = ? ' +
       'WHERE ca."id" = ? AND ca."billingCaseId" = ? AND ca."customerId" = ? ' +
       'AND bc."invoiceId" = i."id" AND bc."customerId" = ca."customerId" ' +
+      'AND i."status" IN (\'SENT\',\'APPROVED\',\'OVERDUE\') ' +
       'AND i."currency" = \'IRR\' AND i."financialUnitStatus" = \'VERIFIED_IRR\' ' +
       'AND CAST(i."total" AS NUMERIC) = ? ' +
       'AND r."purpose" = \'CUSTOMER_ADVANCE\' AND r."invoiceId" IS NULL ' +
