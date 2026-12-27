@@ -238,8 +238,8 @@ function makeDatabase(options: { beforeBatch?: () => void } = {}) {
             verificationEvidenceHash: row.verificationEvidenceHash,
             verifiedAt: new Date(row.verifiedAt),
           },
-          applications: sqlite.prepare('SELECT * FROM "AdvanceApplication" WHERE "advanceId" = ?').all(row.id).map((app: any) => ({ ...app, amountIrr: BigInt(app.amountIrr) })),
-          refunds: sqlite.prepare('SELECT * FROM "AdvanceRefund" WHERE "advanceId" = ?').all(row.id).map((refund: any) => ({ ...refund, amountIrr: BigInt(refund.amountIrr) })),
+          applications: sqlite.prepare('SELECT * FROM "AdvanceApplication" WHERE "advanceId" = ?').all(row.advanceId).map((app: any) => ({ ...app, amountIrr: BigInt(app.amountIrr) })),
+          refunds: sqlite.prepare('SELECT * FROM "AdvanceRefund" WHERE "advanceId" = ?').all(row.advanceId).map((refund: any) => ({ ...refund, amountIrr: BigInt(refund.amountIrr) })),
         }));
       }),
     },
