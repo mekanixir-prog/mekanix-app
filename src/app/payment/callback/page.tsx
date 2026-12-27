@@ -1,10 +1,19 @@
 "use client";
 
+import { Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { CheckCircle2, Clock3, ShieldAlert, ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 export default function PaymentCallbackPage() {
+  return (
+    <Suspense fallback={<main className="grid min-h-screen place-items-center bg-background text-sm text-muted-foreground">در حال بارگذاری نتیجه پرداخت…</main>}>
+      <PaymentCallbackContent />
+    </Suspense>
+  );
+}
+
+function PaymentCallbackContent() {
   const search = useSearchParams();
   const status = search.get("status");
   const invoiceId = search.get("invoiceId");
