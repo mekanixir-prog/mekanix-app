@@ -620,3 +620,13 @@ Wallet / WalletTransaction / WalletLedger فعلی، زیر‌دفتر کیف پ
 - Admin settings expose IRR only; tax, commission and cancellation fee controls remain disabled pending explicit approval.
 - Legacy VIP plans are hidden while VIP is disabled. Insurance policy and claim amounts use integer IRR validation; new user-entered policy amounts are marked verified IRR, while existing records are not auto-converted.
 - Remaining source-reconciliation work: legacy technician compensation and wallet balances, old part/invoice/payment rows, discount/referral reward semantics, historical insurance records, and exact snapshot continuity across quote → booking → invoice → payment. No historical money was rewritten.
+
+
+## 2026-12-27 — قیمت‌گذاری ریالی و رفع شکست‌های آزمون
+
+- قرارداد پولی همچنان عدد صحیح IRR است؛ هیچ تبدیل یا نمایش تومانی مجاز نیست.
+- مسیر ویرایش عمومی دسته‌بندی اکنون هر درخواست تغییر `ServiceCategory.basePrice` را با `CATEGORY_PRICE_MANAGED_BY_RATE_CARD` و HTTP 409 رد می‌کند. تعرفه خدمات فقط از طریق نرخ‌نامه نسخه‌دار `mekanix.pricing.rate-card.v1` قابل تغییر است.
+- صدور فاکتور مشتری از نرخ‌نامه مرکزی و قیمت قطعات دارای تأیید واحد IRR محاسبه می‌شود؛ وضعیت منشأ نرخ‌های قدیمی تکنسین دیگر منبع یا پیش‌شرط تعرفه مشتری نیست. منشأ جبران خدمات تکنسین همچنان جداگانه کنترل و تا تکمیل سیاست تسویه مخفی/مسدود می‌ماند.
+- شکست دقیق-head قبلی `8c087b67561d984c24c483bfe57554abd704ff62`: خطای import کامپوننت `Label` در پروفایل تکنسین رفع شد؛ سه آزمون ناسازگار با قرارداد جدید در حال اصلاح‌اند (ویرایش قیمت قدیمی دسته‌بندی، و وابستگی فاکتور مشتری به نرخ تکنسین).
+- اصلاحات کد و آزمون‌ها در Commit `ffe6b5a5ea63076986a1e8ee35869880876f7007` ثبت شده‌اند. این SHA هنوز به‌عنوان نسخه تست‌شده تأیید نشده است؛ باید تمام Workflowهای PR روی SHA بعد از ثبت این یادداشت دوباره اجرا شوند.
+- PR #292 همچنان Draft / NO-GO است. هیچ Merge به `main`، Migration عملیاتی، انتشار، فعال‌سازی درگاه واقعی یا جابه‌جایی پول انجام نشده است.
