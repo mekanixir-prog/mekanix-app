@@ -182,7 +182,7 @@ describe("Zarinpal initiation financial-balance guards", () => {
     expect(response.status).toBe(503);
     expect(mocks.paymentAttemptCreate).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({
-        amountIrr: 80_000n,
+        amountIrr: BigInt(80000),
         currency: "IRR",
         purpose: "INVOICE_PAYMENT",
       }),
