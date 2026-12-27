@@ -9,10 +9,11 @@ Prevent a payment amount from becoming stale while a customer advance is applied
 
 ## Shared fence
 
-Both paths now take a write lock by updating BillingCase.updatedAt inside their atomic transaction:
+Advance application, payment-attempt reservation and verified callback receipt ingestion now take the same write lock by updating BillingCase.updatedAt inside their atomic transaction:
 
 - Prisma/PostgreSQL: BillingCase.updateMany inside a Serializable transaction, followed by a fresh amount-due read.
-- D1: UPDATE BillingCase is the first statement in the same D1 batch as the conditional financial insert, followed by a changes() assertion.
+- D1: UPDATE BillingCase is the first statement in the same D1 batch as the conditional financial insert or verified-receipt classification, followed by a changes() assertion.
+- Zarinpal callback receipt ingestion acquires the same fence before clearing the active attempt and inserting the receipt/application; therefore a concurrent advance application or new payment reservation cannot pass between attempt completion and receipt classification.
 
 This is an internal serialization fence. Any future operation that changes invoice amount due, applies an advance, or reserves a payment attempt must acquire the same BillingCase fence first.
 
@@ -40,7 +41,7 @@ The customer-facing apply-advance API and invoice UI are implemented in child PR
 ## Remaining tests / limits
 
 - Prisma/PostgreSQL concurrent reservation-vs-application race.
-- D1/SQLite sequential and failure-injection tests now pass for same-case advance-then-reserve, stale balance rejection, active-attempt blocking and transaction rollback. True concurrent transaction scheduling still needs coverage.
+- D1/SQLite sequential and failure-injection tests now cover same-case advance-then-reserve, stale balance rejection, active-attempt blocking, transaction rollback, and callback receipt/application under the same BillingCase fence. True concurrent transaction scheduling still needs coverage.
 - Callback completion vs new reservation ordering.
 - Confirmed partial payments, repeated idempotency keys and stale amount due.
 - PostgreSQL concurrency/failure-injection for application vs reservation and callback vs reservation.
