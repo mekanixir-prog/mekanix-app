@@ -201,6 +201,6 @@ describe("applyAvailableCustomerAdvancesToInvoice", () => {
     expect(sql).toContain('SUM(ar."amountIrr")');
     expect(sql).toContain('SUM(ipa."amountIrr")');
     expect(sql).toContain('ON CONFLICT("idempotencyKey") DO NOTHING');
-    expect(sql).toContain('ADVANCE_APPLICATION_CASE_MISMATCH');
+    expect(sql).toContain('bc."invoiceId" = i."id"');
   });
 });
