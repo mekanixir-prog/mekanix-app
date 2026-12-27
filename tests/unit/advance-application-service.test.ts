@@ -60,6 +60,9 @@ function advance(overrides: Record<string, unknown> = {}) {
 
 function prismaDb(advances = [advance()]) {
   const tx = {
+    paymentAttempt: {
+      findUnique: vi.fn().mockResolvedValue(null),
+    },
     customerAdvance: {
       findMany: vi.fn().mockResolvedValue(advances),
     },
@@ -136,6 +139,18 @@ describe("applyAvailableCustomerAdvancesToInvoice", () => {
     expect(tx.advanceApplication.create).not.toHaveBeenCalled();
   });
 
+  it("refuses to apply an advance while a payment attempt owns the invoice slot", async () => {
+    const { db, tx } = prismaDb();
+    tx.paymentAttempt.findUnique.mockResolvedValue({
+      orderId: "active-order",
+      status: "REDIRECT_READY",
+    });
+
+    await expect(applyAvailableCustomerAdvancesToInvoice(db as never, "invoice-1"))
+      .rejects.toMatchObject({ code: "ADVANCE_APPLICATION_CONFLICT" });
+    expect(tx.advanceApplication.create).not.toHaveBeenCalled();
+  });
+
   it("rejects an advance owned by a different BillingCase", async () => {
     const { db, tx } = prismaDb([advance({ billingCaseId: "billing-case-other" })]);
 
@@ -187,6 +202,7 @@ describe("applyAvailableCustomerAdvancesToInvoice", () => {
     };
     mocks.getD1Binding.mockResolvedValue(d1);
     const db = {
+      paymentAttempt: { findUnique: vi.fn().mockResolvedValue(null) },
       customerAdvance: { findMany: vi.fn().mockResolvedValue([advance()]) },
       advanceApplication: {
         findMany: vi.fn().mockResolvedValue([{ amountIrr: BigInt(30_000) }]),
@@ -203,6 +219,7 @@ describe("applyAvailableCustomerAdvancesToInvoice", () => {
     expect(sql).toContain('SUM(aa."amountIrr")');
     expect(sql).toContain('SUM(ar."amountIrr")');
     expect(sql).toContain('SUM(ipa."amountIrr")');
+    expect(sql).toContain('NOT EXISTS (SELECT 1 FROM "PaymentAttempt" pa');
     expect(sql).toContain('ON CONFLICT("idempotencyKey") DO NOTHING');
     expect(sql).toContain('bc."invoiceId" = i."id"');
   });
