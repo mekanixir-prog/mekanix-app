@@ -60,9 +60,9 @@ describe("fixed-fee pricing engine", () => {
       vi.stubEnv("NODE_ENV", "production");
       vi.stubEnv("MEKANIX_PRICING_IRR_APPROVED", "true");
       vi.stubEnv("MEKANIX_EXTRA_DISTANCE_IRR_APPROVED", distanceApproval);
-      dbMock.platformSetting.findUnique.mockResolvedValueOnce({
-        value: JSON.stringify({ current: { ...DEFAULT_PRICING_RATE_CARD, version: 2 } }),
-      });
+      dbMock.platformSetting.findUnique
+        .mockResolvedValueOnce({ value: JSON.stringify({ current: { ...DEFAULT_PRICING_RATE_CARD, version: 2 }, history: [] }) })
+        .mockResolvedValueOnce({ value: JSON.stringify({ current: DEFAULT_COMMERCIAL_POLICY, history: [] }) });
       try {
         const result = await calculatePrice({ ...base, travelDistanceKm: 13 });
         expect(result.travel).toBe(expectedTravel);

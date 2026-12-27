@@ -521,194 +521,22 @@ describe("/api/wallets/withdraw — atomic withdrawal guard", () => {
   });
 });
 
-// 7. VIP-01 — /api/vip/subscribe race condition (TOCTOU on paymentId reuse)
-//
-// This test documents a KNOWN race condition in the VIP-01 fix: the
-// `findFirst` + check + `create` sequence is NON-ATOMIC. Two concurrent
-// subscribe requests with the same paymentId can both pass the findFirst
-// check (both see null) and both call create — resulting in two ACTIVE VIP
-// subscriptions linked to the same one-time-use Payment row.
-//
-// The test uses `it.fails()` to assert that the bug STILL EXISTS. If a
-// future fix makes the check atomic (e.g., a `@@unique` constraint on
-// UserVipSubscription.paymentId, or a conditional `updateMany` pattern),
-// this test will start to PASS — and `it.fails()` will flip the suite red,
-// alerting the team to remove the `.fails` marker.
-// ──────────────────────────────────────────────────────────────────────────
-describe("VIP-01 — /api/vip/subscribe race condition (TOCTOU on paymentId)", () => {
-  beforeEach(() => {
-    mockRequireAuth.mockResolvedValue({
-      userId: "user-1",
-      role: "CUSTOMER",
-      phone: "+989120000000",
-      isGuest: false,
-    });
-    mockVipPlanFindUnique.mockResolvedValue({
-      id: "plan-1",
-      name: "Gold",
-      priceIrr: 100_000,
-      durationDays: 30,
-      active: true,
-      financialUnitStatus: "VERIFIED_IRR",
-    });
-    mockPaymentFindUnique.mockResolvedValue({
-      id: "pay-1",
-      userId: "user-1",
-      status: "SUCCEEDED",
-      financialUnitStatus: "VERIFIED_IRR",
-      amount: 100_000,
-      currency: "IRR",
-      gatewayLogId: "gateway-pay-1",
-    });
-    mockPaymentGatewayLogFindUnique.mockResolvedValue({
-      id: "gateway-pay-1",
-      userId: "user-1",
-      status: "VERIFIED",
-      financialUnitStatus: "VERIFIED_IRR",
-      purpose: "vip",
-      targetPlanId: "plan-1",
-      targetPlanDurationDays: 30,
-      paymentId: "pay-1",
-      amount: 100_000,
-      currency: "IRR",
-    });
-    mockUserVipSubscriptionUpdateMany.mockResolvedValue({ count: 0 });
-    mockUserVipSubscriptionFindUnique.mockResolvedValue({
-      id: "sub-1", userId: "user-1", planId: "plan-1", status: "ACTIVE",
-      plan: { id: "plan-1", name: "Gold" },
-    });
-    mockCreateVipSubscriptionAtomically.mockResolvedValue("sub-1");
-    mockUserVipSubscriptionCreate.mockResolvedValue({
-      id: "sub-1",
-      userId: "user-1",
-      planId: "plan-1",
-      status: "ACTIVE",
-      plan: { id: "plan-1", name: "Gold" },
-    });
-  });
-
-  // Sanity: single subscribe succeeds (control)
-  it("single subscribe succeeds and creates exactly one subscription (control)", async () => {
-    mockUserVipSubscriptionFindFirst.mockResolvedValue(null); // no prior sub
+// 7. Legacy plan-based VIP subscription is disabled until the annual SKU,
+// verified-payment, entitlement and refund lifecycle is rebuilt from CommercialPolicy.
+describe("legacy VIP subscription route disabled", () => {
+  it("returns 404 without reading plans, payments or mutating entitlements", async () => {
     const req = makePostRequest("http://localhost/api/vip/subscribe", {
-      planId: "plan-1",
-      paymentId: "pay-1",
+      planId: "legacy-gold",
+      paymentId: "legacy-payment",
     });
     const res = await vipSubscribePOST(req);
-
-    expect(res.status).toBe(200);
-    expect(mockCreateVipSubscriptionAtomically).toHaveBeenCalledTimes(1);
+    expect(res.status).toBe(404);
+    expect(mockVipPlanFindUnique).not.toHaveBeenCalled();
+    expect(mockPaymentFindUnique).not.toHaveBeenCalled();
+    expect(mockCreateVipSubscriptionAtomically).not.toHaveBeenCalled();
+    expect(mockUserVipSubscriptionCreate).not.toHaveBeenCalled();
   });
-
-  // Sanity: second subscribe after the first committed returns 409 (control)
-  it("second subscribe AFTER first committed returns 409 (sequential, control)", async () => {
-    // First call: no existing sub → create
-    mockUserVipSubscriptionFindFirst.mockResolvedValueOnce(null);
-    const req1 = makePostRequest("http://localhost/api/vip/subscribe", {
-      planId: "plan-1",
-      paymentId: "pay-1",
-    });
-    const res1 = await vipSubscribePOST(req1);
-    expect(res1.status).toBe(200);
-
-    // Second call: findFirst NOW sees the committed sub → 409
-    mockUserVipSubscriptionFindFirst.mockResolvedValueOnce({
-      id: "sub-1",
-      userId: "user-1",
-      paymentId: "pay-1",
-      status: "ACTIVE",
-    });
-    const req2 = makePostRequest("http://localhost/api/vip/subscribe", {
-      planId: "plan-1",
-      paymentId: "pay-1",
-    });
-    const res2 = await vipSubscribePOST(req2);
-    expect(res2.status).toBe(409);
-    // The atomic helper is called only for the first successful payment use.
-    expect(mockCreateVipSubscriptionAtomically).toHaveBeenCalledTimes(1);
-  });
-
-  // VIP-01 FIX VERIFICATION: with @@unique([paymentId]) in the schema, the DB
-  // itself rejects the second insert. The route handler catches the P2002 error
-  // and returns 409. This test simulates the race: findFirst returns null on
-  // both calls (race window), but the second create throws P2002.
-  it(
-    "VIP-01 FIXED: two concurrent subscribes with same paymentId — exactly one succeeds, one 409",
-    async () => {
-      mockUserVipSubscriptionFindFirst.mockResolvedValue(null);
-      mockCreateVipSubscriptionAtomically
-        .mockResolvedValueOnce("sub-1")
-        .mockRejectedValueOnce({ code: "P2002", message: "Unique constraint failed on the fields: (paymentId)" });
-
-      const req1 = makePostRequest("http://localhost/api/vip/subscribe", {
-        planId: "plan-1",
-        paymentId: "pay-1",
-      });
-      const req2 = makePostRequest("http://localhost/api/vip/subscribe", {
-        planId: "plan-1",
-        paymentId: "pay-1",
-      });
-
-      const [res1, res2] = await Promise.all([
-        vipSubscribePOST(req1),
-        vipSubscribePOST(req2),
-      ]);
-
-      expect(mockCreateVipSubscriptionAtomically).toHaveBeenCalledTimes(2);
-      const statuses = [res1.status, res2.status].sort();
-      expect(statuses).toEqual([200, 409]);
-    }
-  );
-  it(
-    "VIP-01: concurrent subscribes with different paymentIds cannot create two ACTIVE subscriptions",
-    async () => {
-      mockPaymentFindUnique.mockImplementation(async ({ where }: any) => ({
-        id: where.id,
-        userId: "user-1",
-        status: "SUCCEEDED",
-      financialUnitStatus: "VERIFIED_IRR",
-        amount: 100_000,
-        currency: "IRR",
-        gatewayLogId: `gateway-${where.id}`,
-      }));
-      mockPaymentGatewayLogFindUnique.mockImplementation(async ({ where }: any) => ({
-        id: where.id,
-        userId: "user-1",
-        status: "VERIFIED",
-      financialUnitStatus: "VERIFIED_IRR",
-        purpose: "vip",
-        targetPlanId: "plan-1",
-        targetPlanDurationDays: 30,
-        paymentId: where.id.replace("gateway-", ""),
-        amount: 100_000,
-        currency: "IRR",
-      }));
-      mockUserVipSubscriptionFindFirst.mockResolvedValue(null);
-      mockCreateVipSubscriptionAtomically
-        .mockResolvedValueOnce("sub-1")
-        .mockRejectedValueOnce({ code: "P2002", message: "Unique constraint failed on the fields: (userId) WHERE status = ACTIVE" });
-
-      const req1 = makePostRequest("http://localhost/api/vip/subscribe", {
-        planId: "plan-1",
-        paymentId: "pay-1",
-      });
-      const req2 = makePostRequest("http://localhost/api/vip/subscribe", {
-        planId: "plan-1",
-        paymentId: "pay-2",
-      });
-
-      const [res1, res2] = await Promise.all([
-        vipSubscribePOST(req1),
-        vipSubscribePOST(req2),
-      ]);
-
-      expect(mockCreateVipSubscriptionAtomically).toHaveBeenCalledTimes(2);
-      expect([res1.status, res2.status].sort()).toEqual([200, 409]);
-    }
-  );
-
 });
-
 
 describe("legacy prepayment payment guard", () => {
   it("blocks invoice payment when legacy prepayment evidence exists", async () => {

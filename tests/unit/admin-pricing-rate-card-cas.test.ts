@@ -72,6 +72,7 @@ describe("admin pricing rate-card compare-and-set", () => {
       vip: { enabled: false, annualPassengerPriceIrr: 18_000_000, annualHeavyPriceIrr: 60_000_000, freePeriodicVisitsPerYear: 4, coversVisitAndInspection: true, excludesRepairsAndParts: true },
       discounts: { maxManualDiscountBps: 1000 },
     };
+    mocks.findUnique.mockReset();
     mocks.findUnique.mockResolvedValueOnce({ value: JSON.stringify({ current: legacy, history: [] }) });
     const response = await GET(new Request("https://mekanix.test/api/admin-panel/pricing"));
     expect(response.status).toBe(200);
