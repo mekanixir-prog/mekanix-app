@@ -226,13 +226,23 @@ function makeDatabase(options: { beforeBatch?: () => void } = {}) {
         return attemptRow(row);
       }),
       findFirst: vi.fn(async ({ where }: any) => {
-        const statuses = where.status?.in ?? [];
-        if (!where.billingCaseId || statuses.length === 0) return null;
-        const placeholders = statuses.map(() => "?").join(",");
+        const statusFilter = where.OR?.find((item: any) => item.status)?.status?.in ?? [];
+        const activeInvoiceId = where.OR?.find((item: any) => item.activeInvoiceId)?.activeInvoiceId;
+        if (!where.billingCaseId || (!statusFilter.length && !activeInvoiceId)) return null;
+        const predicates: string[] = [];
+        const values: unknown[] = [where.billingCaseId];
+        if (statusFilter.length) {
+          predicates.push(`pa."status" IN (${statusFilter.map(() => "?").join(",")})`);
+          values.push(...statusFilter);
+        }
+        if (activeInvoiceId) {
+          predicates.push('pa."activeInvoiceId" = ?');
+          values.push(activeInvoiceId);
+        }
         const row = sqlite.prepare(
           'SELECT pa.*,bc."customerId" FROM "PaymentAttempt" pa JOIN "BillingCase" bc ON bc."id" = pa."billingCaseId" ' +
-          `WHERE pa."billingCaseId" = ? AND pa."status" IN (${placeholders}) LIMIT 1`
-        ).get(where.billingCaseId, ...statuses) as any;
+          `WHERE pa."billingCaseId" = ? AND (${predicates.join(" OR ")}) LIMIT 1`
+        ).get(...(values as never[])) as any;
         return attemptRow(row);
       }),
     },
