@@ -39,14 +39,19 @@ export async function GET(req: Request) {
   const db = await getDbForLib();
   const attempt = await db.paymentAttempt.findUnique({
     where: { orderId },
-    include: { receipt: true, invoice: { select: { jobId: true } } },
+    include: {
+      receipt: true,
+      invoice: { select: { jobId: true } },
+      billingCase: { select: { invoice: { select: { id: true, jobId: true } } } },
+    },
   });
   if (!attempt || attempt.provider !== "ZARINPAL" || attempt.providerAuthority !== authority) {
     return json({ error: "تلاش پرداخت با این شناسه درگاه پیدا نشد", code: "ATTEMPT_NOT_FOUND" }, 404);
   }
 
   if (attempt.status === "VERIFIED" && attempt.receipt) {
-    return callbackResultRedirect(url, "verified", attempt.invoiceId ?? null, attempt.invoice?.jobId ?? null);
+    return callbackResultRedirect(url, "verified", attempt.invoiceId ?? attempt.billingCase?.invoice?.id ?? null,
+      attempt.invoice?.jobId ?? attempt.billingCase?.invoice?.jobId ?? null);
   }
 
   // The browser-controlled Status query parameter is never authoritative.
@@ -60,9 +65,14 @@ export async function GET(req: Request) {
     data: { status: "CALLBACK_RECEIVED", callbackReceivedAt: callbackAt },
   });
   if (claimed.count === 0) {
-    const current = await db.paymentAttempt.findUnique({ where: { id: attempt.id }, include: { receipt: true, invoice: { select: { jobId: true } } } });
+    const current = await db.paymentAttempt.findUnique({ where: { id: attempt.id }, include: {
+      receipt: true,
+      invoice: { select: { jobId: true } },
+      billingCase: { select: { invoice: { select: { id: true, jobId: true } } } },
+    } });
     if (current?.status === "VERIFIED" && current.receipt) {
-      return callbackResultRedirect(url, "verified", current.invoiceId ?? null, current.invoice?.jobId ?? null);
+      return callbackResultRedirect(url, "verified", current.invoiceId ?? current.billingCase?.invoice?.id ?? null,
+        current.invoice?.jobId ?? current.billingCase?.invoice?.jobId ?? null);
     }
     if (!current || !["CALLBACK_RECEIVED", "VERIFYING", "REVIEW_REQUIRED"].includes(current.status)) {
       return json({ error: "وضعیت تلاش پرداخت برای تأیید مجاز نیست", code: "ATTEMPT_STATE_CONFLICT", status: current?.status }, 409);
