@@ -137,13 +137,14 @@ describe("admin sensitive mutation audit gate", () => {
     expect(mocks.customerUpdate).not.toHaveBeenCalled();
   });
 
-  it("requires a strict audit attempt before changing a service-category base price", async () => {
+  it("rejects legacy service-category basePrice edits and directs tariffs to the canonical rate card", async () => {
     const response = await PATCH(request("categories", { basePrice: 2000 }), context("categories"));
-    expect(response.status).toBe(200);
-    expect(mocks.audit).toHaveBeenNthCalledWith(1, expect.objectContaining({
-      action: "ATTEMPT_UPDATE_CATEGORY_BASE_PRICE",
-      strict: true,
-    }));
-    expect(mocks.audit.mock.invocationCallOrder[0]).toBeLessThan(mocks.categoryUpdate.mock.invocationCallOrder[0]);
+    const payload = await response.json();
+
+    expect(response.status).toBe(409);
+    expect(payload.code).toBe("CATEGORY_PRICE_MANAGED_BY_RATE_CARD");
+    expect(mocks.categoryFind).not.toHaveBeenCalled();
+    expect(mocks.categoryUpdate).not.toHaveBeenCalled();
+    expect(mocks.audit).not.toHaveBeenCalled();
   });
 });

@@ -221,17 +221,27 @@ describe("POST /api/invoices lifecycle", () => {
     expect(mocks.notificationCreate).not.toHaveBeenCalled();
   });
 
-  it("rejects invoice issuance when technician fee provenance is not independently verified", async () => {
+  it("issues customer invoices from the canonical IRR rate card independently of legacy technician compensation provenance", async () => {
     mocks.invoiceFindUnique.mockResolvedValueOnce(null);
     mocks.jobFindUnique.mockResolvedValueOnce({
       ...pricingJob,
-      technician: { ...pricingJob.technician, financialUnitStatus: "UNVERIFIED" },
+      technician: { ...pricingJob.technician, financialUnitStatus: "UNVERIFIED", hourlyRate: 999_999_999 },
     });
 
     const response = await createInvoice(postRequest({ jobId: "job-1" }));
-    expect(response.status).toBe(409);
-    expect(await response.json()).toMatchObject({ code: "TECHNICIAN_FEE_PROVENANCE_UNVERIFIED" });
-    expect(mocks.invoiceCreate).not.toHaveBeenCalled();
+    expect(response.status).toBe(200);
+    expect(mocks.invoiceCreate).toHaveBeenCalledTimes(1);
+    const createdInvoice = mocks.invoiceCreate.mock.calls[0]?.[0]?.data;
+    expect(createdInvoice).toMatchObject({
+      laborTotal: 8_000_000,
+      partsTotal: 200,
+      travelFee: 5_000_000,
+      inspectionFee: 6_000_000,
+      total: 19_000_200,
+      currency: "IRR",
+      financialUnitStatus: "VERIFIED_IRR",
+    });
+    expect(createdInvoice.laborTotal).not.toBe(999_999_999);
   });
 
   it("rejects invoice issuance when any persisted part lacks row-level IRR provenance", async () => {

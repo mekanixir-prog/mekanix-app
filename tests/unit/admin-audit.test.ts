@@ -198,17 +198,16 @@ describe("SEC-4 — admin PATCH audit logging", () => {
     expect(mockCustomerUpdate).not.toHaveBeenCalled();
   });
 
-  it("fails closed and does not change category base price if the attempt audit fails", async () => {
-    mockWriteAuditLog.mockRejectedValueOnce(new Error("audit unavailable"));
-    mockServiceCategoryFindUnique.mockResolvedValue({ id: "cat-1", basePrice: 1000 });
-
+  it("rejects legacy category basePrice edits because the rate card owns all service tariffs", async () => {
     const req = makePatchRequest("categories", "cat-1", { basePrice: 2000 });
     const res = await PATCH(req, { params: Promise.resolve({ resource: "categories", id: "cat-1" }) });
     const payload = await res.json();
 
-    expect(res.status).toBe(503);
-    expect(payload.code).toBe("ADMIN_AUDIT_UNAVAILABLE");
+    expect(res.status).toBe(409);
+    expect(payload.code).toBe("CATEGORY_PRICE_MANAGED_BY_RATE_CARD");
+    expect(mockServiceCategoryFindUnique).not.toHaveBeenCalled();
     expect(mockServiceCategoryUpdate).not.toHaveBeenCalled();
+    expect(mockWriteAuditLog).not.toHaveBeenCalled();
   });
 
   it("audits ordinary category changes without requiring the sensitive price gate", async () => {

@@ -108,6 +108,15 @@ async function PATCHHandler(req: Request, { params }: { params: Promise<{ resour
     return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
   }
 
+  // Legacy category basePrice is not an editable tariff. All service prices
+  // must be changed through the versioned IRR rate card endpoint.
+  if (resource === "categories" && body.basePrice !== undefined) {
+    return NextResponse.json(
+      { error: "قیمت خدمات فقط از طریق نرخ‌نامه مرکزی ریالی مدیریت می‌شود", code: "CATEGORY_PRICE_MANAGED_BY_RATE_CARD" },
+      { status: 409 },
+    );
+  }
+
   // S3 FIX: validate user.status BEFORE stripping FORBIDDEN_FIELDS.
   const requestedUserStatus = body.status;
   const requestedTechnicianVerified = body.verified;
@@ -242,22 +251,7 @@ async function PATCHHandler(req: Request, { params }: { params: Promise<{ resour
     // SEC-4: snapshot BEFORE.
     const before = await db.serviceCategory.findUnique({ where: { id } });
     if (!before) return NextResponse.json({ error: "دسته‌بندی خدمات پیدا نشد" }, { status: 404 });
-    const priceChanged = safe.basePrice !== undefined;
-    if (priceChanged && !(await requiredAuditAttempt({
-      session: adminSession,
-      action: "ATTEMPT_UPDATE_CATEGORY_BASE_PRICE",
-      entity: "serviceCategory",
-      entityId: id,
-      before,
-      after: { basePrice: safe.basePrice },
-      req,
-    }))) {
-      return NextResponse.json(
-        { error: "ثبت سابقه حسابرسی ممکن نیست؛ تغییر قیمت پایه انجام نشد", code: "ADMIN_AUDIT_UNAVAILABLE" },
-        { status: 503 },
-      );
-    }
-    result = await db.serviceCategory.update({ where: { id }, data: { ...safe, ...(priceChanged ? { financialUnitStatus: "UNVERIFIED" } : {}) } as any });
+    result = await db.serviceCategory.update({ where: { id }, data: safe as any });
     await safeAudit({ session: adminSession, action: "UPDATE_CATEGORY", entity: "serviceCategory", entityId: id, before, after: result, req });
   } else if (resource === "reviews") {
     const allowed = RESOURCE_ALLOWED_FIELDS.reviews ?? ALLOWED_FIELDS.review;
