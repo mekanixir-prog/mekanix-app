@@ -13,16 +13,16 @@ describe("production invoice money provenance", () => {
     expect(areJobPartPriceSourcesVerified([])).toBe(true);
   });
 
-  it("requires both an approved IRR rate card and verified technician fee units", () => {
+  it("requires the approved IRR rate card but not technician compensation metadata for customer invoices", () => {
     expect(areInvoicePriceSourcesVerified({ NODE_ENV: "production" })).toBe(false);
     expect(areInvoicePriceSourcesVerified({
       NODE_ENV: "production",
       MEKANIX_PRICING_IRR_APPROVED: "true",
-    })).toBe(false);
+    })).toBe(true);
     expect(areInvoicePriceSourcesVerified({
       NODE_ENV: "production",
       MEKANIX_PRICING_IRR_APPROVED: "true",
-      MEKANIX_TECHNICIAN_FEES_IRR_VERIFIED: "true",
+      MEKANIX_TECHNICIAN_FEES_IRR_VERIFIED: "false",
     })).toBe(true);
   });
 
