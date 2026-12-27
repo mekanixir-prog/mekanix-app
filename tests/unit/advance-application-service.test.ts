@@ -182,12 +182,15 @@ describe("applyAvailableCustomerAdvancesToInvoice", () => {
       },
       batch: vi.fn(async (items: Array<{ sql: string }>) => {
         expect(items).toHaveLength(2);
-        return [];
+        return [{ meta: { changes: 1 } }, { meta: { changes: 0 } }];
       }),
     };
     mocks.getD1Binding.mockResolvedValue(d1);
     const db = {
       customerAdvance: { findMany: vi.fn().mockResolvedValue([advance()]) },
+      advanceApplication: {
+        findMany: vi.fn().mockResolvedValue([{ amountIrr: BigInt(30_000) }]),
+      },
     };
 
     const result = await applyAvailableCustomerAdvancesToInvoice(db as never, "invoice-1");
