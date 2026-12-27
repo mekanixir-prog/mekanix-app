@@ -8,10 +8,10 @@ import { isSafeStoredIrrAmount } from "@/lib/money/financial-read-mask";
 export function areInvoicePriceSourcesVerified(
   env: Record<string, string | undefined> = process.env,
 ): boolean {
-  return env.NODE_ENV !== "production" || (
-    env.MEKANIX_PRICING_IRR_APPROVED === "true" &&
-    env.MEKANIX_TECHNICIAN_FEES_IRR_VERIFIED === "true"
-  );
+  // Customer invoice prices come only from the approved canonical IRR rate card.
+  // Technician compensation fields are a separate settlement concern and must
+  // not become a second customer-tariff prerequisite.
+  return env.NODE_ENV !== "production" || env.MEKANIX_PRICING_IRR_APPROVED === "true";
 }
 
 /**
