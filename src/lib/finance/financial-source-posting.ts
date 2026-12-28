@@ -283,7 +283,7 @@ async function buildReceiptSource(db: PrismaClient, receiptId: string) {
       billingCase: true,
     },
   });
-  if (!isVerifiedReceipt(receipt)) return null;
+  if (!receipt || !isVerifiedReceipt(receipt)) return null;
   const attempt = receipt.paymentAttempt;
   if (
     !attempt ||
@@ -402,16 +402,17 @@ async function buildAdvanceApplicationSource(db: PrismaClient, applicationId: st
       invoice: { include: { billingCase: true } },
     },
   });
-  if (!application?.advance || !application.invoice?.billingCase) return null;
-  const { advance, invoice } = application;
-  const receipt = advance.receipt;
+  if (!application) return null;
+  const advance = application.advance;
+  const invoice = application.invoice;
+  if (!advance || !invoice) return null;
   const billingCase = invoice.billingCase;
+  if (!billingCase) return null;
+  const receipt = advance.receipt;
   const amountIrr = positiveSafeIrr(application.amountIrr);
   const receiptAmountIrr = positiveSafeIrr(receipt?.amountIrr);
+  if (!amountIrr || !receiptAmountIrr || !receipt || !isVerifiedReceipt(receipt)) return null;
   if (
-    !amountIrr ||
-    !receiptAmountIrr ||
-    !isVerifiedReceipt(receipt) ||
     receipt.purpose !== "CUSTOMER_ADVANCE" ||
     receipt.invoiceId !== null ||
     advance.receiptId !== receipt.id ||
