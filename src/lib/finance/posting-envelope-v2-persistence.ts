@@ -135,23 +135,14 @@ async function verifyPrismaProofs(
   proofs: PostingGuardProof[],
 ): Promise<boolean> {
   if (proofs.length === 0) return false;
-  const isPostgres = (process.env.DATABASE_URL ?? "").startsWith("postgres");
-  const rows = isPostgres
-    ? await tx.$queryRaw<Array<{ kind: string; subjectKey: string; revision: string }>>(
-        Prisma.sql`SELECT "kind", "subjectKey", "revision"
-          FROM "FinancialPostingGuardRevision"
-          WHERE "status" = 'ACTIVE' AND (${Prisma.join(proofs.map((proof) =>
-            Prisma.sql`("kind" = ${proof.kind} AND "subjectKey" = ${proof.subjectKey} AND "revision" = ${proof.revision})`
-          ), " OR ")})
-          FOR SHARE`
-      )
-    : await tx.financialPostingGuardRevision.findMany({
-        where: {
-          status: "ACTIVE",
-          OR: proofs.map((proof) => ({ kind: proof.kind, subjectKey: proof.subjectKey, revision: proof.revision })),
-        },
-        select: { kind: true, subjectKey: true, revision: true },
-      });
+  const rows = await tx.$queryRaw<Array<{ kind: string; subjectKey: string; revision: string }>>(
+    Prisma.sql`SELECT "kind", "subjectKey", "revision"
+      FROM "FinancialPostingGuardRevision"
+      WHERE "status" = 'ACTIVE' AND (${Prisma.join(proofs.map((proof) =>
+        Prisma.sql`("kind" = ${proof.kind} AND "subjectKey" = ${proof.subjectKey} AND "revision" = ${proof.revision})`
+      ), " OR ")})
+      FOR SHARE`
+  );
   return rows.length === proofs.length && proofs.every((proof) =>
     rows.some((row) => row.kind === proof.kind && row.subjectKey === proof.subjectKey && row.revision === proof.revision)
   );
@@ -164,6 +155,9 @@ function prismaErrorCode(error: unknown): string {
 export function createPrismaPostingEnvelopeV2Adapter(db: PrismaClient): PostingEnvelopeV2Adapter {
   return {
     async post(input): Promise<PostingAdapterResult> {
+      if (!(process.env.DATABASE_URL ?? "").startsWith("postgres")) {
+        return { status: "REJECTED", code: "UNSUPPORTED_STORAGE_CAPABILITY" };
+      }
       const fingerprint = await sha256(input.canonicalIdentity);
       const lines = expectedLines(input.envelope);
       const outbox = await expectedOutbox(input.envelope);
@@ -189,17 +183,11 @@ export function createPrismaPostingEnvelopeV2Adapter(db: PrismaClient): PostingE
           if (existingBySource) return { status: "REJECTED", code: "SOURCE_EVENT_CONFLICT" } as const;
 
           const accountCodes = [...new Set(lines.map((line) => line.accountCode))];
-          const accountRows = (process.env.DATABASE_URL ?? "").startsWith("postgres")
-            ? await tx.$queryRaw<Array<{ code: string }>>(
-                Prisma.sql`SELECT "code" FROM "LedgerAccount"
-                  WHERE "status" = 'ACTIVE' AND "code" IN (${Prisma.join(accountCodes)})
-                  FOR SHARE`
-              )
-            : await tx.ledgerAccount.findMany({
-                where: { code: { in: accountCodes }, status: "ACTIVE" },
-                select: { code: true },
-              });
-          const accounts = accountRows;
+          const accounts = await tx.$queryRaw<Array<{ code: string }>>(
+            Prisma.sql`SELECT "code" FROM "LedgerAccount"
+              WHERE "status" = 'ACTIVE' AND "code" IN (${Prisma.join(accountCodes)})
+              FOR SHARE`
+          );
           if (accounts.length !== accountCodes.length) {
             return { status: "REJECTED", code: "PERSISTED_INVARIANT_VIOLATION" } as const;
           }
