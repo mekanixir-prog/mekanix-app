@@ -141,7 +141,7 @@ describe.skipIf(!isPostgres)("production ledger posting adapter on PostgreSQL", 
     const changed = structuredClone(fixture.envelope);
     changed.journal.lines[0].amountIrr = "125001";
     changed.journal.lines[1].amountIrr = "125001";
-    changed.outbox[0].payload.amountIrr = "125001";
+    changed.outbox[0].payload = { amountIrr: "125001", sourceId: fixture.envelope.posting.source.id };
     const conflict = await post(fixture, changed);
     expect(conflict).toEqual({ ok: false, code: "IDEMPOTENCY_CONFLICT" });
   });
