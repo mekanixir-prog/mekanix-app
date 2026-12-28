@@ -217,3 +217,19 @@ CREATE TRIGGER "LedgerAccount_code_immutable" BEFORE UPDATE OF "code" ON "Ledger
 FOR EACH ROW EXECUTE FUNCTION protect_ledger_account_identity();
 CREATE TRIGGER "LedgerAccount_no_delete" BEFORE DELETE ON "LedgerAccount"
 FOR EACH ROW EXECUTE FUNCTION protect_ledger_account_identity();
+
+CREATE OR REPLACE FUNCTION enforce_posted_ledger_reversal_target() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW."reversalOfJournalId" IS NOT NULL AND NOT EXISTS (
+    SELECT 1 FROM "LedgerJournal" target
+    WHERE target."id" = NEW."reversalOfJournalId" AND target."status" = 'POSTED'
+    FOR SHARE
+  ) THEN
+    RAISE EXCEPTION 'LEDGER_REVERSAL_TARGET_NOT_POSTED';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+CREATE TRIGGER "LedgerJournal_reversal_requires_posted_target"
+BEFORE INSERT ON "LedgerJournal"
+FOR EACH ROW EXECUTE FUNCTION enforce_posted_ledger_reversal_target();
