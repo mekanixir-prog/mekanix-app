@@ -1,6 +1,6 @@
 # MEKANIX — Financial Ledger Schema Portability Blueprint
 
-**Status:** Design-only proposal; no schema or migration is authorized by this document.  
+**Status:** Initial additive ledger schema and provider-specific migrations implemented in PR #303. This blueprint remains the design reference for chart/account registry, posting lifecycle, operational parity and later schema evolution; no production deployment or money movement is authorized.  
 **Related contracts:** `INVOICE_SETTLEMENT_CANCELLATION_REFUND_CONTRACT.md` §15–16; `LEDGER_JOURNAL_POSTING_ENGINE_CONTRACT.md`.  
 **Financial source baseline:** `4dfdeec9b4a7684818eed23bbfa801454d9a9a82`.  
 **Adapter-test source inspected:** PR #277 head `a8c836395c378e71187f62fb16afec8d7767c6fb` (cumulative test branch; includes prior adapter-test work).
@@ -248,3 +248,8 @@ If any condition fails, preserve the original row unchanged and classify it as u
 - [ ] Separate approval for any row-level historical reconciliation or backfill.
 
 This source audit was performed against repository files only. No live database, production row, provider receipt, bank statement or operational wallet balance was inspected. It authorizes no schema change, migration, merge, deployment, provider activation, payout, refund or money movement.
+
+
+## Implementation status update — 2026-12-28
+
+The first production-shaped schema now exists in prisma/schema.prisma and migrations 20261228080000_production_financial_ledger for SQLite/D1 and PostgreSQL. It introduces accounts, journals, journal lines, outbox events and guard revisions. It does not seed a chart of accounts or commercial policy, and it does not yet include settlement allocation, refund confirmation, customer credit disposition or historical backfill models. Those remain separate reviewed phases.
