@@ -1075,6 +1075,18 @@ model PaymentOutboxEvent {
 // ───────────────────────── General Ledger (append-only financial evidence) ─────────────────────────
 // These tables are additive. No chart-of-accounts rows or commercial allocation
 // policies are seeded here; those require separately approved registry entries.
+model FinancialPostingGuardRevision {
+  id         String   @id @default(cuid())
+  kind       String
+  subjectKey String
+  revision   String
+  status     String   @default("ACTIVE")
+  updatedAt  DateTime @updatedAt
+
+  @@unique([kind, subjectKey])
+  @@index([status, kind])
+}
+
 model LedgerAccount {
   id          String   @id @default(cuid())
   code        String   @unique
