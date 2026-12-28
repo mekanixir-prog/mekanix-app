@@ -30,15 +30,15 @@ function makeOwned() {
   const runId = randomUUID().replace(/-/g, "");
   return {
     runId,
-    customerUser: "fence-customer-user:" + runId,
-    technicianUser: "fence-tech-user:" + runId,
-    customer: "fence-customer:" + runId,
-    technician: "fence-technician:" + runId,
-    vehicle: "fence-vehicle:" + runId,
-    request: "fence-request:" + runId,
-    job: "fence-job:" + runId,
-    invoice: "fence-invoice:" + runId,
-    billingCase: "fence-case:" + runId,
+    customerUser: "fence-customer-user:" + owned.runId,
+    technicianUser: "fence-tech-user:" + owned.runId,
+    customer: "fence-customer:" + owned.runId,
+    technician: "fence-technician:" + owned.runId,
+    vehicle: "fence-vehicle:" + owned.runId,
+    request: "fence-request:" + owned.runId,
+    job: "fence-job:" + owned.runId,
+    invoice: "fence-invoice:" + owned.runId,
+    billingCase: "fence-case:" + owned.runId,
   };
 }
 let owned = makeOwned();
@@ -152,14 +152,14 @@ describe.skipIf(!isPostgres)("production BillingCase services on PostgreSQL", ()
     const initial = await reserveZarinpalInvoicePaymentAttempt(prisma, reservationInput("fence-initial-invoice-payment:" + owned.runId));
     await prisma.paymentAttempt.update({
       where: { id: initial.attempt.id },
-      data: { status: "VERIFYING", providerAuthority: "fence-callback-authority:" + runId },
+      data: { status: "VERIFYING", providerAuthority: "fence-callback-authority:" + owned.runId },
     });
     const callbackAttempt = await prisma.paymentAttempt.findUniqueOrThrow({ where: { id: initial.attempt.id } });
     const receipt = await recordZarinpalVerifiedReceiptAtomically(prisma, {
       orderId: callbackAttempt.orderId,
-      authority: "fence-callback-authority:" + runId,
+      authority: "fence-callback-authority:" + owned.runId,
       amountIrr: initial.amountIrr,
-      providerReferenceId: "fence-callback-ref:" + runId,
+      providerReferenceId: "fence-callback-ref:" + owned.runId,
       verificationEvidenceHash: "sha256:" + "c".repeat(64),
       verifiedAt: new Date(),
     });
