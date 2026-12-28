@@ -49,9 +49,9 @@ PR #303 is based on PR #301's feature branch and includes the PR #302 test addit
 ## 4. Important implementation limits
 
 These pieces are not yet complete:
-- Trusted registries and controlled provisioning/approval of event types, policies, source snapshots, account codes and outbox event schemas.
+- Full admin-controlled provisioning/approval workflow for event types, policies, source snapshots, account codes and outbox event schemas. PR #304 now provides a server-side allowlist and guard-revision provisioning for three policy-neutral source events, but not an admin registry UI.
 - A chart of accounts approved for MEKANIX operations. No accounts are seeded.
-- D1 production-adapter local-runtime integration tests, including rollback, exact replay, stale proof, concurrency and failure injection.
+- D1 production-adapter local-runtime integration tests now cover POSTED/replay, same-key conflict, stale proof rejection and rollback after outbox-insert failure. These passed on PR #303's exact head.
 - Verified receipt and advance-application source snapshot builders.
 - Gross-first invoice settlement event builder and route integration.
 - Separate allocation posting under an immutable, approved policy version.
@@ -75,3 +75,12 @@ These pieces are not yet complete:
 ## 6. Production safety boundary
 
 This document and PR #303 authorize code review and isolated CI tests only. They do not authorize production migration, deployment, provider activation, payment collection, settlement, refund, payout, wallet credit, or movement of funds. Those require separate explicit approval after all preceding gates pass.
+
+
+## 7. Source-backed financial events — PR #304
+
+PR #304 adds server-side source builders for three verified accounting legs. Invoice receipt: debit PAYMENT_GATEWAY_CLEARING / credit INVOICE_SETTLEMENT_CLEARING. Customer-advance receipt: debit PAYMENT_GATEWAY_CLEARING / credit CUSTOMER_ADVANCE_LIABILITY. Same-BillingCase advance application: debit CUSTOMER_ADVANCE_LIABILITY / credit INVOICE_SETTLEMENT_CLEARING. These are policy-neutral gross/clearing entries only; no tax, commission, technician share, payout or wallet credit is generated.
+
+The builders verify Zarinpal receipt evidence, PaymentAttempt VERIFIED state, receipt classification, invoice application or CustomerAdvance link, same-BillingCase application, refund/application totals and the canonical invoice amount-due projection. Guard rows are created only after source checks; suspended guard revisions are treated as revocations. The ledger account normal side is now immutable at the database layer.
+
+The builders are not yet connected to payment callbacks or advance-application routes. The three system account codes are not seeded or activated. Therefore this PR still does not enable operational journal posting or move funds. CI, PostgreSQL and Production Readiness test suites have passed on PR #304's initial head; Docker E2E is the remaining workflow check at this update.
