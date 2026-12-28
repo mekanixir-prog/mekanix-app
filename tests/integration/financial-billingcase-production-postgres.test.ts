@@ -30,15 +30,15 @@ function makeOwned() {
   const runId = randomUUID().replace(/-/g, "");
   return {
     runId,
-    customerUser: "fence-customer-user:" + owned.runId,
-    technicianUser: "fence-tech-user:" + owned.runId,
-    customer: "fence-customer:" + owned.runId,
-    technician: "fence-technician:" + owned.runId,
-    vehicle: "fence-vehicle:" + owned.runId,
-    request: "fence-request:" + owned.runId,
-    job: "fence-job:" + owned.runId,
-    invoice: "fence-invoice:" + owned.runId,
-    billingCase: "fence-case:" + owned.runId,
+    customerUser: "fence-customer-user:" + runId,
+    technicianUser: "fence-tech-user:" + runId,
+    customer: "fence-customer:" + runId,
+    technician: "fence-technician:" + runId,
+    vehicle: "fence-vehicle:" + runId,
+    request: "fence-request:" + runId,
+    job: "fence-job:" + runId,
+    invoice: "fence-invoice:" + runId,
+    billingCase: "fence-case:" + runId,
   };
 }
 let owned = makeOwned();
