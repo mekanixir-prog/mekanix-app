@@ -119,7 +119,8 @@ CREATE INDEX "LedgerOutboxEvent_aggregate_idx" ON "LedgerOutboxEvent"("aggregate
 CREATE OR REPLACE FUNCTION reject_posted_ledger_journal_mutation() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   IF OLD."status" = 'POSTED' THEN RAISE EXCEPTION 'LEDGER_JOURNAL_POSTED_IMMUTABLE'; END IF;
-  RETURN COALESCE(NEW, OLD);
+  IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+  RETURN NEW;
 END;
 $$;
 CREATE TRIGGER "LedgerJournal_posted_immutable_update" BEFORE UPDATE OR DELETE ON "LedgerJournal"
@@ -163,3 +164,56 @@ CREATE TRIGGER "LedgerOutboxEvent_identity_immutable" BEFORE UPDATE ON "LedgerOu
 FOR EACH ROW EXECUTE FUNCTION protect_ledger_outbox_identity();
 CREATE TRIGGER "LedgerOutboxEvent_immutable_delete" BEFORE DELETE ON "LedgerOutboxEvent"
 FOR EACH ROW EXECUTE FUNCTION reject_ledger_child_mutation();
+
+CREATE TABLE "FinancialPostingGuardRevision" (
+  "id" TEXT NOT NULL,
+  "kind" TEXT NOT NULL,
+  "subjectKey" TEXT NOT NULL,
+  "revision" TEXT NOT NULL,
+  "status" TEXT NOT NULL DEFAULT 'ACTIVE',
+  "updatedAt" TIMESTAMP(3) NOT NULL,
+  CONSTRAINT "FinancialPostingGuardRevision_pkey" PRIMARY KEY ("id"),
+  CONSTRAINT "FinancialPostingGuardRevision_kind_subjectKey_key" UNIQUE ("kind","subjectKey"),
+  CONSTRAINT "FinancialPostingGuardRevision_status_check" CHECK ("status" IN ('ACTIVE','SUSPENDED'))
+);
+CREATE INDEX "FinancialPostingGuardRevision_status_kind_idx" ON "FinancialPostingGuardRevision"("status","kind");
+
+CREATE OR REPLACE FUNCTION enforce_ledger_journal_finalization() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  actual_lines INTEGER;
+  actual_outbox INTEGER;
+  actual_debit BIGINT;
+  actual_credit BIGINT;
+BEGIN
+  IF NEW."status" = 'POSTED' THEN
+    IF OLD."status" <> 'DRAFT' OR NEW."postedAt" IS NULL THEN
+      RAISE EXCEPTION 'LEDGER_JOURNAL_FINALIZATION_INVARIANT';
+    END IF;
+    SELECT COUNT(*), COALESCE(SUM("amountIrr") FILTER (WHERE "side" = 'DEBIT'),0),
+      COALESCE(SUM("amountIrr") FILTER (WHERE "side" = 'CREDIT'),0)
+      INTO actual_lines, actual_debit, actual_credit
+      FROM "LedgerJournalLine" WHERE "journalId" = NEW."id";
+    SELECT COUNT(*) INTO actual_outbox FROM "LedgerOutboxEvent" WHERE "journalId" = NEW."id";
+    IF actual_lines <> NEW."lineCount" OR actual_outbox <> NEW."outboxCount"
+      OR actual_debit <> NEW."debitTotalIrr" OR actual_credit <> NEW."creditTotalIrr"
+      OR actual_debit <> actual_credit
+    THEN RAISE EXCEPTION 'LEDGER_JOURNAL_FINALIZATION_INVARIANT'; END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+CREATE TRIGGER "LedgerJournal_finalize_invariants" BEFORE UPDATE OF "status" ON "LedgerJournal"
+FOR EACH ROW EXECUTE FUNCTION enforce_ledger_journal_finalization();
+
+CREATE OR REPLACE FUNCTION protect_ledger_account_identity() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF TG_OP = 'DELETE' OR NEW."code" IS DISTINCT FROM OLD."code" THEN
+    RAISE EXCEPTION 'LEDGER_ACCOUNT_IMMUTABLE';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+CREATE TRIGGER "LedgerAccount_code_immutable" BEFORE UPDATE OF "code" ON "LedgerAccount"
+FOR EACH ROW EXECUTE FUNCTION protect_ledger_account_identity();
+CREATE TRIGGER "LedgerAccount_no_delete" BEFORE DELETE ON "LedgerAccount"
+FOR EACH ROW EXECUTE FUNCTION protect_ledger_account_identity();
