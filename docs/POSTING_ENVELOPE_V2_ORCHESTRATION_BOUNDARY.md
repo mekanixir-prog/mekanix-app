@@ -97,3 +97,13 @@ Not implemented:
 - API route integration, provider integration, reconciliation, refunds or wallet allocation.
 
 Therefore this contract is not permission to enable financial posting in production. A later adapter and route integration must be reviewed and tested separately.
+
+
+## Production adapter update — 2026-12-28
+
+src/lib/finance/posting-envelope-v2-persistence.ts implements:
+- PostgreSQL Prisma interactive-transaction persistence with FOR SHARE revalidation of guard revisions and active account rows;
+- D1 batch persistence with guard/account predicates included in the atomic write batch;
+- exact persisted line/outbox replay comparison, idempotency conflict detection, immutable posted evidence and fail-closed incomplete records.
+
+PostgreSQL integration tests exercise the production Prisma adapter. D1 adapter runtime parity is not yet independently certified. The adapter can only post when the trusted guard revisions and active accounts already exist. The production registries and their admin approval lifecycle are still absent; therefore no business route is connected and no operational journal posting is enabled.

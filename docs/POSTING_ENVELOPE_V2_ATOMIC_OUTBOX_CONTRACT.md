@@ -1,6 +1,6 @@
 # MEKANIX — Posting Envelope V2 and Atomic Outbox Contract
 
-**Status:** Contract implemented as a pure validator/canonicalizer, injected orchestration boundary and isolated test-only D1/PostgreSQL adapters. There is no production writer, application route integration or live provider. This status authorizes no production migration, merge, deployment, provider activation, payout, refund or money movement.  
+**Status:** Pure V2 validator/canonicalizer, orchestration boundary, additive production ledger schema and production Prisma/D1 persistence adapters are implemented on PR #303. PostgreSQL adapter integration coverage is included. D1 production-adapter parity, trusted registries, business event builders and route integration remain pending. No financial business route is enabled by this PR. This status authorizes no production migration, merge, deployment, provider activation, payout, refund or money movement.  
 **Parent contract:** `LEDGER_JOURNAL_POSTING_ENGINE_CONTRACT.md`.  
 **Related blueprint:** `FINANCIAL_LEDGER_SCHEMA_PORTABILITY_BLUEPRINT.md`.  
 **Scope:** Canonical financial posting envelope, deterministic identity, immutable outbox descriptors and cross-provider atomicity semantics for Wrangler local D1 and PostgreSQL.
@@ -283,3 +283,12 @@ This document does not invent or decide:
 - event retention period, dead-letter retention or operational SLOs.
 
 Those require separate owner-approved policy and operational decisions. Until then, the envelope may represent a policy reference but must not fabricate a policy or allocate funds.
+
+
+## 12. Production persistence implementation update — 2026-12-28
+
+PR #303 adds LedgerAccount, LedgerJournal, LedgerJournalLine, LedgerOutboxEvent and FinancialPostingGuardRevision to the Prisma schema, with separate SQLite/D1 and PostgreSQL migrations. Database constraints enforce integer IRR bounds, unique posting/source identities, restricted foreign keys, balanced totals at journal finalization, immutable posted journal/line evidence, and immutable outbox event identity while allowing delivery-state updates.
+
+src/lib/finance/posting-envelope-v2-persistence.ts now contains separate Prisma/PostgreSQL and D1 batch adapters. Both persist the journal and outbox atomically, compare exact canonical replay contents, reject same-key content changes, check active chart accounts, and revalidate versioned guard revisions within the persistence boundary. The Prisma adapter requires PostgreSQL row locks; unsupported Prisma SQLite runtime returns UNSUPPORTED_STORAGE_CAPABILITY rather than claiming equivalent locking.
+
+This is a persistence layer, not a complete ledger product. No accounts are seeded, no commercial allocation policy is invented, and no payment/advance/settlement route invokes it. Guard revision rows are not yet provisioned by trusted event/policy/source/account registries. The D1 production adapter still needs its own local-D1 end-to-end harness and parity/failure-injection tests. No production migration or money movement is authorized.

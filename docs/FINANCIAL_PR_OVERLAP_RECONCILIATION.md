@@ -138,3 +138,16 @@ Current implementation is still a guarded foundation, not a complete settlement 
 8. Only after independent financial review and exact final-head gates pass, prepare a separate merge approval for #292. No automatic merge or production operation is authorized.
 
 **Decision: #292 remains Draft / NO-GO for merge to main.**
+
+
+## 8. Production ledger persistence phase — 2026-12-28
+
+- PR #302: PostgreSQL concurrency and production BillingCase-service test coverage. Its exact head passed CI, PostgreSQL CI, Docker E2E, Production Readiness, CodeQL and Secret Scan.
+- PR #303: Draft production ledger schema and atomic persistence adapters. It is stacked on PR #301's feature branch so standard feat/** pull-request workflows run. The PR includes the PR #302 PostgreSQL test additions in its diff; PR #302 remains a separate test-only review item.
+- New schema: LedgerAccount, LedgerJournal, LedgerJournalLine, LedgerOutboxEvent, FinancialPostingGuardRevision.
+- New adapters: src/lib/finance/posting-envelope-v2-persistence.ts, with separate Prisma/PostgreSQL and D1 batch implementations.
+- No account chart or allocation policy is seeded. The adapters require active account rows and current guard revisions. Trusted registry provisioning and event-specific source builders are not yet implemented.
+- PostgreSQL adapter tests cover posting, exact replay, same-key conflict, stale guard rejection, posted evidence immutability and mutable delivery state. D1 production-adapter parity is still an explicit open gate.
+- No payment route invokes the journal writer; no production migration, provider activation, payout, refund, settlement allocation or money movement occurred.
+
+**Current decision:** PR #292 remains Draft / NO-GO for merge to main. PR #303 is Draft and is not independently production-ready until its exact-head CI and D1 parity gates pass. The original gross-first and same-BillingCase advance invariants remain unchanged.

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Exercises Posting Envelope V2 journal + outbox atomicity using Wrangler's
-# actual local D1 binding. All tables are test-owned; no remote DB or migration.
+# actual local D1 binding. It applies the additive ledger migration only to an isolated local test DB; no remote DB is touched.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -25,6 +25,10 @@ trap cleanup EXIT
 
 bunx wrangler@4.156.2 d1 execute "$DB_NAME" --local --config "$CONFIG" \
   --file tests/fixtures/posting-envelope-v2-d1-schema.sql --yes
+bunx wrangler@4.156.2 d1 execute "$DB_NAME" --local --config "$CONFIG" \
+  --file prisma/migrations/20261228080000_production_financial_ledger/migration.sql --yes
+bunx wrangler@4.156.2 d1 execute "$DB_NAME" --local --config "$CONFIG" \
+  --file tests/fixtures/posting-envelope-v2-production-d1-failure.sql --yes
 
 CI=1 bunx wrangler@4.156.2 dev --local --config "$CONFIG" \
   --port "$PORT" --ip 127.0.0.1 --log-level warn >"$LOG_FILE" 2>&1 &
@@ -184,5 +188,55 @@ test "$CREATED" = "1"
 CONCURRENT="$(inspect 'local-d1:concurrent')"
 grep -q '"status":"POSTED"' <<<"$CONCURRENT"
 test "$(grep -o '"eventKey"' <<<"$CONCURRENT" | wc -l | tr -d ' ')" = "2"
+
+echo "8) Production D1 adapter posts through the real ledger schema and replays exactly"
+PROD_KEY="local-d1:production-success"
+PROD_POSTING_KEY="$(posting_key_for "$PROD_KEY")"
+PROD_ENCODED_KEY="$(encode_posting_key_for_url "$PROD_POSTING_KEY")"
+PROD_BODY="$(payload "$PROD_KEY" 123456 123456)"
+PROD_FIRST="$(curl --silent --show-error --fail-with-body -H 'content-type: application/json' -d "$PROD_BODY" "http://127.0.0.1:$PORT/production-post")"
+grep -q '"status":"POSTED"' <<<"$PROD_FIRST"
+PROD_SECOND="$(curl --silent --show-error --fail-with-body -H 'content-type: application/json' -d "$PROD_BODY" "http://127.0.0.1:$PORT/production-post")"
+grep -q '"status":"REPLAYED"' <<<"$PROD_SECOND"
+test "$(jq -r '.journalId' <<<"$PROD_FIRST")" = "$(jq -r '.journalId' <<<"$PROD_SECOND")"
+PROD_STATE="$(curl --silent --show-error "http://127.0.0.1:$PORT/production-inspect?postingKey=$PROD_ENCODED_KEY")"
+grep -q '"status":"POSTED"' <<<"$PROD_STATE"
+test "$(grep -o '"eventKey"' <<<"$PROD_STATE" | wc -l | tr -d ' ')" = "2"
+
+echo "9) Production D1 adapter rejects changed canonical content and stale guard proofs"
+PROD_CONFLICT_BODY="$(payload "$PROD_KEY" 123457 123457)"
+PROD_CONFLICT_FILE="$(mktemp)"; TEMP_FILES+=("$PROD_CONFLICT_FILE")
+PROD_CONFLICT_STATUS="$(curl --silent --output "$PROD_CONFLICT_FILE" --write-out '%{http_code}' \
+  -H 'content-type: application/json' -d "$PROD_CONFLICT_BODY" "http://127.0.0.1:$PORT/production-post")"
+test "$PROD_CONFLICT_STATUS" = "409"
+grep -q 'IDEMPOTENCY_CONFLICT' "$PROD_CONFLICT_FILE"
+
+STALE_KEY="local-d1:production-stale"
+STALE_BODY="$(payload "$STALE_KEY" 555 555)"
+STALE_BODY="${STALE_BODY%\}} ,\"suspendSourceProof\":true}"
+STALE_FILE="$(mktemp)"; TEMP_FILES+=("$STALE_FILE")
+STALE_STATUS="$(curl --silent --output "$STALE_FILE" --write-out '%{http_code}' \
+  -H 'content-type: application/json' -d "$STALE_BODY" "http://127.0.0.1:$PORT/production-post")"
+test "$STALE_STATUS" = "422"
+grep -q 'GUARD_PROOF_STALE' "$STALE_FILE"
+STALE_STATE="$(curl --silent --show-error "http://127.0.0.1:$PORT/production-inspect?postingKey=$(encode_posting_key_for_url "$(posting_key_for "$STALE_KEY")")")"
+grep -q '"header":null' <<<"$STALE_STATE"
+
+echo "10) Production D1 batch rolls back header and lines if an outbox insert fails"
+ROLLBACK_KEY="local-d1:production-rollback"
+ROLLBACK_POSTING_KEY="$(posting_key_for "$ROLLBACK_KEY")"
+ROLLBACK_ENCODED_KEY="$(encode_posting_key_for_url "$ROLLBACK_POSTING_KEY")"
+ROLLBACK_EVENT_KEY="outbox-v2:${ROLLBACK_ENCODED_KEY}:0:SETTLEMENT_POSTED:v1"
+curl --silent --show-error --fail-with-body -H 'content-type: application/json' \
+  -d "{\"eventKey\":\"$ROLLBACK_EVENT_KEY\"}" "http://127.0.0.1:$PORT/production-fail" >/dev/null
+ROLLBACK_BODY="$(payload "$ROLLBACK_KEY" 777 777)"
+ROLLBACK_FILE="$(mktemp)"; TEMP_FILES+=("$ROLLBACK_FILE")
+ROLLBACK_STATUS="$(curl --silent --output "$ROLLBACK_FILE" --write-out '%{http_code}' \
+  -H 'content-type: application/json' -d "$ROLLBACK_BODY" "http://127.0.0.1:$PORT/production-post")"
+test "$ROLLBACK_STATUS" = "500"
+ROLLBACK_STATE="$(curl --silent --show-error "http://127.0.0.1:$PORT/production-inspect?postingKey=$ROLLBACK_ENCODED_KEY")"
+grep -q '"header":null' <<<"$ROLLBACK_STATE"
+grep -Fq '"lines":[]' <<<"$ROLLBACK_STATE"
+grep -Fq '"outbox":[]' <<<"$ROLLBACK_STATE"
 
 echo "✅ Posting Envelope V2 local D1 journal + outbox atomicity checks passed."

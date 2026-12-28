@@ -1,6 +1,6 @@
 # MEKANIX — Ledger Journal Posting Engine Contract
 
-**Status:** Design-only contract. No application writer, schema, migration or money movement is authorized by this document.  
+**Status:** Domain contract plus initial production schema and persistence adapters implemented in PR #303. Trusted registries, business event builders, route integration, D1 production-adapter parity and financial workflow activation remain incomplete. No money movement is authorized.  
 **Related documents:** `INVOICE_SETTLEMENT_CANCELLATION_REFUND_CONTRACT.md`, `FINANCIAL_LEDGER_SCHEMA_PORTABILITY_BLUEPRINT.md`.  
 **Scope:** Domain posting contract and provider-specific persistence behavior for SQLite/Cloudflare D1 and PostgreSQL.
 
@@ -243,3 +243,8 @@ The SQLite/D1 and PostgreSQL adapters may use different implementation mechanics
 - [ ] Production backup/restore and operational evidence separately reviewed.
 
 Until all required gates are satisfied, this is a design contract only. It authorizes no application schema changes, migration, merge, deployment, provider activation, payout, refund or money movement.
+
+
+## Implementation status update — 2026-12-28
+
+The additive ledger schema and first production persistence adapters are now present in PR #303. See POSTING_ENVELOPE_V2_ATOMIC_OUTBOX_CONTRACT.md for exact table and adapter scope. The following contract gates remain open: trusted event/policy/source/account/outbox registries; D1 local-runtime parity and failure injection; source snapshot builders for verified receipts and advance applications; gross-first settlement builder; outbox dispatcher/consumer contract; cancellation/refund/credit workflows; and historical-data reconciliation. The adapter is deliberately not called by payment routes.
