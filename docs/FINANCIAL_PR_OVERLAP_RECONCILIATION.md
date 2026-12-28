@@ -160,3 +160,13 @@ Current implementation is still a guarded foundation, not a complete settlement 
 - Builders validate verified receipt evidence, payment attempt status, classification rows, BillingCase identity, advance application/refund totals and canonical invoice amount-due projection.
 - Account normal-side is immutable. System account rows are not seeded/activated. No payment callback or advance route is connected yet.
 - PR #304 remains Draft pending exact-head Docker E2E completion and subsequent route/outbox integration review.
+
+
+## 10. Route-to-ledger bridge — PR #305
+
+- PR #305 is stacked on PR #304 and connects the verified receipt and advance-application source builders to their business routes.
+- Zarinpal callback persists a server-verified receipt, posts its policy-neutral gross-clearing journal, and retries the journal post on duplicate callbacks for an already-verified receipt.
+- Advance application route posts all immutable applications for the same BillingCase. Retries replay prior journals idempotently and return `LEDGER_POSTING_PENDING` (503) if any journal remains blocked.
+- A durable receipt is not downgraded because a journal post is blocked; provider verification and ledger posting remain separate states.
+- The journal adapter persists `LEDGER_JOURNAL_POSTED` outbox evidence atomically with the journal. A separate consumer, account provisioning, allocation policy, refund lifecycle and historical reconciliation remain open.
+- No account rows are seeded or activated; no production migration, deployment, payout, refund or money movement occurred.
