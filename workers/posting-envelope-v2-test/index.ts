@@ -141,6 +141,37 @@ export default {
       return json(result, status);
     }
 
+    if (url.pathname === "/production-inspect" && request.method === "GET") {
+      const postingKey = url.searchParams.get("postingKey");
+      if (!postingKey) return json({ error: "MISSING_POSTING_KEY" }, 400);
+      const header = await env.DB.prepare(
+        'SELECT "id","postingKey","sourceEventKey","status","debitTotalIrr","creditTotalIrr" FROM "LedgerJournal" WHERE "postingKey"=?'
+      ).bind(postingKey).first();
+      const lines = await env.DB.prepare(
+        'SELECT "lineNumber","accountCode","side","amountIrr","sourceRecordType","sourceRecordId" FROM "LedgerJournalLine" WHERE "journalId"=(SELECT "id" FROM "LedgerJournal" WHERE "postingKey"=?) ORDER BY "lineNumber"'
+      ).bind(postingKey).all();
+      const outbox = await env.DB.prepare(
+        'SELECT "eventOrdinal","eventKey","eventType","eventSchemaVersion","aggregateType","aggregateId","payloadCanonical","state" FROM "LedgerOutboxEvent" WHERE "journalId"=(SELECT "id" FROM "LedgerJournal" WHERE "postingKey"=?) ORDER BY "eventOrdinal"'
+      ).bind(postingKey).all();
+      return json({ header, lines: lines.results, outbox: outbox.results });
+    }
+
+    if (url.pathname === "/production-fail" && request.method === "POST") {
+      let body: { eventKey?: unknown };
+      try {
+        body = await request.json() as { eventKey?: unknown };
+      } catch {
+        return json({ error: "INVALID_JSON" }, 400);
+      }
+      if (typeof body.eventKey !== "string" || !body.eventKey.trim()) {
+        return json({ error: "INVALID_EVENT_KEY" }, 400);
+      }
+      await env.DB.prepare(
+        'INSERT INTO "PostingProductionFailureProbe" ("eventKey") VALUES (?)'
+      ).bind(body.eventKey).run();
+      return json({ ok: true });
+    }
+
     if (url.pathname === "/post" && request.method === "POST") {
       let body: RequestBody;
       try {
