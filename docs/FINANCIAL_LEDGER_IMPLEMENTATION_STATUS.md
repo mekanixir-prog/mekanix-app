@@ -25,9 +25,9 @@
 | #300 | Shared BillingCase write fence and payment reservation | Draft; exact-head checks green |
 | #301 | Customer invoice / advance / Zarinpal flow | Draft; exact-head checks green |
 | #302 | PostgreSQL BillingCase concurrency and production-service tests | Draft; exact-head checks green |
-| #303 | Initial production ledger schema and atomic persistence adapters | Draft; validation pending on latest head |
+| #303 | Initial production ledger schema and atomic persistence adapters | Draft; all 7 exact-head workflows and the local-D1 production-adapter harness passed; still not production-ready |
 
-PR #303 is based on PR #301's feature branch and includes the PR #302 test additions in its diff, so the standard feat/** CI workflows are eligible to run. No PR in this chain has been merged to main.
+PR #303 is stacked directly on PR #302's test branch. After retargeting, the #302 PostgreSQL concurrency test files are inherited from the parent and are not duplicated in the #303 diff. The reviewed chain is #301 → #302 → #303 → #304 → #305. All remain Draft; none is merged to main.
 
 ## 3. Implemented in PR #303
 
@@ -52,8 +52,8 @@ These pieces are not yet complete:
 - Full admin-controlled provisioning/approval workflow for event types, policies, source snapshots, account codes and outbox event schemas. PR #304 now provides a server-side allowlist and guard-revision provisioning for three policy-neutral source events, but not an admin registry UI.
 - A chart of accounts approved for MEKANIX operations. No accounts are seeded.
 - D1 production-adapter local-runtime integration tests now cover POSTED/replay, same-key conflict, stale proof rejection and rollback after outbox-insert failure. These passed on PR #303's exact head.
-- Verified receipt and advance-application source snapshot builders.
-- Gross-first invoice settlement event builder and route integration.
+- Verified Zarinpal receipt and same-BillingCase advance-application source builders are implemented in #304 and connected to their routes in #305.
+- Gross-first invoice-issuance posting is still missing: the invoice-creation route does not yet post the full invoice gross amount into settlement clearing. Receipt/application entries must not be mistaken for that invoice-level posting.
 - Separate allocation posting under an immutable, approved policy version.
 - Outbox dispatcher, leases, retry schedule, dead-letter review and idempotent consumers.
 - Cancellation, void, refund attempt/confirmation, customer credit disposition and compensating journals.
@@ -62,12 +62,13 @@ These pieces are not yet complete:
 
 ## 5. Safe next execution order
 
-1. Finish PR #303 exact-head schema validation, CI, PostgreSQL integration tests and D1 production-adapter harness.
-2. Implement trusted registry reads/writes and approval/version lifecycle; require adapter proof revalidation to match those registries.
-3. Add immutable source snapshot builders for verified receipts, advances, applications and issued invoice versions.
-4. Add gross-first settlement posting only: invoice gross is represented in settlement clearing before any allocation. Do not invent beneficiary lines.
-5. Add policy-versioned allocation only after the owner approves tax/commission/beneficiary destinations and rounding rules.
-6. Add outbox dispatch and consumer idempotency, with retry/dead-letter and recovery tests.
+1. Keep #303's passing schema, PostgreSQL and local-D1 validation as a review gate; independently review migrations and adapter invariants before any merge decision.
+2. Complete the controlled registry/account-provisioning lifecycle. #304 currently uses server-side allowlists and creates guard-revision rows after source checks; no admin-controlled registry workflow or system-account seed exists.
+3. Add an immutable invoice-issuance source snapshot and post the full invoice gross into settlement clearing exactly once. Reconcile receipt and advance-application entries against that gross posting so the same value is not counted twice.
+4. Keep allocation disabled until the owner approves tax, commission, beneficiary destinations and rounding rules; then post balanced allocations as separate journals.
+5. Add a durable Outbox dispatcher/consumer with leases, retry, dead-letter review, crash recovery and idempotent delivery.
+6. Complete cancellation, void, refund, customer-credit disposition, compensating journals and historical reconciliation.
+7. Complete the Zarinpal Sandbox round-trip and independent financial review on the exact final head.
 7. Add refund/cancellation/credit lifecycle and legacy reconciliation.
 8. Complete real Zarinpal Sandbox round-trip, independent financial review and exact final-head gates.
 9. Prepare merge approval as a separate step. No automatic merge or production action.
@@ -79,11 +80,11 @@ This document and PR #303 authorize code review and isolated CI tests only. They
 
 ## 7. Source-backed financial events — PR #304
 
-PR #304 adds server-side source builders for three verified accounting legs. Invoice receipt: debit PAYMENT_GATEWAY_CLEARING / credit INVOICE_SETTLEMENT_CLEARING. Customer-advance receipt: debit PAYMENT_GATEWAY_CLEARING / credit CUSTOMER_ADVANCE_LIABILITY. Same-BillingCase advance application: debit CUSTOMER_ADVANCE_LIABILITY / credit INVOICE_SETTLEMENT_CLEARING. These are policy-neutral gross/clearing entries only; no tax, commission, technician share, payout or wallet credit is generated.
+At the #304 head, PR #304 added three policy-neutral clearing entries. Invoice receipt: debit PAYMENT_GATEWAY_CLEARING / credit INVOICE_SETTLEMENT_CLEARING for the verified receipt amount. Customer-advance receipt: debit PAYMENT_GATEWAY_CLEARING / credit CUSTOMER_ADVANCE_LIABILITY. Same-BillingCase advance application: debit CUSTOMER_ADVANCE_LIABILITY / credit INVOICE_SETTLEMENT_CLEARING. These entries do not post the full invoice gross at invoice issuance; no tax, commission, technician share, payout or wallet credit is generated.
 
 The builders verify Zarinpal receipt evidence, PaymentAttempt VERIFIED state, receipt classification, invoice application or CustomerAdvance link, same-BillingCase application, refund/application totals and the canonical invoice amount-due projection. Guard rows are created only after source checks; suspended guard revisions are treated as revocations. The ledger account normal side is now immutable at the database layer.
 
-The builders are not yet connected to payment callbacks or advance-application routes. The three system account codes are not seeded or activated. Therefore this PR still does not enable operational journal posting or move funds. CI, PostgreSQL and Production Readiness test suites have passed on PR #304's initial head; Docker E2E is the remaining workflow check at this update.
+At the #304 head, these builders were not yet connected to payment callbacks or the advance-application route; PR #305 performs that connection (see §8). The three system account codes remain unseeded and inactive. All 7 workflows, including Docker E2E, passed on #304's exact head `792525807da136b99e8bd6f997424b220a864a9a`. This is a historical checkpoint, not the current route-integration status.
 
 ## 8. Route-to-ledger integration — PR #305
 
@@ -91,4 +92,4 @@ PR #305 connects the verified-source builders to the Zarinpal callback and same-
 
 The advance route revisits all immutable applications for the invoice on each request and posts each same-BillingCase application. This makes retries safe after a transient posting failure: previously posted entries replay, and the application itself is not created twice. A failed journal returns `LEDGER_POSTING_PENDING` with HTTP 503 and the committed IRR balance evidence.
 
-The posting adapter still requires active system ledger accounts and valid guards. This PR does not seed accounts, add allocation policy, dispatch provider payouts, or create any external money movement. The ledger journal and its `LEDGER_JOURNAL_POSTED` outbox row are committed atomically by the existing adapter; a separate downstream consumer for that event remains a later task.
+The posting adapter still requires active system ledger accounts and valid guards. PR #305 does not seed accounts, add allocation policy, dispatch provider payouts, or create any external money movement. The ledger journal and its `LEDGER_JOURNAL_POSTED` outbox row are committed atomically by the adapter, but a separate downstream consumer remains unimplemented. The invoice-issuance route is not yet connected to ledger posting, so the full gross-first invoice settlement rule is not complete. Retry currently depends on another callback/request; there is no independent durable retry worker.
