@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Exercises Posting Envelope V2 journal + outbox atomicity using Wrangler's
-# actual local D1 binding. All tables are test-owned; no remote DB or migration.
+# actual local D1 binding. It applies the additive ledger migration only to an isolated local test DB; no remote DB is touched.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
