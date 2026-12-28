@@ -2,10 +2,10 @@
 /**
  * PostgreSQL integration tests against the real generated Prisma schema and
  * the production BillingCase advance, reservation and receipt services.
- * All rows are test-owned and removed after each test.
+ * Rows are test-owned and live only in the isolated ephemeral PostgreSQL CI database.
  */
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { PrismaClient } from "@prisma/client";
 
 const mocks = vi.hoisted(() => ({
@@ -20,7 +20,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/lib/idempotency", () => mocks);
 
 import { applyAvailableCustomerAdvancesToInvoice } from "@/lib/finance/advance-application-service";
-import { reserveZarinpalInvoicePaymentAttempt, InvoicePaymentReservationError } from "@/lib/finance/payment-attempt-reservation";
+import { reserveZarinpalInvoicePaymentAttempt } from "@/lib/finance/payment-attempt-reservation";
 import { recordZarinpalVerifiedReceiptAtomically } from "@/lib/zarinpal-payment-attempt";
 
 const databaseUrl = process.env.DATABASE_URL || "";
@@ -30,15 +30,15 @@ function makeOwned() {
   const runId = randomUUID().replace(/-/g, "");
   return {
     runId,
-    customerUser: "fence-customer-user:" + owned.runId,
-    technicianUser: "fence-tech-user:" + owned.runId,
-    customer: "fence-customer:" + owned.runId,
-    technician: "fence-technician:" + owned.runId,
-    vehicle: "fence-vehicle:" + owned.runId,
-    request: "fence-request:" + owned.runId,
-    job: "fence-job:" + owned.runId,
-    invoice: "fence-invoice:" + owned.runId,
-    billingCase: "fence-case:" + owned.runId,
+    customerUser: "fence-customer-user:" + runId,
+    technicianUser: "fence-tech-user:" + runId,
+    customer: "fence-customer:" + runId,
+    technician: "fence-technician:" + runId,
+    vehicle: "fence-vehicle:" + runId,
+    request: "fence-request:" + runId,
+    job: "fence-job:" + runId,
+    invoice: "fence-invoice:" + runId,
+    billingCase: "fence-case:" + runId,
   };
 }
 let owned = makeOwned();
@@ -157,9 +157,9 @@ describe.skipIf(!isPostgres)("production BillingCase services on PostgreSQL", ()
     const callbackAttempt = await prisma.paymentAttempt.findUniqueOrThrow({ where: { id: initial.attempt.id } });
     const receipt = await recordZarinpalVerifiedReceiptAtomically(prisma, {
       orderId: callbackAttempt.orderId,
-      authority: "fence-callback-authority:" + owned.runId,
+      authority: "fence-callback-authority:" + runId,
       amountIrr: initial.amountIrr,
-      providerReferenceId: "fence-callback-ref:" + owned.runId,
+      providerReferenceId: "fence-callback-ref:" + runId,
       verificationEvidenceHash: "sha256:" + "c".repeat(64),
       verifiedAt: new Date(),
     });
