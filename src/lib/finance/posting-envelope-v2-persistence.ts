@@ -2,8 +2,8 @@ import type { D1Database } from "@cloudflare/workers-types";
 import { Prisma } from "@prisma/client";
 import type { PrismaClient } from "@prisma/client";
 import { getD1Binding } from "@/lib/idempotency";
+import type { PostingEnvelopeV2 } from "@/lib/finance/posting-envelope-v2";
 import type {
-  PostingEnvelopeV2,
   PostingEnvelopeV2Adapter,
   PostingAdapterResult,
   PostingGuardProof,
@@ -47,7 +47,7 @@ async function sha256(value: string): Promise<string> {
 
 function amount(value: string): bigint {
   const parsed = BigInt(value);
-  if (parsed <= 0n || parsed > BigInt(Number.MAX_SAFE_INTEGER)) {
+  if (parsed <= BigInt(0) || parsed > BigInt(Number.MAX_SAFE_INTEGER)) {
     throw new TypeError("Posting amount is outside the verified IRR safe-integer range");
   }
   return parsed;
@@ -229,10 +229,10 @@ export function createPrismaPostingEnvelopeV2Adapter(db: PrismaClient): PostingE
               status: "DRAFT",
               debitTotalIrr: BigInt(input.envelope.journal.lines
                 .filter((line) => line.side === "DEBIT")
-                .reduce((sum, line) => sum + BigInt(line.amountIrr), 0n)),
+                .reduce((sum, line) => sum + BigInt(line.amountIrr), BigInt(0))),
               creditTotalIrr: BigInt(input.envelope.journal.lines
                 .filter((line) => line.side === "CREDIT")
-                .reduce((sum, line) => sum + BigInt(line.amountIrr), 0n)),
+                .reduce((sum, line) => sum + BigInt(line.amountIrr), BigInt(0))),
               lineCount: lines.length,
               outboxCount: outbox.length,
             },
@@ -352,8 +352,8 @@ export function createD1PostingEnvelopeV2Adapter(db: D1Database): PostingEnvelop
         input.envelope.posting.policy?.policyContentDigest ?? null,
         input.envelope.posting.reversalOfJournalId, 2, "SHA-256", fingerprint,
         input.canonicalIdentity, postingAttemptToken, "DRAFT",
-        Number(lines.filter((line) => line.side === "DEBIT").reduce((sum, line) => sum + line.amountIrr, 0n)),
-        Number(lines.filter((line) => line.side === "CREDIT").reduce((sum, line) => sum + line.amountIrr, 0n)),
+        Number(lines.filter((line) => line.side === "DEBIT").reduce((sum, line) => sum + line.amountIrr, BigInt(0))),
+        Number(lines.filter((line) => line.side === "CREDIT").reduce((sum, line) => sum + line.amountIrr, BigInt(0))),
         lines.length, outbox.length, now,
       );
 
