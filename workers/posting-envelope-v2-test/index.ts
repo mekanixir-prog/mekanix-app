@@ -3,9 +3,17 @@
 // Never imported by the application and never deployed.
 import {
   canonicalizePostingEnvelopeV2,
+  deriveOutboxEventKeyV2,
   derivePostingKeyV2,
   type PostingEnvelopeV2,
 } from "../../src/lib/finance/posting-envelope-v2";
+import {
+  postPostingEnvelopeV2,
+  type PostingEnvelopeV2Guards,
+  type PostingGuardProof,
+} from "../../src/lib/finance/posting-envelope-v2-service";
+import { createD1PostingEnvelopeV2Adapter } from "../../src/lib/finance/posting-envelope-v2-persistence";
+import type { D1Database } from "@cloudflare/workers-types";
 
 type D1Statement = {
   bind(...values: unknown[]): D1Statement;
@@ -36,6 +44,97 @@ export default {
     if (url.pathname === "/health" && request.method === "GET") {
       const row = await env.DB.prepare("SELECT 1 AS ok").first<{ ok: number }>();
       return json({ ok: row?.ok === 1 });
+    }
+
+    if (url.pathname === "/production-post" && request.method === "POST") {
+      let body: { envelope?: unknown; suspendSourceProof?: boolean };
+      try {
+        body = await request.json() as { envelope?: unknown; suspendSourceProof?: boolean };
+      } catch {
+        return json({ error: "INVALID_JSON" }, 400);
+      }
+      const canonicalized = canonicalizePostingEnvelopeV2(body.envelope);
+      if (!canonicalized.ok) return json({ error: canonicalized.code, path: canonicalized.path }, 400);
+      const envelope = JSON.parse(canonicalized.canonical) as PostingEnvelopeV2;
+      if (envelope.posting.postingKey !== derivePostingKeyV2(envelope.posting.sourceEventKey)) {
+        return json({ error: "INVALID_POSTING_KEY" }, 400);
+      }
+
+      const posting = envelope.posting;
+      const proofs: PostingGuardProof[] = [
+        { kind: "EVENT_TYPE", subjectKey: posting.eventType + ":" + posting.source.type, revision: "r1" },
+        {
+          kind: "POLICY",
+          subjectKey: posting.policy
+            ? posting.policy.policyId + ":" + posting.policy.policyVersionId + ":" + posting.policy.policyContentDigest
+            : posting.eventType + ":policy-neutral",
+          revision: "r1",
+        },
+        {
+          kind: "SOURCE_SNAPSHOT",
+          subjectKey: posting.source.type + ":" + posting.source.id + ":" +
+            posting.source.versionOrSnapshotId + ":" + posting.sourceEventKey,
+          revision: "r1",
+        },
+        ...envelope.journal.lines.map((line) => ({
+          kind: "ACCOUNT" as const,
+          subjectKey: line.lineNumber + ":" + line.accountCode + ":" + line.sourceRecordType + ":" + line.sourceRecordId,
+          revision: "r1",
+        })),
+        ...envelope.outbox.map((event) => ({
+          kind: "OUTBOX_EVENT" as const,
+          subjectKey: event.eventKey,
+          revision: "r1",
+        })),
+      ];
+      if (posting.reversalOfJournalId) {
+        proofs.push({ kind: "REVERSAL_TARGET", subjectKey: posting.reversalOfJournalId, revision: "r1" });
+      }
+
+      const now = new Date().toISOString();
+      const accountCodes = [...new Set(envelope.journal.lines.map((line) => line.accountCode))];
+      for (const code of accountCodes) {
+        const normalSide = envelope.journal.lines.find((line) => line.accountCode === code)?.side ?? "DEBIT";
+        await env.DB.prepare(
+          'INSERT INTO "LedgerAccount" ("id","code","name","normalSide","status","createdAt","updatedAt") VALUES (?,?,?,?,\'ACTIVE\',?,?) ON CONFLICT("code") DO NOTHING'
+        ).bind(crypto.randomUUID(), code, "Test-only account " + code, normalSide, now, now).run();
+      }
+      for (const proof of proofs) {
+        await env.DB.prepare(
+          'INSERT INTO "FinancialPostingGuardRevision" ("id","kind","subjectKey","revision","status","updatedAt") VALUES (?,?,?,? ,\'ACTIVE\',?) ON CONFLICT("kind","subjectKey") DO UPDATE SET "revision"=excluded."revision","status"=excluded."status","updatedAt"=excluded."updatedAt"'
+        ).bind(crypto.randomUUID(), proof.kind, proof.subjectKey, proof.revision, now).run();
+      }
+      if (body.suspendSourceProof) {
+        const sourceProof = proofs.find((proof) => proof.kind === "SOURCE_SNAPSHOT");
+        if (sourceProof) {
+          await env.DB.prepare(
+            'UPDATE "FinancialPostingGuardRevision" SET "status"=\'SUSPENDED\',"revision"=\'r2\',"updatedAt"=? WHERE "kind"=\'SOURCE_SNAPSHOT\' AND "subjectKey"=?'
+          ).bind(now, sourceProof.subjectKey).run();
+        }
+      }
+
+      const guards: PostingEnvelopeV2Guards = {
+        validateEventType: async () => ({ ok: true, proof: proofs[0] }),
+        validatePolicy: async () => ({ ok: true, proof: proofs[1] }),
+        verifySourceSnapshot: async () => ({ ok: true, proof: proofs[2] }),
+        validateAccountCode: async ({ lineOrdinal }) => ({ ok: true, proof: proofs[3 + lineOrdinal] }),
+        validateOutboxEvent: async ({ eventOrdinal }) => ({
+          ok: true,
+          proof: proofs[3 + envelope.journal.lines.length + eventOrdinal],
+        }),
+        validateReversalTarget: async ({ reversalOfJournalId }) => ({
+          ok: true,
+          proof: proofs.find((proof) => proof.kind === "REVERSAL_TARGET" && proof.subjectKey === reversalOfJournalId)!,
+        }),
+      };
+      const result = await postPostingEnvelopeV2(envelope, {
+        guards,
+        adapter: createD1PostingEnvelopeV2Adapter(env.DB as unknown as D1Database),
+      });
+      const status = result.ok ? 200 :
+        result.code === "IDEMPOTENCY_CONFLICT" || result.code === "INCOMPLETE_EXISTING" ? 409 :
+        result.code === "STORAGE_RETRYABLE" ? 503 : 422;
+      return json(result, status);
     }
 
     if (url.pathname === "/post" && request.method === "POST") {
