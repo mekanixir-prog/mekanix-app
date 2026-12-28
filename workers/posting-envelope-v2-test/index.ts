@@ -3,7 +3,6 @@
 // Never imported by the application and never deployed.
 import {
   canonicalizePostingEnvelopeV2,
-  deriveOutboxEventKeyV2,
   derivePostingKeyV2,
   type PostingEnvelopeV2,
 } from "../../src/lib/finance/posting-envelope-v2";
@@ -117,10 +116,15 @@ export default {
         validateEventType: async () => ({ ok: true, proof: proofs[0] }),
         validatePolicy: async () => ({ ok: true, proof: proofs[1] }),
         verifySourceSnapshot: async () => ({ ok: true, proof: proofs[2] }),
-        validateAccountCode: async ({ lineOrdinal }) => ({ ok: true, proof: proofs[3 + lineOrdinal] }),
-        validateOutboxEvent: async ({ eventOrdinal }) => ({
+        validateAccountCode: async ({ line, lineOrdinal }) => ({
           ok: true,
-          proof: proofs[3 + envelope.journal.lines.length + eventOrdinal],
+          proof: proofs.find((proof) => proof.kind === "ACCOUNT" &&
+            proof.subjectKey === (lineOrdinal + 1) + ":" + line.accountCode + ":" +
+              line.sourceRecordType + ":" + line.sourceRecordId)!,
+        }),
+        validateOutboxEvent: async ({ event }) => ({
+          ok: true,
+          proof: proofs.find((proof) => proof.kind === "OUTBOX_EVENT" && proof.subjectKey === event.eventKey)!,
         }),
         validateReversalTarget: async ({ reversalOfJournalId }) => ({
           ok: true,
