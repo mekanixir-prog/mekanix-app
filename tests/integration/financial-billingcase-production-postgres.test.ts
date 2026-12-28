@@ -26,18 +26,22 @@ import { recordZarinpalVerifiedReceiptAtomically } from "@/lib/zarinpal-payment-
 const databaseUrl = process.env.DATABASE_URL || "";
 const isPostgres = databaseUrl.startsWith("postgresql://") || databaseUrl.startsWith("postgres://");
 const prisma = new PrismaClient();
-const runId = randomUUID().replace(/-/g, "");
-const owned = {
-  customerUser: "fence-customer-user:" + runId,
-  technicianUser: "fence-tech-user:" + runId,
-  customer: "fence-customer:" + runId,
-  technician: "fence-technician:" + runId,
-  vehicle: "fence-vehicle:" + runId,
-  request: "fence-request:" + runId,
-  job: "fence-job:" + runId,
-  invoice: "fence-invoice:" + runId,
-  billingCase: "fence-case:" + runId,
-};
+function makeOwned() {
+  const runId = randomUUID().replace(/-/g, "");
+  return {
+    runId,
+    customerUser: "fence-customer-user:" + owned.runId,
+    technicianUser: "fence-tech-user:" + owned.runId,
+    customer: "fence-customer:" + owned.runId,
+    technician: "fence-technician:" + owned.runId,
+    vehicle: "fence-vehicle:" + owned.runId,
+    request: "fence-request:" + owned.runId,
+    job: "fence-job:" + owned.runId,
+    invoice: "fence-invoice:" + owned.runId,
+    billingCase: "fence-case:" + owned.runId,
+  };
+}
+let owned = makeOwned();
 
 async function seedInvoice(totalIrr = 100_000) {
   await prisma.user.create({ data: { id: owned.customerUser, name: "Financial fence test customer", role: "CUSTOMER" } });
@@ -49,18 +53,18 @@ async function seedInvoice(totalIrr = 100_000) {
   });
   await prisma.serviceRequest.create({
     data: {
-      id: owned.request, code: "FENCE-" + runId.slice(0, 12), customerId: owned.customer,
+      id: owned.request, code: "FENCE-" + owned.runId.slice(0, 12), customerId: owned.customer,
       vehicleId: owned.vehicle, category: "maintenance", title: "PostgreSQL financial fence test",
       description: "Isolated integration fixture", mediaUrls: "[]", address: "Test fixture",
       lat: 0, lng: 0,
     },
   });
   await prisma.job.create({
-    data: { id: owned.job, code: "FENCE-JOB-" + runId.slice(0, 12), requestId: owned.request, technicianId: owned.technician },
+    data: { id: owned.job, code: "FENCE-JOB-" + owned.runId.slice(0, 12), requestId: owned.request, technicianId: owned.technician },
   });
   await prisma.invoice.create({
     data: {
-      id: owned.invoice, code: "FENCE-INV-" + runId.slice(0, 12), jobId: owned.job,
+      id: owned.invoice, code: "FENCE-INV-" + owned.runId.slice(0, 12), jobId: owned.job,
       total: totalIrr, currency: "IRR", financialUnitStatus: "VERIFIED_IRR", status: "SENT",
     },
   });
@@ -120,29 +124,15 @@ function reservationInput(idempotencyKey: string) {
   };
 }
 
-async function cleanup() {
-  await prisma.advanceApplication.deleteMany({ where: { invoiceId: owned.invoice } });
-  await prisma.invoicePaymentApplication.deleteMany({ where: { invoiceId: owned.invoice } });
-  await prisma.customerAdvance.deleteMany({ where: { billingCaseId: owned.billingCase } });
-  await prisma.paymentReceipt.deleteMany({ where: { billingCaseId: owned.billingCase } });
-  await prisma.paymentAttempt.deleteMany({ where: { billingCaseId: owned.billingCase } });
-  await prisma.billingCase.deleteMany({ where: { id: owned.billingCase } });
-  await prisma.invoice.deleteMany({ where: { id: owned.invoice } });
-  await prisma.job.deleteMany({ where: { id: owned.job } });
-  await prisma.serviceRequest.deleteMany({ where: { id: owned.request } });
-  await prisma.vehicle.deleteMany({ where: { id: owned.vehicle } });
-  await prisma.technician.deleteMany({ where: { id: owned.technician } });
-  await prisma.customer.deleteMany({ where: { id: owned.customer } });
-  await prisma.user.deleteMany({ where: { id: { in: [owned.customerUser, owned.technicianUser] } } });
-}
-
 describe.skipIf(!isPostgres)("production BillingCase services on PostgreSQL", () => {
-  beforeAll(async () => {
+  // PostgreSQL CI creates an isolated ephemeral database for this workflow.
+  // AdvanceApplication is intentionally immutable at the database layer, so
+  // each scenario owns a unique fixture instead of deleting financial evidence.
+  beforeEach(async () => {
+    owned = makeOwned();
     await seedInvoice();
   });
-  afterAll(async () => {
-    try { await cleanup(); } finally { await prisma.$disconnect(); }
-  });
+  afterAll(async () => { await prisma.$disconnect(); });
 
   it("applies a verified same-case advance through the production service and reserves only the remaining IRR due", async () => {
     const advanceAttempt = await seedAttempt({ purpose: "CUSTOMER_ADVANCE", amountIrr: 30_000 });
@@ -153,15 +143,13 @@ describe.skipIf(!isPostgres)("production BillingCase services on PostgreSQL", ()
     expect(applied.snapshot.amountDueIrr).toBe(70_000);
     expect(applied.snapshot.unappliedAdvanceIrr).toBe(0);
 
-    const reserved = await reserveZarinpalInvoicePaymentAttempt(prisma, reservationInput("fence-reserve-after-advance:" + runId));
+    const reserved = await reserveZarinpalInvoicePaymentAttempt(prisma, reservationInput("fence-reserve-after-advance:" + owned.runId));
     expect(reserved.amountIrr).toBe(70_000);
     expect(reserved.attempt.amountIrr).toBe(BigInt(70_000));
   });
 
   it("records a verified invoice callback through the production service and prevents a stale second reservation", async () => {
-    await cleanup();
-    await seedInvoice();
-    const initial = await reserveZarinpalInvoicePaymentAttempt(prisma, reservationInput("fence-initial-invoice-payment:" + runId));
+    const initial = await reserveZarinpalInvoicePaymentAttempt(prisma, reservationInput("fence-initial-invoice-payment:" + owned.runId));
     await prisma.paymentAttempt.update({
       where: { id: initial.attempt.id },
       data: { status: "VERIFYING", providerAuthority: "fence-callback-authority:" + runId },
@@ -169,16 +157,16 @@ describe.skipIf(!isPostgres)("production BillingCase services on PostgreSQL", ()
     const callbackAttempt = await prisma.paymentAttempt.findUniqueOrThrow({ where: { id: initial.attempt.id } });
     const receipt = await recordZarinpalVerifiedReceiptAtomically(prisma, {
       orderId: callbackAttempt.orderId,
-      authority: "fence-callback-authority:" + runId,
+      authority: "fence-callback-authority:" + owned.runId,
       amountIrr: initial.amountIrr,
-      providerReferenceId: "fence-callback-ref:" + runId,
+      providerReferenceId: "fence-callback-ref:" + owned.runId,
       verificationEvidenceHash: "sha256:" + "c".repeat(64),
       verifiedAt: new Date(),
     });
     expect(receipt.alreadyRecorded).toBe(false);
 
     await expect(
-      reserveZarinpalInvoicePaymentAttempt(prisma, reservationInput("fence-stale-reservation:" + runId)),
+      reserveZarinpalInvoicePaymentAttempt(prisma, reservationInput("fence-stale-reservation:" + owned.runId)),
     ).rejects.toMatchObject({ code: "INVOICE_BALANCE_ALREADY_COVERED" });
     const snapshot = await prisma.invoice.findUniqueOrThrow({
       where: { id: owned.invoice },
@@ -189,11 +177,9 @@ describe.skipIf(!isPostgres)("production BillingCase services on PostgreSQL", ()
   });
 
   it("blocks invoice reservation while a pre-invoice customer-advance attempt is active", async () => {
-    await cleanup();
-    await seedInvoice();
     await seedAttempt({ purpose: "CUSTOMER_ADVANCE", amountIrr: 30_000, status: "VERIFYING", invoiceLinked: false });
     await expect(
-      reserveZarinpalInvoicePaymentAttempt(prisma, reservationInput("fence-reserve-during-advance:" + runId)),
+      reserveZarinpalInvoicePaymentAttempt(prisma, reservationInput("fence-reserve-during-advance:" + owned.runId)),
     ).rejects.toMatchObject({ code: "ACTIVE_PAYMENT_ATTEMPT_EXISTS" });
     const invoiceAttempts = await prisma.paymentAttempt.count({
       where: { billingCaseId: owned.billingCase, purpose: "INVOICE_PAYMENT" },
