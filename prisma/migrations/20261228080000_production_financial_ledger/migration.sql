@@ -126,3 +126,35 @@ BEGIN SELECT RAISE(ABORT, 'LEDGER_OUTBOX_EVENT_IDENTITY_IMMUTABLE'); END;
 CREATE TRIGGER "LedgerOutboxEvent_immutable_delete"
 BEFORE DELETE ON "LedgerOutboxEvent"
 BEGIN SELECT RAISE(ABORT, 'LEDGER_OUTBOX_EVENT_IMMUTABLE'); END;
+
+CREATE TABLE "FinancialPostingGuardRevision" (
+  "id" TEXT NOT NULL PRIMARY KEY,
+  "kind" TEXT NOT NULL,
+  "subjectKey" TEXT NOT NULL,
+  "revision" TEXT NOT NULL,
+  "status" TEXT NOT NULL DEFAULT 'ACTIVE' CHECK ("status" IN ('ACTIVE','SUSPENDED')),
+  "updatedAt" DATETIME NOT NULL,
+  UNIQUE ("kind","subjectKey")
+);
+CREATE INDEX "FinancialPostingGuardRevision_status_kind_idx" ON "FinancialPostingGuardRevision"("status","kind");
+
+CREATE TRIGGER "LedgerJournal_finalize_invariants"
+BEFORE UPDATE OF "status" ON "LedgerJournal"
+WHEN NEW."status" = 'POSTED'
+BEGIN
+  SELECT CASE WHEN OLD."status" <> 'DRAFT' OR
+    (SELECT COUNT(*) FROM "LedgerJournalLine" WHERE "journalId" = NEW."id") <> NEW."lineCount" OR
+    (SELECT COUNT(*) FROM "LedgerOutboxEvent" WHERE "journalId" = NEW."id") <> NEW."outboxCount" OR
+    (SELECT COALESCE(SUM("amountIrr"),0) FROM "LedgerJournalLine" WHERE "journalId" = NEW."id" AND "side" = 'DEBIT') <> NEW."debitTotalIrr" OR
+    (SELECT COALESCE(SUM("amountIrr"),0) FROM "LedgerJournalLine" WHERE "journalId" = NEW."id" AND "side" = 'CREDIT') <> NEW."creditTotalIrr" OR
+    NEW."debitTotalIrr" <> NEW."creditTotalIrr" OR NEW."postedAt" IS NULL
+  THEN RAISE(ABORT, 'LEDGER_JOURNAL_FINALIZATION_INVARIANT') END;
+END;
+
+CREATE TRIGGER "LedgerAccount_code_immutable"
+BEFORE UPDATE OF "code" ON "LedgerAccount"
+WHEN NEW."code" <> OLD."code"
+BEGIN SELECT RAISE(ABORT, 'LEDGER_ACCOUNT_CODE_IMMUTABLE'); END;
+CREATE TRIGGER "LedgerAccount_no_delete"
+BEFORE DELETE ON "LedgerAccount"
+BEGIN SELECT RAISE(ABORT, 'LEDGER_ACCOUNT_IMMUTABLE'); END;
