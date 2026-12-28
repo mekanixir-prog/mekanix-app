@@ -121,11 +121,11 @@ function reservationInput(idempotencyKey: string) {
 }
 
 async function cleanup() {
-  await prisma.paymentAttempt.deleteMany({ where: { billingCaseId: owned.billingCase } });
   await prisma.advanceApplication.deleteMany({ where: { invoiceId: owned.invoice } });
   await prisma.invoicePaymentApplication.deleteMany({ where: { invoiceId: owned.invoice } });
   await prisma.customerAdvance.deleteMany({ where: { billingCaseId: owned.billingCase } });
   await prisma.paymentReceipt.deleteMany({ where: { billingCaseId: owned.billingCase } });
+  await prisma.paymentAttempt.deleteMany({ where: { billingCaseId: owned.billingCase } });
   await prisma.billingCase.deleteMany({ where: { id: owned.billingCase } });
   await prisma.invoice.deleteMany({ where: { id: owned.invoice } });
   await prisma.job.deleteMany({ where: { id: owned.job } });
