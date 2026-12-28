@@ -158,3 +158,9 @@ BEGIN SELECT RAISE(ABORT, 'LEDGER_ACCOUNT_CODE_IMMUTABLE'); END;
 CREATE TRIGGER "LedgerAccount_no_delete"
 BEFORE DELETE ON "LedgerAccount"
 BEGIN SELECT RAISE(ABORT, 'LEDGER_ACCOUNT_IMMUTABLE'); END;
+
+CREATE TRIGGER "LedgerJournal_reversal_requires_posted_target"
+BEFORE INSERT ON "LedgerJournal"
+WHEN NEW."reversalOfJournalId" IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM "LedgerJournal" target WHERE target."id" = NEW."reversalOfJournalId" AND target."status" = 'POSTED')
+BEGIN SELECT RAISE(ABORT, 'LEDGER_REVERSAL_TARGET_NOT_POSTED'); END;
