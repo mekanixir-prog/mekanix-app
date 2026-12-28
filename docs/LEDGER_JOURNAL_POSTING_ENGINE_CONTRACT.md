@@ -248,3 +248,11 @@ Until all required gates are satisfied, this is a design contract only. It autho
 ## Implementation status update — 2026-12-28
 
 The additive ledger schema and first production persistence adapters are now present in PR #303. See POSTING_ENVELOPE_V2_ATOMIC_OUTBOX_CONTRACT.md for exact table and adapter scope. The following contract gates remain open: trusted event/policy/source/account/outbox registries; D1 local-runtime parity and failure injection; source snapshot builders for verified receipts and advance applications; gross-first settlement builder; outbox dispatcher/consumer contract; cancellation/refund/credit workflows; and historical-data reconciliation. The adapter is deliberately not called by payment routes.
+
+## 13. Route integration status — PR #305
+
+The Zarinpal callback now invokes the trusted receipt source builder after server-side provider verification and receipt persistence. An already-verified duplicate callback retries the idempotent ledger post. If posting is blocked, the provider receipt remains verified and durable while the callback reports a reconciliation-needed state; it does not silently mark the ledger as posted.
+
+The same-BillingCase advance-application route now enumerates immutable applications and invokes the advance source builder for each matching application. Retrying the route replays existing journals and can complete a previously blocked post without creating a second application. The posting adapter commits the journal and its `LEDGER_JOURNAL_POSTED` outbox event atomically.
+
+This is synchronous route-to-ledger integration, not yet an independent scheduled ledger-posting queue. The three system accounts must be provisioned and active before successful operational posting. No account seed, tax/commission allocation, technician share, payout, refund, provider activation or production money movement is introduced by PR #305.
