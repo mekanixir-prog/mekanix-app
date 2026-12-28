@@ -1,9 +1,9 @@
 import type { D1Database } from "@cloudflare/workers-types";
-import type { PostingEnvelopeV2 } from "@/lib/finance/posting-envelope-v2";
+import type { PostingEnvelopeV2 } from "./posting-envelope-v2";
 import type {
   PostingEnvelopeV2Adapter,
   PostingAdapterResult,
-} from "@/lib/finance/posting-envelope-v2-service";
+} from "./posting-envelope-v2-service";
 
 type PersistedLine = {
   lineNumber: number;
