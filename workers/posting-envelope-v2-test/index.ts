@@ -11,7 +11,7 @@ import {
   type PostingEnvelopeV2Guards,
   type PostingGuardProof,
 } from "../../src/lib/finance/posting-envelope-v2-service";
-import { createD1PostingEnvelopeV2Adapter } from "../../src/lib/finance/posting-envelope-v2-persistence";
+import { createD1PostingEnvelopeV2Adapter } from "../../src/lib/finance/posting-envelope-v2-persistence-d1";
 import type { D1Database } from "@cloudflare/workers-types";
 
 type D1Statement = {
