@@ -1,8 +1,8 @@
 # MEKANIX — سند مرجع واحد پروژه، طراحی و وضعیت مالی
 
 > **شناسه:** MEK-SOT-001  
-> **نسخه:** 1.0  
-> **آخرین بازبینی:** 2026-12-21  
+> **نسخه:** 1.1  
+> **آخرین بازبینی:** 2026-12-28  
 > **مخزن:** mekanixir-prog/mekanix-app  
 > **وضعیت:** مرجع کاری فعال؛ کاندید تجمیعی هنوز Draft است و به main ادغام نشده است.
 
@@ -656,3 +656,14 @@ Wallet / WalletTransaction / WalletLedger فعلی، زیر‌دفتر کیف پ
 - Callback verification remains server-side and receipt ingestion acquires the shared BillingCase fence before clearing the active attempt. The customer is returned to the exact invoice; a verified receipt is not a settlement journal and does not mark the invoice PAID. An active payment redirect can be resumed rather than duplicated.
 - PR #301 remains Draft; its exact-head checks are pending. No external Zarinpal Sandbox round-trip, provider Live activation, production migration, merge, deployment, payout, refund or money movement has occurred.
 - Gross-first rule unchanged: the full gross invoice amount enters clearing/settlement first; allocations are posted only afterwards under approved immutable policy.
+
+
+## 12. وضعیت دفتر کل و تسویه — بازبینی 2026-12-28
+
+- PRهای #292 و #298 تا #302: تمام بررسی‌های ثبت‌شده روی HEADهای فعلی موفق‌اند؛ هیچ‌کدام به main ادغام نشده‌اند.
+- PR #303: لایهٔ اولیهٔ دفتر کل تولیدی را اضافه می‌کند: مدل‌های حساب، ژورنال، سطر ژورنال، Outbox و نسخهٔ Guard؛ مهاجرت‌های جداگانهٔ SQLite/D1 و PostgreSQL؛ Adapterهای Prisma/PostgreSQL و D1 Batch.
+- Adapterها هنوز به مسیرهای پرداخت، اعمال پیش‌پرداخت یا تسویه متصل نشده‌اند. تا زمان تکمیل Registryهای معتبر، حساب‌های مجاز، سازندهٔ رویدادهای مالی، تست مستقل D1 و بررسی نهایی، فعال‌سازی نوشتن ژورنال ممنوع است.
+- هنوز هیچ سیاستی برای مالیات، کمیسیون، سهم تعمیرکار یا مقصدهای تخصیص حدس زده نشده است. اصل تأییدشدهٔ مالک ثابت است: کل مبلغ ناخالص ابتدا وارد حساب تسویه می‌شود و تقسیم فقط در رویداد جداگانه و بر اساس سیاست تأییدشده انجام می‌گیرد.
+- پیش‌پرداخت همچنان بدهی/اعتبار مشتری در همان BillingCase است؛ نه درآمد تعمیرکار یا پلتفرم.
+- تمام مبالغ صحیح و بر مبنای ریال ایران هستند. هیچ تبدیل تومان/ریال، مهاجرت دادهٔ تولید، پرداخت واقعی، استرداد، برداشت، انتشار یا ادغام در این مرحله انجام نشده است.
+- مرجع جزئیات وضعیت دفتر کل: docs/FINANCIAL_LEDGER_IMPLEMENTATION_STATUS.md و قراردادهای POSTING_ENVELOPE_V2_ATOMIC_OUTBOX_CONTRACT.md و LEDGER_JOURNAL_POSTING_ENGINE_CONTRACT.md.
