@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   invoiceFindUnique: vi.fn(),
   paymentFindUnique: vi.fn(),
   paymentAttemptFindFirst: vi.fn(),
+  advanceApplicationFindMany: vi.fn(),
   inspectLegacyPrepayEvidence: vi.fn(),
   getInvoiceAmountDueSnapshot: vi.fn(),
   applyAvailableCustomerAdvancesToInvoice: vi.fn(),
@@ -23,6 +24,7 @@ vi.mock("@/lib/db-access", () => ({
     invoice: { findUnique: mocks.invoiceFindUnique },
     payment: { findUnique: mocks.paymentFindUnique },
     paymentAttempt: { findFirst: mocks.paymentAttemptFindFirst },
+    advanceApplication: { findMany: mocks.advanceApplicationFindMany },
   })),
 }));
 
@@ -46,6 +48,10 @@ vi.mock("@/lib/finance/invoice-amount-due", () => {
     getInvoiceAmountDueSnapshot: mocks.getInvoiceAmountDueSnapshot,
   };
 });
+
+vi.mock("@/lib/finance/financial-source-posting", () => ({
+  postCustomerAdvanceApplicationToLedger: vi.fn(),
+}));
 
 vi.mock("@/lib/finance/advance-application-service", () => {
   class MockAdvanceApplicationPersistenceError extends Error {
@@ -100,6 +106,7 @@ describe("customer invoice balance and advance actions", () => {
     mocks.invoiceFindUnique.mockResolvedValue(invoice);
     mocks.paymentFindUnique.mockResolvedValue(null);
     mocks.paymentAttemptFindFirst.mockResolvedValue(null);
+    mocks.advanceApplicationFindMany.mockResolvedValue([]);
     mocks.inspectLegacyPrepayEvidence.mockResolvedValue({ required: false });
     mocks.getInvoiceAmountDueSnapshot.mockResolvedValue(snapshot);
     mocks.applyAvailableCustomerAdvancesToInvoice.mockResolvedValue({
