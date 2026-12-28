@@ -26,7 +26,7 @@ async function makeFixture() {
   const sourceType = "TestSource";
   const sourceId = "source:" + suffix;
   const sourceVersion = "snapshot:" + suffix + ":v1";
-  const eventType = "TEST_LEDGER_POSTING";
+  const eventType = "TEST_LEDGER_POSTING_" + suffix.slice(0, 8);
   const debitCode = "TEST_DEBIT_" + suffix.slice(0, 20);
   const creditCode = "TEST_CREDIT_" + suffix.slice(0, 20);
   await prisma.ledgerAccount.createMany({
