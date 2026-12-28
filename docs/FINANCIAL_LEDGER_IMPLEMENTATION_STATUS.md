@@ -84,3 +84,11 @@ PR #304 adds server-side source builders for three verified accounting legs. Inv
 The builders verify Zarinpal receipt evidence, PaymentAttempt VERIFIED state, receipt classification, invoice application or CustomerAdvance link, same-BillingCase application, refund/application totals and the canonical invoice amount-due projection. Guard rows are created only after source checks; suspended guard revisions are treated as revocations. The ledger account normal side is now immutable at the database layer.
 
 The builders are not yet connected to payment callbacks or advance-application routes. The three system account codes are not seeded or activated. Therefore this PR still does not enable operational journal posting or move funds. CI, PostgreSQL and Production Readiness test suites have passed on PR #304's initial head; Docker E2E is the remaining workflow check at this update.
+
+## 8. Route-to-ledger integration — PR #305
+
+PR #305 connects the verified-source builders to the Zarinpal callback and same-BillingCase advance-application route. A verified callback persists the receipt first, then attempts the idempotent source journal post. A duplicate callback for an already-verified receipt retries that post rather than returning early. Provider verification and ledger-posting outcomes remain distinct: a durable receipt is not downgraded if journal posting is temporarily blocked; the callback reports `review_required` until posting succeeds.
+
+The advance route revisits all immutable applications for the invoice on each request and posts each same-BillingCase application. This makes retries safe after a transient posting failure: previously posted entries replay, and the application itself is not created twice. A failed journal returns `LEDGER_POSTING_PENDING` with HTTP 503 and the committed IRR balance evidence.
+
+The posting adapter still requires active system ledger accounts and valid guards. This PR does not seed accounts, add allocation policy, dispatch provider payouts, or create any external money movement. The ledger journal and its `LEDGER_JOURNAL_POSTED` outbox row are committed atomically by the existing adapter; a separate downstream consumer for that event remains a later task.
