@@ -1072,6 +1072,103 @@ model PaymentOutboxEvent {
   @@index([aggregateType, aggregateId, createdAt])
 }
 
+// ───────────────────────── General Ledger (append-only financial evidence) ─────────────────────────
+// These tables are additive. No chart-of-accounts rows or commercial allocation
+// policies are seeded here; those require separately approved registry entries.
+model LedgerAccount {
+  id          String   @id @default(cuid())
+  code        String   @unique
+  name        String
+  normalSide  String
+  status      String   @default("ACTIVE")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  journalLines LedgerJournalLine[]
+}
+
+model LedgerJournal {
+  id                       String   @id @default(cuid())
+  postingKey               String   @unique
+  sourceEventKey           String   @unique
+  eventType                String
+  sourceType               String
+  sourceId                 String
+  sourceVersionOrSnapshotId String
+  currency                 String   @default("IRR")
+  financialUnitStatus      String   @default("VERIFIED_IRR")
+  policyId                 String?
+  policyVersionId          String?
+  policyContentDigest      String?
+  reversalOfJournalId      String?  @unique
+  reversalOf               LedgerJournal?  @relation("LedgerJournalReversal", fields: [reversalOfJournalId], references: [id], onDelete: Restrict)
+  reversedBy               LedgerJournal?  @relation("LedgerJournalReversal")
+  canonicalSchemaVersion   Int
+  fingerprintAlgorithm     String
+  postingFingerprint       String
+  canonicalIdentity        String
+  postingAttemptToken      String
+  status                   String   @default("DRAFT")
+  debitTotalIrr            BigInt
+  creditTotalIrr           BigInt
+  lineCount                Int
+  outboxCount              Int
+  createdAt                DateTime @default(now())
+  postedAt                 DateTime?
+
+  lines  LedgerJournalLine[]
+  outbox LedgerOutboxEvent[]
+
+  @@index([sourceType, sourceId, createdAt])
+  @@index([status, createdAt])
+  @@index([reversalOfJournalId])
+}
+
+model LedgerJournalLine {
+  id               String   @id @default(cuid())
+  journalId        String
+  journal          LedgerJournal @relation(fields: [journalId], references: [id], onDelete: Restrict)
+  lineNumber       Int
+  accountCode      String
+  account          LedgerAccount @relation(fields: [accountCode], references: [code], onDelete: Restrict)
+  side             String
+  amountIrr        BigInt
+  sourceRecordType String
+  sourceRecordId   String
+  createdAt        DateTime @default(now())
+
+  @@unique([journalId, lineNumber])
+  @@index([accountCode, createdAt])
+  @@index([sourceRecordType, sourceRecordId])
+}
+
+model LedgerOutboxEvent {
+  id                 String   @id @default(cuid())
+  eventKey           String   @unique
+  journalId          String
+  journal            LedgerJournal @relation(fields: [journalId], references: [id], onDelete: Restrict)
+  eventOrdinal       Int
+  eventType          String
+  eventSchemaVersion Int
+  aggregateType      String
+  aggregateId        String
+  payloadCanonical   String
+  payloadDigest      String
+  state              String   @default("PENDING")
+  attemptCount       Int      @default(0)
+  nextAttemptAt      DateTime @default(now())
+  leaseToken         String?
+  leaseUntil         DateTime?
+  deliveredAt        DateTime?
+  lastError          String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  @@unique([journalId, eventOrdinal])
+  @@index([state, nextAttemptAt, createdAt])
+  @@index([aggregateType, aggregateId, createdAt])
+}
+
 // ───────────────────────── Platform Settings ─────────────────────────
 model PlatformSetting {
   key         String   @id
