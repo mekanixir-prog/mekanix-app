@@ -4,6 +4,7 @@ import { requestFingerprint } from "@/lib/idempotency";
 import { getZarinpalSandboxProvider } from "@/lib/payment-provider";
 import { isZarinpalSandboxEnabled } from "@/lib/zarinpal-sandbox-guard";
 import { recordZarinpalVerifiedReceiptAtomically } from "@/lib/zarinpal-payment-attempt";
+import { postVerifiedZarinpalReceiptToLedger } from "@/lib/finance/financial-source-posting";
 
 
 function json(body: unknown, status = 200) {
@@ -19,6 +20,17 @@ function callbackResultRedirect(url: URL, status: "verified" | "review_required"
     status: 303,
     headers: { "Cache-Control": "no-store" },
   });
+}
+
+async function hasPostedReceiptToLedger(db: Awaited<ReturnType<typeof getDbForLib>>, receiptId: string): Promise<boolean> {
+  try {
+    const result = await postVerifiedZarinpalReceiptToLedger(db, receiptId);
+    return result.ok;
+  } catch {
+    // Receipt verification is durable even when ledger posting is temporarily unavailable.
+    // A duplicate callback retries this idempotent source posting operation.
+    return false;
+  }
 }
 
 function callbackForAttempt(
@@ -63,7 +75,8 @@ export async function GET(req: Request) {
   }
 
   if (attempt.status === "VERIFIED" && attempt.receipt) {
-    return callbackForAttempt(url, "verified", attempt);
+    const ledgerPosted = await hasPostedReceiptToLedger(db, attempt.receipt.id);
+    return callbackForAttempt(url, ledgerPosted ? "verified" : "review_required", attempt);
   }
 
   // The browser-controlled Status query parameter is never authoritative.
@@ -140,8 +153,9 @@ export async function GET(req: Request) {
     verifiedAt: verifiedAt.toISOString(),
   });
 
+  let persistedReceipt: { receiptId: string; alreadyRecorded: boolean };
   try {
-    await recordZarinpalVerifiedReceiptAtomically(db, {
+    persistedReceipt = await recordZarinpalVerifiedReceiptAtomically(db, {
       orderId: attempt.orderId,
       authority,
       amountIrr: Number(attempt.amountIrr),
@@ -149,7 +163,6 @@ export async function GET(req: Request) {
       verificationEvidenceHash: evidenceHash,
       verifiedAt,
     });
-    return callbackForAttempt(url, "verified", attempt);
   } catch {
     await db.paymentAttempt.updateMany({
       where: { id: attempt.id, status: "VERIFYING" },
@@ -157,4 +170,7 @@ export async function GET(req: Request) {
     }).catch(() => undefined);
     return callbackForAttempt(url, "review_required", attempt);
   }
+
+  const ledgerPosted = await hasPostedReceiptToLedger(db, persistedReceipt.receiptId);
+  return callbackForAttempt(url, ledgerPosted ? "verified" : "review_required", attempt);
 }
