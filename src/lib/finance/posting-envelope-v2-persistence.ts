@@ -135,15 +135,23 @@ async function verifyPrismaProofs(
   proofs: PostingGuardProof[],
 ): Promise<boolean> {
   if (proofs.length === 0) return false;
-  const proofPredicates = Prisma.join(proofs.map((proof) =>
-    Prisma.sql`("kind" = ${proof.kind} AND "subjectKey" = ${proof.subjectKey} AND "revision" = ${proof.revision})`
-  ), " OR ");
-  const rows = await tx.$queryRaw<Array<{ kind: string; subjectKey: string; revision: string }>>(
-    Prisma.sql`SELECT "kind", "subjectKey", "revision"
-      FROM "FinancialPostingGuardRevision"
-      WHERE "status" = 'ACTIVE' AND (${proofPredicates})
-      FOR SHARE`
-  );
+  const isPostgres = (process.env.DATABASE_URL ?? "").startsWith("postgres");
+  const rows = isPostgres
+    ? await tx.$queryRaw<Array<{ kind: string; subjectKey: string; revision: string }>>(
+        Prisma.sql`SELECT "kind", "subjectKey", "revision"
+          FROM "FinancialPostingGuardRevision"
+          WHERE "status" = 'ACTIVE' AND (${Prisma.join(proofs.map((proof) =>
+            Prisma.sql`("kind" = ${proof.kind} AND "subjectKey" = ${proof.subjectKey} AND "revision" = ${proof.revision})`
+          ), " OR ")})
+          FOR SHARE`
+      )
+    : await tx.financialPostingGuardRevision.findMany({
+        where: {
+          status: "ACTIVE",
+          OR: proofs.map((proof) => ({ kind: proof.kind, subjectKey: proof.subjectKey, revision: proof.revision })),
+        },
+        select: { kind: true, subjectKey: true, revision: true },
+      });
   return rows.length === proofs.length && proofs.every((proof) =>
     rows.some((row) => row.kind === proof.kind && row.subjectKey === proof.subjectKey && row.revision === proof.revision)
   );
@@ -181,11 +189,16 @@ export function createPrismaPostingEnvelopeV2Adapter(db: PrismaClient): PostingE
           if (existingBySource) return { status: "REJECTED", code: "SOURCE_EVENT_CONFLICT" } as const;
 
           const accountCodes = [...new Set(lines.map((line) => line.accountCode))];
-          const accountRows = await tx.$queryRaw<Array<{ code: string }>>(
-            Prisma.sql`SELECT "code" FROM "LedgerAccount"
-              WHERE "status" = 'ACTIVE' AND "code" IN (${Prisma.join(accountCodes)})
-              FOR SHARE`
-          );
+          const accountRows = (process.env.DATABASE_URL ?? "").startsWith("postgres")
+            ? await tx.$queryRaw<Array<{ code: string }>>(
+                Prisma.sql`SELECT "code" FROM "LedgerAccount"
+                  WHERE "status" = 'ACTIVE' AND "code" IN (${Prisma.join(accountCodes)})
+                  FOR SHARE`
+              )
+            : await tx.ledgerAccount.findMany({
+                where: { code: { in: accountCodes }, status: "ACTIVE" },
+                select: { code: true },
+              });
           const accounts = accountRows;
           if (accounts.length !== accountCodes.length) {
             return { status: "REJECTED", code: "PERSISTED_INVARIANT_VIOLATION" } as const;
