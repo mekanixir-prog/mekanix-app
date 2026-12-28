@@ -278,7 +278,8 @@ export function createPrismaPostingEnvelopeV2Adapter(db: PrismaClient): PostingE
           });
           if (existing) return compareExisting(existing as PersistedJournal, input.envelope, input.canonicalIdentity, fingerprint);
           const source = await db.ledgerJournal.findUnique({ where: { sourceEventKey: input.sourceEventKey } });
-          if (source) return { status: "REJECTED", code: "SOURCE_EVENT_{ status: "REJECTED", code: "PERSISTED_INVARIANT_VIOLATION" };
+          if (source) return { status: "REJECTED", code: "SOURCE_EVENT_CONFLICT" };
+          return { status: "RETRYABLE_FAILURE" };
         }
         throw error;
       }
