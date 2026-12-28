@@ -9,6 +9,7 @@ import {
   AdvanceApplicationPersistenceError,
 } from "@/lib/finance/advance-application-service";
 import { InvoiceAmountDueError } from "@/lib/finance/invoice-amount-due";
+import { postCustomerAdvanceApplicationToLedger } from "@/lib/finance/financial-source-posting";
 
 async function POSTHandler(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await requireAuth(req);
@@ -87,6 +88,47 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ id: str
 
   try {
     const result = await applyAvailableCustomerAdvancesToInvoice(db, invoice.id);
+
+    // Reconcile every immutable application for this invoice, not only rows
+    // created in this request. A retry after a transient posting failure must
+    // be able to finish the journal without applying the advance a second time.
+    const applications = await db.advanceApplication.findMany({
+      where: { invoiceId: invoice.id },
+      select: { id: true, advance: { select: { billingCaseId: true } } },
+      orderBy: { createdAt: "asc" },
+    });
+    let ledgerPostingPending = false;
+    let ledgerApplicationsChecked = 0;
+    for (const application of applications) {
+      if (application.advance.billingCaseId !== result.snapshot.billingCaseId) continue;
+      ledgerApplicationsChecked += 1;
+      try {
+        const posting = await postCustomerAdvanceApplicationToLedger(db, application.id);
+        if (!posting.ok) ledgerPostingPending = true;
+      } catch {
+        ledgerPostingPending = true;
+      }
+    }
+    if (ledgerPostingPending) {
+      return NextResponse.json({
+        ok: false,
+        error: "اعمال پیش‌پرداخت ثبت شده است، اما ثبت دفتر کل هنوز تکمیل نشده؛ درخواست را برای تطبیق دوباره اجرا کنید",
+        code: "LEDGER_POSTING_PENDING",
+        status: result.status,
+        applicationsCreated: result.applicationsCreated,
+        amountAppliedIrr: result.appliedAmountIrr,
+        invoiceId: result.snapshot.invoiceId,
+        grossAmountIrr: result.snapshot.grossAmountIrr,
+        verifiedInvoicePaymentsAppliedIrr: result.snapshot.verifiedInvoicePaymentsAppliedIrr,
+        advanceApplicationsAppliedIrr: result.snapshot.advanceApplicationsAppliedIrr,
+        amountDueIrr: result.snapshot.amountDueIrr,
+        unappliedAdvanceIrr: result.snapshot.unappliedAdvanceIrr,
+        currency: "IRR",
+        ledgerApplicationsChecked,
+        settlementStatus: "NOT_SETTLED",
+      }, { status: 503, headers: { "Retry-After": "30" } });
+    }
+
     const activePaymentAttempt = await db.paymentAttempt.findFirst({
       where: {
         billingCaseId: result.snapshot.billingCaseId,
@@ -118,6 +160,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ id: str
       currency: "IRR",
       invoiceStatus: invoice.status,
       settlementStatus: "NOT_SETTLED",
+      ledgerPostingStatus: ledgerApplicationsChecked > 0 ? "POSTED" : "NOT_REQUIRED",
       activePaymentAttemptStatus: activePaymentAttempt?.status ?? null,
       activePaymentAttemptExpiresAt: activePaymentAttempt?.expiresAt ? activePaymentAttempt.expiresAt.toISOString() : null,
       activePaymentUrl,

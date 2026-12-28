@@ -143,20 +143,30 @@ Current implementation is still a guarded foundation, not a complete settlement 
 ## 8. Production ledger persistence phase — 2026-12-28
 
 - PR #302: PostgreSQL concurrency and production BillingCase-service test coverage. Its exact head passed CI, PostgreSQL CI, Docker E2E, Production Readiness, CodeQL and Secret Scan.
-- PR #303: Draft production ledger schema and atomic persistence adapters. It is stacked on PR #301's feature branch so standard feat/** pull-request workflows run. The PR includes the PR #302 PostgreSQL test additions in its diff; PR #302 remains a separate test-only review item.
+- PR #303: Draft production ledger schema and atomic persistence adapters. Its base was retargeted to PR #302's test branch; the #302 PostgreSQL concurrency test files are inherited and are not duplicated in the #303 diff. #302 remains a separate test-only review item.
 - New schema: LedgerAccount, LedgerJournal, LedgerJournalLine, LedgerOutboxEvent, FinancialPostingGuardRevision.
 - New adapters: src/lib/finance/posting-envelope-v2-persistence.ts, with separate Prisma/PostgreSQL and D1 batch implementations.
-- No account chart or allocation policy is seeded. The adapters require active account rows and current guard revisions. Trusted registry provisioning and event-specific source builders are not yet implemented.
+- No account chart or allocation policy is seeded. The adapters require active account rows and current guard revisions. PR #304 later adds server-side allowlists and source builders with guard-revision provisioning, but a controlled admin registry/account-provisioning lifecycle is still absent.
 - PostgreSQL adapter tests cover posting, exact replay, same-key conflict, stale guard rejection, posted evidence immutability and mutable delivery state. D1 production-adapter local harness passed on PR #303's exact head, including replay, conflict, stale guard and outbox-failure rollback.
-- No payment route invokes the journal writer; no production migration, provider activation, payout, refund, settlement allocation or money movement occurred.
+- At the #303 head, no payment route invoked the journal writer. No production migration, provider activation, payout, refund, settlement allocation or money movement occurred.
 
-**Current decision:** PR #292 remains Draft / NO-GO for merge to main. PR #303 is Draft and is not independently production-ready until its exact-head CI and D1 parity gates pass. The original gross-first and same-BillingCase advance invariants remain unchanged.
+**Current decision:** PR #292 remains Draft / NO-GO for merge to main. PR #303 passed all 7 exact-head workflows and its local-D1 production-adapter harness, but is still not production-ready: system accounts are unseeded, controlled registry provisioning is absent, gross invoice issuance is not posted to settlement clearing, and the Outbox consumer/recovery worker is missing. The original gross-first and same-BillingCase advance invariants remain unchanged.
 
 
-## 9. Source-backed gross-clearing events — 2026-12-28
+## 9. Source-backed clearing events — PR #304 head before route integration
 
 - PR #304 adds verified-source builders for Zarinpal invoice receipts, Zarinpal customer-advance receipts and same-BillingCase advance applications.
-- The three entries preserve gross-first treatment: invoice receipt and applied advance credit INVOICE_SETTLEMENT_CLEARING; unapplied advance remains CUSTOMER_ADVANCE_LIABILITY. No allocations or beneficiary shares are posted.
+- The three entries post verified receipt/application amounts: invoice receipt and applied advance credit INVOICE_SETTLEMENT_CLEARING; unapplied advance remains CUSTOMER_ADVANCE_LIABILITY. They do not yet post the full invoice gross at invoice issuance. No allocations or beneficiary shares are posted.
 - Builders validate verified receipt evidence, payment attempt status, classification rows, BillingCase identity, advance application/refund totals and canonical invoice amount-due projection.
-- Account normal-side is immutable. System account rows are not seeded/activated. No payment callback or advance route is connected yet.
-- PR #304 remains Draft pending exact-head Docker E2E completion and subsequent route/outbox integration review.
+- Account normal-side is immutable. System account rows are not seeded/activated. At the #304 head, no payment callback or advance route was connected; #305 adds those route bridges.
+- All 7 workflows, including Docker E2E, passed on #304's exact head `792525807da136b99e8bd6f997424b220a864a9a`. The route bridge is reviewed separately in §10.
+
+
+## 10. Route-to-ledger bridge — PR #305
+
+- PR #305 is stacked on PR #304 and connects the verified receipt and advance-application source builders to the Zarinpal callback and same-BillingCase advance-application route. The invoice-issuance route remains unconnected.
+- Zarinpal callback persists a server-verified receipt, posts its policy-neutral gross-clearing journal, and retries the journal post on duplicate callbacks for an already-verified receipt.
+- Advance application route posts all immutable applications for the same BillingCase. Retries replay prior journals idempotently and return `LEDGER_POSTING_PENDING` (503) if any journal remains blocked.
+- A durable receipt is not downgraded because a journal post is blocked; provider verification and ledger posting remain separate states.
+- The journal adapter persists `LEDGER_JOURNAL_POSTED` outbox evidence atomically with the journal. A separate consumer/automatic retry worker, account provisioning, gross invoice-issuance posting, allocation policy, refund lifecycle and historical reconciliation remain open. The callback/advance retry is request-driven, not a durable background recovery queue.
+- No account rows are seeded or activated; no production migration, deployment, payout, refund or money movement occurred.

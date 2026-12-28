@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   updateMany: vi.fn(),
   verify: vi.fn(),
   recordReceipt: vi.fn(),
+  postReceiptToLedger: vi.fn(),
   fingerprint: vi.fn(),
 }));
 
@@ -25,6 +26,10 @@ vi.mock("@/lib/payment-provider", () => ({
 
 vi.mock("@/lib/zarinpal-payment-attempt", () => ({
   recordZarinpalVerifiedReceiptAtomically: mocks.recordReceipt,
+}));
+
+vi.mock("@/lib/finance/financial-source-posting", () => ({
+  postVerifiedZarinpalReceiptToLedger: mocks.postReceiptToLedger,
 }));
 
 vi.mock("@/lib/idempotency", () => ({
@@ -73,6 +78,7 @@ describe("Zarinpal callback browser-status trust boundary", () => {
     mocks.verify.mockResolvedValue({ success: true, refId: "provider-ref-1", amount: 125_000 });
     mocks.fingerprint.mockResolvedValue("sha256:" + "a".repeat(64));
     mocks.recordReceipt.mockResolvedValue({ receiptId: "receipt-1", alreadyRecorded: false });
+    mocks.postReceiptToLedger.mockResolvedValue({ ok: true, status: "POSTED", journalId: "journal-1" });
   });
 
   afterEach(() => {
@@ -88,6 +94,7 @@ describe("Zarinpal callback browser-status trust boundary", () => {
       attempt.orderId,
     );
     expect(mocks.recordReceipt).toHaveBeenCalledTimes(1);
+    expect(mocks.postReceiptToLedger).toHaveBeenCalledWith(expect.anything(), "receipt-1");
     expect(mocks.updateMany).not.toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ status: "CANCELLED", activeInvoiceId: null }),
@@ -188,6 +195,20 @@ describe("Zarinpal callback browser-status trust boundary", () => {
       orderId: "order-1",
       amountIrr: 125_000,
     }));
+    expect(mocks.postReceiptToLedger).toHaveBeenCalledWith(expect.anything(), "receipt-advance-1");
+  });
+
+  it("keeps a verified receipt under review when its ledger journal cannot be posted", async () => {
+    mocks.postReceiptToLedger.mockResolvedValue({ ok: false, code: "ACCOUNT_NOT_ALLOWED" });
+
+    const response = await GET(callback("OK"));
+
+    expectCallbackRedirect(response, "review_required");
+    expect(mocks.recordReceipt).toHaveBeenCalledTimes(1);
+    expect(mocks.postReceiptToLedger).toHaveBeenCalledWith(expect.anything(), "receipt-1");
+    // The provider receipt is durable and the attempt remains VERIFIED.
+    // A duplicate callback retries the idempotent journal posting operation.
+    expect(mocks.updateMany).toHaveBeenCalledTimes(2);
   });
 
   it("returns the persisted receipt without a second provider call on duplicate callbacks", async () => {
@@ -201,6 +222,7 @@ describe("Zarinpal callback browser-status trust boundary", () => {
     expectCallbackRedirect(response, "verified");
     expect(mocks.verify).not.toHaveBeenCalled();
     expect(mocks.recordReceipt).not.toHaveBeenCalled();
+    expect(mocks.postReceiptToLedger).toHaveBeenCalledWith(expect.anything(), "receipt-existing");
   });
 
   it("does not run a second verification while another callback owns the attempt", async () => {
