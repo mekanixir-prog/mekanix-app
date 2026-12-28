@@ -400,8 +400,23 @@ export function createD1PostingEnvelopeV2Adapter(db: D1Database): PostingEnvelop
         if (await readD1SourceConflict(db, input.sourceEventKey)) {
           return { status: "REJECTED", code: "SOURCE_EVENT_CONFLICT" };
         }
+        const proofCount = await db.prepare(
+          'SELECT COUNT(*) AS count FROM "FinancialPostingGuardRevision" WHERE ' + guardSql
+        ).bind(...proofValues).first<{ count: number }>();
+        if (Number(proofCount?.count ?? 0) !== input.guardProofs.length) {
+          return { status: "REJECTED", code: "GUARD_PROOF_STALE" };
+        }
+        const accountCount = await db.prepare(
+          'SELECT COUNT(*) AS count FROM "LedgerAccount" WHERE "status" = \'ACTIVE\' AND "code" IN (' + accountPlaceholders + ')'
+        ).bind(...codes).first<{ count: number }>();
+        if (Number(accountCount?.count ?? 0) !== codes.length) {
+          return { status: "REJECTED", code: "PERSISTED_INVARIANT_VIOLATION" };
+        }
         const message = d1ErrorText(error);
         if (/locked|busy|timeout|temporar/i.test(message)) return { status: "RETRYABLE_FAILURE" };
+        if (/LEDGER_REVERSAL_TARGET_NOT_POSTED|FOREIGN KEY constraint failed/i.test(message)) {
+          return { status: "REJECTED", code: "PERSISTED_INVARIANT_VIOLATION" };
+        }
         throw error;
       }
     },
