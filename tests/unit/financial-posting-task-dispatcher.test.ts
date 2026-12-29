@@ -265,6 +265,34 @@ describe("financial posting task dispatcher", () => {
     expect(getTask().state).toBe("POSTED");
   });
 
+  it("routes customer advance receipt tasks without an invoice to the receipt builder", async () => {
+    vi.mocked(postVerifiedZarinpalReceiptToLedger).mockResolvedValue({
+      ok: true,
+      status: "POSTED",
+      journalId: "journal-advance-receipt",
+    });
+    const task = makeTask({
+      sourceEventKey: "mekanix:verified-receipt:receipt-advance-1:v1",
+      sourceType: "PaymentReceipt",
+      sourceId: "receipt-advance-1",
+      eventType: "ZARINPAL_CUSTOMER_ADVANCE_RECEIPT",
+      invoiceId: null,
+    });
+    const journal = makeJournal({
+      id: "journal-advance-receipt",
+      sourceType: "PaymentReceipt",
+      sourceId: "receipt-advance-1",
+      eventType: "ZARINPAL_CUSTOMER_ADVANCE_RECEIPT",
+    });
+    const { db, getTask } = makeDb({ task, journal });
+
+    const summary = await dispatchFinancialPostingTasks(db, { now, limit: 1 });
+
+    expect(postVerifiedZarinpalReceiptToLedger).toHaveBeenCalledWith(db, "receipt-advance-1");
+    expect(summary.posted).toBe(1);
+    expect(getTask().state).toBe("POSTED");
+  });
+
   it("routes same-case advance application tasks to the matching ledger builder", async () => {
     vi.mocked(postCustomerAdvanceApplicationToLedger).mockResolvedValue({
       ok: true,
