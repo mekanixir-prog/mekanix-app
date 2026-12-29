@@ -1,4 +1,4 @@
-import type { PrismaClient } from "@prisma/client";
+import type { Prisma, PrismaClient } from "@prisma/client";
 import { isSafeStoredIrrAmount } from "@/lib/money/financial-read-mask";
 
 const MAX_IRR = Number.MAX_SAFE_INTEGER;
@@ -21,6 +21,7 @@ type D1Result = { meta?: { changes?: number } };
 type D1Statement = {
   bind: (...values: unknown[]) => D1Statement;
   first: <T = Record<string, unknown>>() => Promise<T | null>;
+  run: () => Promise<D1Result>;
 };
 export type RefundD1Database = {
   prepare: (sql: string) => D1Statement;
@@ -121,7 +122,7 @@ function validIdempotencyKey(key: string): boolean {
 }
 
 async function markPrismaReconciliation(
-  tx: Parameters<Parameters<PrismaClient["$transaction"]>[0]>[0],
+  tx: Prisma.TransactionClient,
   withdrawalId: string,
   reason: string,
   idempotencyKey?: string,
@@ -191,6 +192,7 @@ async function beginPrismaRefund(
           : { status: "CONFLICT" };
       }
       if (withdrawal.status === "REJECTED") {
+        if (withdrawal.refundIdempotencyKey !== input.idempotencyKey) return { status: "CONFLICT" };
         const refund = await tx.walletLedger.findFirst({
           where: { type: "REFUND", referenceType: "Withdrawal", referenceId: withdrawal.id },
         });
@@ -282,6 +284,7 @@ async function completePrismaRefund(
       if (!withdrawal) return { status: "CONFLICT" };
       if (withdrawal.status === "RECONCILIATION_NEEDED") return { status: "RECONCILIATION_NEEDED" };
       if (withdrawal.status === "REJECTED") {
+        if (withdrawal.refundIdempotencyKey !== input.idempotencyKey) return { status: "CONFLICT" };
         const refund = await tx.walletLedger.findFirst({
           where: { type: "REFUND", referenceType: "Withdrawal", referenceId: withdrawal.id },
         });
@@ -474,6 +477,7 @@ async function beginD1Refund(
       : { status: "CONFLICT" };
   }
   if (withdrawal.status === "REJECTED") {
+    if (withdrawal.refundIdempotencyKey !== input.idempotencyKey) return { status: "CONFLICT" };
     return validRefundLedger(withdrawal, refund, input.idempotencyKey)
       ? { status: "REJECTED", idempotent: true }
       : (await markD1Reconciliation(d1, withdrawal.id, "REJECTED_WITHOUT_MATCHING_REFUND_LEDGER", input.idempotencyKey),
@@ -520,6 +524,7 @@ async function completeD1Refund(
   const { withdrawal, wallet, debit, refund } = state;
   if (withdrawal.status === "RECONCILIATION_NEEDED") return { status: "RECONCILIATION_NEEDED" };
   if (withdrawal.status === "REJECTED") {
+    if (withdrawal.refundIdempotencyKey !== input.idempotencyKey) return { status: "CONFLICT" };
     return validRefundLedger(withdrawal, refund, input.idempotencyKey)
       ? { status: "REJECTED", idempotent: true }
       : (await markD1Reconciliation(d1, withdrawal.id, "REJECTED_WITHOUT_MATCHING_REFUND_LEDGER", input.idempotencyKey),
