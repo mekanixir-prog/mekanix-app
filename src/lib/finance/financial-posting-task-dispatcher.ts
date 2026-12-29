@@ -10,7 +10,7 @@ import {
 const LEASE_MS = 5 * 60 * 1000;
 const MAX_ATTEMPTS = 8;
 const MAX_RETRY_DELAY_MS = 6 * 60 * 60 * 1000;
-const NOT_READY_DELAY_MS = 60 * 1000;
+const NOT_READY_DELAY_MS = 15 * 60 * 1000;
 
 type TaskOutcome = "posted" | "retried" | "dead" | "waiting" | "lease_lost";
 
