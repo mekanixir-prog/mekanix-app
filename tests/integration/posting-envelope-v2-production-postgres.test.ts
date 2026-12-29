@@ -27,6 +27,7 @@ async function makeFixture() {
   const sourceId = "source:" + suffix;
   const sourceVersion = "snapshot:" + suffix + ":v1";
   const eventType = "TEST_LEDGER_POSTING_" + suffix.slice(0, 8);
+  const outboxEventType = "TEST_POSTED_" + suffix.slice(0, 8);
   const debitCode = "TEST_DEBIT_" + suffix.slice(0, 20);
   const creditCode = "TEST_CREDIT_" + suffix.slice(0, 20);
   await prisma.ledgerAccount.createMany({
@@ -56,8 +57,8 @@ async function makeFixture() {
     },
     outbox: [
       {
-        eventKey: deriveOutboxEventKeyV2(derivePostingKeyV2(sourceEventKey), 0, "TEST_POSTED", 1),
-        eventType: "TEST_POSTED",
+        eventKey: deriveOutboxEventKeyV2(derivePostingKeyV2(sourceEventKey), 0, outboxEventType, 1),
+        eventType: outboxEventType,
         eventSchemaVersion: 1,
         aggregateType: "TestSource",
         aggregateId: sourceId,
