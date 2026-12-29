@@ -409,9 +409,17 @@ async function buildInvoiceGrossSettlementSource(db: PrismaClient, invoiceId: st
   const issuanceKey = "mekanix:invoice-issued:" + invoice.id + ":v1";
   const issuance = await db.ledgerJournal.findUnique({
     where: { sourceEventKey: issuanceKey },
-    select: { id: true, status: true, eventType: true, sourceId: true },
+    select: { id: true, status: true, eventType: true, sourceId: true, debitTotalIrr: true, creditTotalIrr: true, currency: true },
   });
-  if (!issuance || issuance.status !== "POSTED" || issuance.eventType !== "INVOICE_ISSUED_GROSS" || issuance.sourceId !== invoice.id) return null;
+  if (
+    !issuance ||
+    issuance.status !== "POSTED" ||
+    issuance.eventType !== "INVOICE_ISSUED_GROSS" ||
+    issuance.sourceId !== invoice.id ||
+    issuance.currency !== "IRR" ||
+    positiveSafeIrr(issuance.debitTotalIrr) !== financial.totalIrr ||
+    positiveSafeIrr(issuance.creditTotalIrr) !== financial.totalIrr
+  ) return null;
   if (dueSnapshot.amountDueIrr !== 0) return null;
 
   const snapshot = {
@@ -446,16 +454,22 @@ async function hasPostedJournal(
   sourceEventKey: string,
   expectedEventType: string,
   expectedSourceId: string,
+  expectedAmountIrr?: string,
 ): Promise<boolean> {
   const journal = await db.ledgerJournal.findUnique({
     where: { sourceEventKey },
-    select: { id: true, status: true, eventType: true, sourceId: true },
+    select: { id: true, status: true, eventType: true, sourceId: true, debitTotalIrr: true, creditTotalIrr: true, currency: true },
   });
-  return Boolean(
-    journal &&
-    journal.status === "POSTED" &&
-    journal.eventType === expectedEventType &&
-    journal.sourceId === expectedSourceId
+  if (
+    !journal ||
+    journal.status !== "POSTED" ||
+    journal.eventType !== expectedEventType ||
+    journal.sourceId !== expectedSourceId ||
+    journal.currency !== "IRR"
+  ) return false;
+  return expectedAmountIrr === undefined || (
+    positiveSafeIrr(journal.debitTotalIrr) === expectedAmountIrr &&
+    positiveSafeIrr(journal.creditTotalIrr) === expectedAmountIrr
   );
 }
 
@@ -501,11 +515,17 @@ async function buildReceiptSource(db: PrismaClient, receiptId: string) {
       positiveSafeIrr(application.amountIrr) !== amountIrr
     ) return null;
 
-    if (!await hasPostedJournal(
+    const invoiceSource = await db.invoice.findUnique({
+      where: { id: receipt.invoiceId },
+      select: { total: true },
+    });
+    const invoiceGrossIrr = positiveSafeIrr(invoiceSource?.total);
+    if (!invoiceGrossIrr || !await hasPostedJournal(
       db,
       "mekanix:invoice-issued:" + receipt.invoiceId + ":v1",
       "INVOICE_ISSUED_GROSS",
       receipt.invoiceId,
+      invoiceGrossIrr,
     )) return null;
 
     const snapshot = {
@@ -648,6 +668,7 @@ async function buildAdvanceApplicationSource(db: PrismaClient, applicationId: st
     "mekanix:verified-receipt:" + receipt.id + ":v1",
     "ZARINPAL_CUSTOMER_ADVANCE_RECEIPT",
     receipt.id,
+    receiptAmountIrr,
   )) return null;
 
   const snapshot = {
@@ -746,36 +767,51 @@ export type InvoiceGrossSettlementResult =
 async function areInvoiceSourceJournalsPosted(db: PrismaClient, invoiceId: string): Promise<boolean> {
   const paymentApplications = await db.invoicePaymentApplication.findMany({
     where: { invoiceId },
-    select: { receiptId: true },
+    select: { receiptId: true, receipt: { select: { amountIrr: true } } },
   });
   for (const application of paymentApplications) {
-    if (!await hasPostedJournal(
-      db,
-      "mekanix:verified-receipt:" + application.receiptId + ":v1",
-      "ZARINPAL_INVOICE_RECEIPT",
-      application.receiptId,
-    )) return false;
+    const receiptAmountIrr = positiveSafeIrr(application.receipt?.amountIrr);
+    if (
+      !receiptAmountIrr ||
+      !await hasPostedJournal(
+        db,
+        "mekanix:verified-receipt:" + application.receiptId + ":v1",
+        "ZARINPAL_INVOICE_RECEIPT",
+        application.receiptId,
+        receiptAmountIrr,
+      )
+    ) return false;
   }
 
   const advanceApplications = await db.advanceApplication.findMany({
     where: { invoiceId },
-    select: { id: true, advance: { select: { receiptId: true } } },
+    select: {
+      id: true,
+      amountIrr: true,
+      advance: { select: { receiptId: true, receipt: { select: { amountIrr: true } } } },
+    },
   });
   for (const application of advanceApplications) {
     const advanceReceiptId = application.advance?.receiptId;
+    const advanceReceiptAmountIrr = positiveSafeIrr(application.advance?.receipt?.amountIrr);
+    const applicationAmountIrr = positiveSafeIrr(application.amountIrr);
     if (
       !advanceReceiptId ||
+      !advanceReceiptAmountIrr ||
+      !applicationAmountIrr ||
       !await hasPostedJournal(
         db,
         "mekanix:verified-receipt:" + advanceReceiptId + ":v1",
         "ZARINPAL_CUSTOMER_ADVANCE_RECEIPT",
         advanceReceiptId,
+        advanceReceiptAmountIrr,
       ) ||
       !await hasPostedJournal(
         db,
         "mekanix:advance-application:" + application.id + ":v1",
         "CUSTOMER_ADVANCE_APPLIED",
         application.id,
+        applicationAmountIrr,
       )
     ) return false;
   }
@@ -804,9 +840,17 @@ export async function postInvoiceGrossSettlementToLedger(
   if (dueSnapshot.amountDueIrr !== 0) return { ok: true, status: "NOT_READY" };
   const issuance = await db.ledgerJournal.findUnique({
     where: { sourceEventKey: "mekanix:invoice-issued:" + invoiceId + ":v1" },
-    select: { id: true, status: true, eventType: true, sourceId: true },
+    select: { id: true, status: true, eventType: true, sourceId: true, debitTotalIrr: true, creditTotalIrr: true, currency: true },
   });
-  if (!issuance || issuance.status !== "POSTED" || issuance.eventType !== "INVOICE_ISSUED_GROSS" || issuance.sourceId !== invoiceId) {
+  if (
+    !issuance ||
+    issuance.status !== "POSTED" ||
+    issuance.eventType !== "INVOICE_ISSUED_GROSS" ||
+    issuance.sourceId !== invoiceId ||
+    issuance.currency !== "IRR" ||
+    positiveSafeIrr(issuance.debitTotalIrr) !== loaded.financial.totalIrr ||
+    positiveSafeIrr(issuance.creditTotalIrr) !== loaded.financial.totalIrr
+  ) {
     return { ok: false, code: "INVOICE_ISSUANCE_POSTING_PENDING" };
   }
   if (!await areInvoiceSourceJournalsPosted(db, invoiceId)) {
