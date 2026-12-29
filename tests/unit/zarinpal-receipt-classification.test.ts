@@ -198,7 +198,19 @@ describe("verified Zarinpal receipt classification", () => {
     expect(tx.billingCase.updateMany).toHaveBeenCalledTimes(1);
     expect(tx.paymentAttempt.updateMany).not.toHaveBeenCalled();
     expect(tx.paymentReceipt.create).not.toHaveBeenCalled();
-    expect(tx.financialPostingTask.upsert).not.toHaveBeenCalled();
+    expect(tx.financialPostingTask.upsert).toHaveBeenCalledWith({
+      where: { sourceEventKey: "mekanix:verified-receipt:receipt-1:v1" },
+      create: expect.objectContaining({
+        sourceType: "PaymentReceipt",
+        sourceId: "receipt-1",
+        eventType: "ZARINPAL_INVOICE_RECEIPT",
+        billingCaseId: "billing-case-1",
+        invoiceId: "invoice-1",
+        amountIrr: BigInt(125_000),
+        state: "PENDING",
+      }),
+      update: { updatedAt: verifiedInput.verifiedAt },
+    });
   });
 
   it("uses the D1 atomic batch for both classification paths and their assertion", async () => {
