@@ -296,7 +296,6 @@ async function applyWithD1(
     const sequence = (advance.applications?.length ?? 0) + 1;
     const idempotencyKey = applicationKey(advance.id, invoiceId, sequence);
     const applicationId = crypto.randomUUID();
-    const sourceEventKey = "mekanix:advance-application:" + applicationId + ":v1";
     const insert = d1.prepare(
       'INSERT INTO "AdvanceApplication" ("id", "advanceId", "invoiceId", "amountIrr", "idempotencyKey", "createdAt") ' +
       'SELECT ?, ca."id", i."id", ?, ?, ? ' +
