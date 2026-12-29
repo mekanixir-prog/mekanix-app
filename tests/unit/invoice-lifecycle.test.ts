@@ -36,6 +36,10 @@ vi.mock("@/lib/job-status-atomic", async (importOriginal) => {
     transitionJobStatusAtomically: mocks.transition,
   };
 });
+vi.mock("@/lib/finance/financial-source-posting", () => ({
+  postInvoiceIssuedToLedger: vi.fn(async () => ({ ok: true, status: "POSTED", journalId: "invoice-journal" })),
+}));
+
 vi.mock("@/lib/db-access", () => ({
   getDbForLib: vi.fn(async () => ({
     $transaction: mocks.transaction,
