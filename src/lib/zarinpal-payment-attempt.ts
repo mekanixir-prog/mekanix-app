@@ -252,7 +252,8 @@ export async function recordZarinpalVerifiedReceiptAtomically(
       attempt.providerAuthority !== input.authority ||
       Number(attempt.amountIrr) !== input.amountIrr ||
       attempt.currency !== "IRR" ||
-      attempt.financialUnitStatus !== "VERIFIED_IRR"
+      attempt.financialUnitStatus !== "VERIFIED_IRR" ||
+      (attempt.status === "VERIFIED" && attempt.verificationEvidenceHash !== input.verificationEvidenceHash)
     ) {
       throw new Error("Persisted payment attempt does not match verified Zarinpal response");
     }
