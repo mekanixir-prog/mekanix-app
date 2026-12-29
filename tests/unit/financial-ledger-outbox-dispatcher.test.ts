@@ -20,13 +20,16 @@ function makeEvent(overrides: Record<string, unknown> = {}) {
   };
   const payloadCanonical = JSON.stringify(payload);
   const payloadDigest = createHash("sha256").update(payloadCanonical, "utf8").digest("hex");
+  const postingKey = derivePostingKeyV2(payload.sourceEventKey);
+  const eventType = "LEDGER_JOURNAL_POSTED";
+  const eventSchemaVersion = 1;
   return {
     id: "outbox-1",
-    eventKey: "ledger-outbox-event-1",
+    eventKey: deriveOutboxEventKeyV2(postingKey, 0, eventType, eventSchemaVersion),
     journalId: "journal-1",
     eventOrdinal: 0,
-    eventType: "LEDGER_JOURNAL_POSTED",
-    eventSchemaVersion: 1,
+    eventType,
+    eventSchemaVersion,
     aggregateType: "BillingCase",
     aggregateId: "billing-case-1",
     payloadCanonical,
@@ -47,6 +50,7 @@ function makeEvent(overrides: Record<string, unknown> = {}) {
       sourceType: "Invoice",
       sourceId: "invoice-1",
       sourceEventKey: "mekanix:invoice-issued:invoice-1:v1",
+      postingKey,
       currency: "IRR",
       financialUnitStatus: "VERIFIED_IRR",
       debitTotalIrr: BigInt(210000),
