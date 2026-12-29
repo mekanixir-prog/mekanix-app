@@ -36,6 +36,7 @@ async function ensureVerifiedReceiptClassification(
     receipt.providerReceiptId !== providerReferenceId ||
     Number(receipt.amountIrr) !== amountIrr ||
     receipt.currency !== "IRR" ||
+    receipt.financialUnitStatus !== "VERIFIED_IRR" ||
     receipt.customerId !== attempt.billingCase.customerId ||
     receipt.billingCaseId !== attempt.billingCaseId
   ) {
@@ -133,8 +134,8 @@ export async function recordZarinpalVerifiedReceiptAtomically(
     );
 
     const insertReceipt = d1.prepare(
-      'INSERT INTO "PaymentReceipt" ("id", "customerId", "billingCaseId", "invoiceId", "gatewayLogId", "paymentAttemptId", "purpose", "provider", "providerReceiptId", "sourceEventKey", "amountIrr", "currency", "verificationEvidenceHash", "verifiedAt", "createdAt") ' +
-      'SELECT ?, bc."customerId", a."billingCaseId", a."invoiceId", NULL, a."id", a."purpose", a."provider", ?, ?, a."amountIrr", \'IRR\', ?, ?, ? ' +
+      'INSERT INTO "PaymentReceipt" ("id", "customerId", "billingCaseId", "invoiceId", "gatewayLogId", "paymentAttemptId", "purpose", "provider", "providerReceiptId", "sourceEventKey", "amountIrr", "currency", "financialUnitStatus", "verificationEvidenceHash", "verifiedAt", "createdAt") ' +
+      'SELECT ?, bc."customerId", a."billingCaseId", a."invoiceId", NULL, a."id", a."purpose", a."provider", ?, ?, a."amountIrr", \'IRR\', \'VERIFIED_IRR\', ?, ?, ? ' +
       'FROM "PaymentAttempt" a JOIN "BillingCase" bc ON bc."id" = a."billingCaseId" ' +
       'WHERE a."orderId" = ? AND a."provider" = \'ZARINPAL\' AND a."providerAuthority" = ? AND a."status" = \'VERIFIED\' AND a."providerReferenceId" = ? AND a."amountIrr" = ? ' +
       'ON CONFLICT("paymentAttemptId") DO NOTHING'
@@ -149,7 +150,7 @@ export async function recordZarinpalVerifiedReceiptAtomically(
       'SELECT 1 FROM "PaymentAttempt" a JOIN "PaymentReceipt" r ON r."paymentAttemptId" = a."id" ' +
       'WHERE a."orderId" = ? AND a."provider" = \'ZARINPAL\' AND a."providerAuthority" = ? AND a."status" = \'VERIFIED\' ' +
       'AND a."providerReferenceId" = ? AND a."amountIrr" = ? AND r."provider" = \'ZARINPAL\' AND r."providerReceiptId" = ? ' +
-      'AND r."amountIrr" = a."amountIrr" AND r."currency" = \'IRR\' AND r."verificationEvidenceHash" = ?' +
+      'AND r."amountIrr" = a."amountIrr" AND r."currency" = \'IRR\' AND r."financialUnitStatus" = \'VERIFIED_IRR\' AND r."verificationEvidenceHash" = ?' +
       ') THEN 1 ELSE json_extract(\'not-json\', \'$\') END'
     ).bind(
       input.orderId, input.authority, input.providerReferenceId, input.amountIrr,
@@ -323,6 +324,7 @@ export async function recordZarinpalVerifiedReceiptAtomically(
         sourceEventKey: `zarinpal:${input.providerReferenceId}`,
         amountIrr: BigInt(input.amountIrr),
         currency: "IRR",
+        financialUnitStatus: "VERIFIED_IRR",
         verificationEvidenceHash: input.verificationEvidenceHash,
         verifiedAt: input.verifiedAt,
       },
