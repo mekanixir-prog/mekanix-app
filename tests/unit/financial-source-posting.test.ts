@@ -308,6 +308,20 @@ describe("financial source posting builders", () => {
     expect(adapter.post).not.toHaveBeenCalled();
   });
 
+  it("fails closed when a trusted event registry row has not been provisioned", async () => {
+    const receipt = makeReceipt("INVOICE_PAYMENT");
+    const { db, revisions } = makeDb();
+    db.paymentReceipt.findUnique.mockResolvedValue(receipt);
+    revisions.delete("EVENT_TYPE:ZARINPAL_INVOICE_RECEIPT:PaymentReceipt");
+    const adapter = makeAdapter();
+
+    const result = await postVerifiedZarinpalReceiptToLedger(db, receipt.id, adapter);
+
+    expect(result).toEqual({ ok: false, code: "EVENT_TYPE_NOT_ALLOWED" });
+    expect(db.financialPostingGuardRevision.create).not.toHaveBeenCalled();
+    expect(adapter.post).not.toHaveBeenCalled();
+  });
+
   it("does not reactivate a suspended event registry revision", async () => {
     const receipt = makeReceipt("INVOICE_PAYMENT");
     const { db, revisions } = makeDb();
