@@ -152,7 +152,7 @@ describe("financial posting task dispatcher", () => {
     vi.mocked(postInvoiceGrossSettlementToLedger).mockResolvedValue({
       ok: true,
       status: "NOT_READY",
-""    });
+    });
     const task = makeTask({
       sourceEventKey: "mekanix:invoice-gross-settled:invoice-1:v1",
       eventType: "INVOICE_GROSS_SETTLED",
