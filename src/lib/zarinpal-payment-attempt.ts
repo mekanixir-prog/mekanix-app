@@ -29,6 +29,7 @@ async function ensureVerifiedReceiptClassification(
   receipt: any,
   providerReferenceId: string,
   amountIrr: number,
+  verificationEvidenceHash: string,
   createdAt: Date,
 ): Promise<void> {
   const expectedVerifiedAt = attempt.verifiedAt ?? createdAt;
@@ -38,6 +39,7 @@ async function ensureVerifiedReceiptClassification(
     receipt.provider !== "ZARINPAL" ||
     receipt.providerReceiptId !== providerReferenceId ||
     receipt.sourceEventKey !== "zarinpal:" + providerReferenceId ||
+    receipt.verificationEvidenceHash !== verificationEvidenceHash ||
     Number(receipt.amountIrr) !== amountIrr ||
     receipt.currency !== "IRR" ||
     receipt.customerId !== attempt.billingCase.customerId ||
@@ -277,7 +279,7 @@ export async function recordZarinpalVerifiedReceiptAtomically(
       ) {
         throw new Error("Duplicate Zarinpal callback conflicts with the recorded receipt");
       }
-      await ensureVerifiedReceiptClassification(tx, attempt, existing, input.providerReferenceId, input.amountIrr, input.verifiedAt);
+      await ensureVerifiedReceiptClassification(tx, attempt, existing, input.providerReferenceId, input.amountIrr, input.verificationEvidenceHash, input.verifiedAt);
       const eventType = attempt.purpose === "INVOICE_PAYMENT"
         ? "ZARINPAL_INVOICE_RECEIPT"
         : "ZARINPAL_CUSTOMER_ADVANCE_RECEIPT";
@@ -339,7 +341,7 @@ export async function recordZarinpalVerifiedReceiptAtomically(
         verifiedAt: input.verifiedAt,
       },
     });
-    await ensureVerifiedReceiptClassification(tx, attempt, receipt, input.providerReferenceId, input.amountIrr, input.verifiedAt);
+    await ensureVerifiedReceiptClassification(tx, attempt, receipt, input.providerReferenceId, input.amountIrr, input.verificationEvidenceHash, input.verifiedAt);
     const eventType = attempt.purpose === "INVOICE_PAYMENT"
       ? "ZARINPAL_INVOICE_RECEIPT"
       : "ZARINPAL_CUSTOMER_ADVANCE_RECEIPT";
