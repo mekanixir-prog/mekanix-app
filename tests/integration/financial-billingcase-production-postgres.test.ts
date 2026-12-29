@@ -134,6 +134,21 @@ describe.skipIf(!isPostgres)("production BillingCase services on PostgreSQL", ()
   });
   afterAll(async () => { await prisma.$disconnect(); });
 
+  it("locks issued invoice financial fields while allowing operational status changes", async () => {
+    await expect(
+      prisma.invoice.update({
+        where: { id: owned.invoice },
+        data: { total: BigInt(100_001) },
+      }),
+    ).rejects.toThrow("INVOICE_FINANCIAL_SNAPSHOT_IMMUTABLE");
+
+    const statusUpdate = await prisma.invoice.update({
+      where: { id: owned.invoice },
+      data: { status: "PAID" },
+    });
+    expect(statusUpdate.status).toBe("PAID");
+  });
+
   it("applies a verified same-case advance through the production service and reserves only the remaining IRR due", async () => {
     const advanceAttempt = await seedAttempt({ purpose: "CUSTOMER_ADVANCE", amountIrr: 30_000 });
     await verifyAttempt(advanceAttempt);
