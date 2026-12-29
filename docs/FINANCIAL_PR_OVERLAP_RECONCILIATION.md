@@ -1,8 +1,10 @@
 # Financial PR Overlap Reconciliation
 
-**Working branch:** `feat/financial-billing-case-phase-c`  
-**Review PR:** #292 (Draft, targets `main`; financial/security integration candidate)  
-**Purpose:** Record which previously overlapping PR changes coexist in the current integrated tree, distinguish file overlap from semantic conflict, and track the actual correction.
+**Current financial working branch:** `feat/financial-source-posting-task-queue-rebased`  
+**Current review candidate:** PR #309 (Draft; stacked on gross-first PR #306)  
+**Baseline integration PR:** #292 (Draft; targets `main`)  
+**Last reviewed:** 2026-12-29  
+**Purpose:** Record the financial PR stack, overlap resolution and superseded candidates. For current implementation/release status, see `docs/FINANCIAL_LEDGER_IMPLEMENTATION_STATUS.md`.
 
 ## 1. PR topology
 
