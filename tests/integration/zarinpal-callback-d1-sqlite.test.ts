@@ -13,6 +13,10 @@ type BoundStatement = { sql: string; values: unknown[] };
 function makeD1Database() {
   const sqlite = new DatabaseSync(":memory:");
   sqlite.exec(`
+    CREATE TABLE "Customer" (
+      "id" TEXT PRIMARY KEY,
+      "userId" TEXT NOT NULL UNIQUE
+    );
     CREATE TABLE "BillingCase" (
       "id" TEXT PRIMARY KEY,
       "customerId" TEXT NOT NULL,
@@ -36,7 +40,8 @@ function makeD1Database() {
       "billingCaseId" TEXT NOT NULL,
       "invoiceId" TEXT,
       "purpose" TEXT NOT NULL,
-      "activeInvoiceId" TEXT UNIQUE
+      "activeInvoiceId" TEXT UNIQUE,
+      "payerUserId" TEXT NOT NULL
     );
     CREATE TABLE "PaymentReceipt" (
       "id" TEXT PRIMARY KEY,
@@ -142,19 +147,21 @@ const input = {
 function seedAttempt(
   sqlite: DatabaseSync,
   purpose: "INVOICE_PAYMENT" | "CUSTOMER_ADVANCE" = "INVOICE_PAYMENT",
+  payerUserId = "user-1",
 ) {
+  sqlite.prepare('INSERT INTO "Customer" VALUES (?,?)').run("customer-1", "user-1");
   sqlite.prepare('INSERT INTO "BillingCase" VALUES (?,?,?,?)').run(
     "billing-case-1", "customer-1", purpose === "INVOICE_PAYMENT" ? "invoice-1" : null,
     "2026-12-27T08:00:00.000Z",
   );
   sqlite.prepare(
-    'INSERT INTO "PaymentAttempt" VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
+    'INSERT INTO "PaymentAttempt" VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
   ).run(
     "attempt-1", input.orderId, "ZARINPAL", input.authority, null,
     input.amountIrr, "IRR", "VERIFIED_IRR", "VERIFYING", null, null, null,
     "2026-12-27T08:30:00.000Z", "billing-case-1",
     purpose === "INVOICE_PAYMENT" ? "invoice-1" : null,
-    purpose, purpose === "INVOICE_PAYMENT" ? "invoice-1" : null,
+    purpose, purpose === "INVOICE_PAYMENT" ? "invoice-1" : null, payerUserId,
   );
 }
 
@@ -184,6 +191,19 @@ describe("D1 verified callback and BillingCase serialization", () => {
       .toEqual({ invoiceId: "invoice-1", amountIrr: 125_000, purpose: "INVOICE_PAYMENT" });
     expect(sqlite.prepare('SELECT "invoiceId","amountIrr" FROM "InvoicePaymentApplication"').get())
       .toEqual({ invoiceId: "invoice-1", amountIrr: 125_000 });
+  });
+
+  it("rejects a verified callback when the attempt payer differs from the BillingCase customer", async () => {
+    const created = makeD1Database();
+    sqlite = created.sqlite;
+    seedAttempt(sqlite, "INVOICE_PAYMENT", "other-user");
+    mockGetD1Binding.mockResolvedValue(created.d1);
+
+    await expect(recordZarinpalVerifiedReceiptAtomically({} as never, input))
+      .rejects.toThrow();
+    expect(sqlite.prepare('SELECT COUNT(*) AS count FROM "PaymentReceipt"').get()).toEqual({ count: 0 });
+    expect(sqlite.prepare('SELECT "status" FROM "PaymentAttempt" WHERE "id" = ?').get("attempt-1"))
+      .toEqual({ status: "VERIFYING" });
   });
 
   it("classifies a pre-invoice advance receipt without linking it to an invoice", async () => {
