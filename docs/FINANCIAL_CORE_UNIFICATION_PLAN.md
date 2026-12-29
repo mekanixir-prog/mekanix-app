@@ -269,7 +269,7 @@ This consumer is audit-only. It does not perform payout, refund, provider settle
 
 ## 10. Automatic source-to-ledger recovery — 2026-12-29
 
-The child candidate `feat/financial-source-posting-task-queue` adds a durable task record in the same transaction as each new source event:
+PR #309 (`feat/financial-source-posting-task-queue-rebased`) adds a durable task record in the same transaction as each new source event:
 
 - Invoice issuance enqueues the issue journal and full-gross settlement task.
 - Server-verified Zarinpal invoice/advance receipts enqueue their corresponding clearing task.
@@ -279,4 +279,4 @@ The child candidate `feat/financial-source-posting-task-queue` adds a durable ta
 - The dispatcher verifies the posted journal's source identity, event type, IRR currency and exact balanced amount before acknowledging the task. The Outbox dispatcher then handles the journal event.
 - Leases, retry, dead-letter and idempotent replay cover process crashes between source commit, journal commit and task acknowledgement.
 
-This closes automatic recovery for newly created invoices, verified receipts and advance applications once the migrations and Worker are deployed. It does not backfill legacy source rows. Refunds/cancellations, approved allocation policy, historical reconciliation and external Sandbox verification remain separate release gates.
+This closes automatic recovery for newly created invoices, verified receipts and advance applications once the migrations and Worker are deployed. It does not backfill legacy source rows. Refunds/cancellations, approved allocation policy, historical reconciliation and external Sandbox verification remain separate release gates. PR #309 is Draft and has not been merged or deployed.
