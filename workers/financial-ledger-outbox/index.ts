@@ -10,6 +10,7 @@ async function dispatch(env: Env, now: Date): Promise<void> {
   if (
     typeof env.APP_BASE_URL !== "string" ||
     !/^https:\/\//.test(env.APP_BASE_URL) ||
+    new URL(env.APP_BASE_URL).hostname.endsWith(".invalid") ||
     typeof env.DISPATCH_SECRET !== "string" ||
     env.DISPATCH_SECRET.length < 32
   ) {
@@ -44,7 +45,19 @@ const worker = {
       console.error("[financial-ledger-outbox] failed", { code });
     }));
   },
-  fetch() {
+  fetch(request: Request, env: Env) {
+    const url = new URL(request.url);
+    if (request.method === "GET" && url.pathname === "/health") {
+      return Response.json({
+        ok: true,
+        configured: Boolean(
+          env.APP_BASE_URL &&
+          !new URL(env.APP_BASE_URL).hostname.endsWith(".invalid") &&
+          env.DISPATCH_SECRET &&
+          env.DISPATCH_SECRET.length >= 32
+        ),
+      });
+    }
     return new Response("Not Found", { status: 404 });
   },
 };
