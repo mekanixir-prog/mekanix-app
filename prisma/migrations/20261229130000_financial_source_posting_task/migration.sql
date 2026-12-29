@@ -45,6 +45,8 @@ WHEN OLD."sourceEventKey" IS NOT NEW."sourceEventKey"
   OR OLD."billingCaseId" IS NOT NEW."billingCaseId"
   OR OLD."invoiceId" IS NOT NEW."invoiceId"
   OR OLD."amountIrr" IS NOT NEW."amountIrr"
+  OR (OLD."state" = 'POSTED' AND NEW."state" <> 'POSTED')
+  OR (OLD."postedJournalId" IS NOT NULL AND OLD."postedJournalId" IS NOT NEW."postedJournalId")
 BEGIN
   SELECT RAISE(ABORT, 'FINANCIAL_POSTING_TASK_IDENTITY_IMMUTABLE');
 END;
