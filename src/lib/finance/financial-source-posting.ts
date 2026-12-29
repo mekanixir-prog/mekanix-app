@@ -743,6 +743,45 @@ export type InvoiceGrossSettlementResult =
   | { ok: true; status: "POSTED" | "REPLAYED"; journalId: string }
   | { ok: false; code: string };
 
+async function areInvoiceSourceJournalsPosted(db: PrismaClient, invoiceId: string): Promise<boolean> {
+  const paymentApplications = await db.invoicePaymentApplication.findMany({
+    where: { invoiceId },
+    select: { receiptId: true },
+  });
+  for (const application of paymentApplications) {
+    if (!await hasPostedJournal(
+      db,
+      "mekanix:verified-receipt:" + application.receiptId + ":v1",
+      "ZARINPAL_INVOICE_RECEIPT",
+      application.receiptId,
+    )) return false;
+  }
+
+  const advanceApplications = await db.advanceApplication.findMany({
+    where: { invoiceId },
+    select: { id: true, advance: { select: { receiptId: true } } },
+  });
+  for (const application of advanceApplications) {
+    const advanceReceiptId = application.advance?.receiptId;
+    if (
+      !advanceReceiptId ||
+      !await hasPostedJournal(
+        db,
+        "mekanix:verified-receipt:" + advanceReceiptId + ":v1",
+        "ZARINPAL_CUSTOMER_ADVANCE_RECEIPT",
+        advanceReceiptId,
+      ) ||
+      !await hasPostedJournal(
+        db,
+        "mekanix:advance-application:" + application.id + ":v1",
+        "CUSTOMER_ADVANCE_APPLIED",
+        application.id,
+      )
+    ) return false;
+  }
+  return true;
+}
+
 /**
  * Moves the full invoice gross into settlement clearing exactly once, and only
  * after verified invoice payments plus same-case advance applications fully
@@ -769,6 +808,9 @@ export async function postInvoiceGrossSettlementToLedger(
   });
   if (!issuance || issuance.status !== "POSTED" || issuance.eventType !== "INVOICE_ISSUED_GROSS" || issuance.sourceId !== invoiceId) {
     return { ok: false, code: "INVOICE_ISSUANCE_POSTING_PENDING" };
+  }
+  if (!await areInvoiceSourceJournalsPosted(db, invoiceId)) {
+    return { ok: false, code: "INVOICE_SOURCE_POSTINGS_PENDING" };
   }
   const source = await buildInvoiceGrossSettlementSource(db, invoiceId);
   if (!source) return { ok: false, code: "INVOICE_FINANCIAL_SNAPSHOT_INVALID" };
