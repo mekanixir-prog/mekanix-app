@@ -170,6 +170,33 @@ describe("financial ledger outbox dispatcher", () => {
     expect(getEvent().lastError).toBe("FINANCIAL_OUTBOX_PAYLOAD_DIGEST_MISMATCH");
   });
 
+  it("dead-letters a journal whose source identity or balanced IRR total disagrees with the event", async () => {
+    const badEvent = makeEvent({
+      journal: {
+        ...makeEvent().journal,
+        debitTotalIrr: BigInt(210000),
+        creditTotalIrr: BigInt(209999),
+      },
+    });
+    const { db, getEvent } = makeDb({ event: badEvent });
+
+    const summary = await dispatchLedgerOutboxBatch(db, { now, limit: 1 });
+
+    expect(summary.dead).toBe(1);
+    expect(getEvent().state).toBe("DEAD");
+    expect(getEvent().lastError).toBe("FINANCIAL_OUTBOX_JOURNAL_IDENTITY_MISMATCH");
+    expect(db.financialOutboxConsumerReceipt.create).not.toHaveBeenCalled();
+  });
+
+  it("rejects a receipt payload bound to the wrong invoice identity", () => {
+    const event = makeEvent();
+    const payload = JSON.parse(event.payloadCanonical);
+    payload.invoiceId = "invoice-other";
+    expect(() => parseFinancialOutboxPayload(JSON.stringify(payload))).toThrow(
+      "FINANCIAL_OUTBOX_SOURCE_BINDING_MISMATCH",
+    );
+  });
+
   it("releases a transiently failed delivery for bounded retry", async () => {
     const { db, getEvent } = makeDb({ failDeliveryUpdate: true });
 
