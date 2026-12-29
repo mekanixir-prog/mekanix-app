@@ -53,6 +53,7 @@ function assertVerifiedReceipt(
     invoiceId: string | null;
     billingCaseId: string;
     customerId: string;
+    payerUserId: string;
   },
 ): bigint {
   if (
@@ -83,6 +84,7 @@ function assertVerifiedReceipt(
     attempt.status !== "VERIFIED" ||
     attempt.provider !== receipt.provider ||
     attempt.provider !== "ZARINPAL" ||
+    attempt.payerUserId !== expected.payerUserId ||
     typeof attempt.orderId !== "string" ||
     !attempt.orderId.trim() ||
     attempt.purpose !== expected.purpose ||
@@ -119,6 +121,7 @@ export async function getInvoiceAmountDueSnapshot(
     include: {
       billingCase: {
         include: {
+          customer: { select: { userId: true } },
           customerAdvances: {
             include: {
               receipt: { include: { paymentAttempt: true } },
@@ -150,7 +153,8 @@ export async function getInvoiceAmountDueSnapshot(
     !invoice.billingCase ||
     invoice.billingCase.invoiceId !== invoice.id ||
     !invoice.billingCase.id ||
-    !invoice.billingCase.customerId
+    !invoice.billingCase.customerId ||
+    !invoice.billingCase.customer?.userId
   ) {
     throw new InvoiceAmountDueError("INVOICE_BILLING_CASE_MISSING");
   }
@@ -161,6 +165,7 @@ export async function getInvoiceAmountDueSnapshot(
   const gross = amount(invoice.total, true);
   const billingCaseId = invoice.billingCase.id as string;
   const customerId = invoice.billingCase.customerId as string;
+  const payerUserId = invoice.billingCase.customer.userId as string;
 
   const applicationsByReceipt = new Map<string, bigint>();
   let paymentApplicationsTotal = BigInt(0);
@@ -170,6 +175,7 @@ export async function getInvoiceAmountDueSnapshot(
       invoiceId: invoice.id,
       billingCaseId,
       customerId,
+      payerUserId,
     });
     const applied = amount(application.amountIrr, true);
     const previous = applicationsByReceipt.get(application.receiptId) ?? BigInt(0);
@@ -191,6 +197,7 @@ export async function getInvoiceAmountDueSnapshot(
       invoiceId: invoice.id,
       billingCaseId,
       customerId,
+      payerUserId,
     });
     if (applicationsByReceipt.get(receipt.id) !== verifiedAmount) {
       throw new InvoiceAmountDueError("FINANCIAL_EVIDENCE_MISMATCH");
@@ -217,6 +224,7 @@ export async function getInvoiceAmountDueSnapshot(
       invoiceId: null,
       billingCaseId,
       customerId,
+      payerUserId,
     });
     if (application.invoiceId !== invoice.id) {
       throw new InvoiceAmountDueError("FINANCIAL_EVIDENCE_MISMATCH");
