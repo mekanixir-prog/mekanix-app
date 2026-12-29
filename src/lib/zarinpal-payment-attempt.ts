@@ -160,11 +160,13 @@ export async function recordZarinpalVerifiedReceiptAtomically(
     const assertReceipt = d1.prepare(
       'SELECT CASE WHEN EXISTS (' +
       'SELECT 1 FROM "PaymentAttempt" a JOIN "BillingCase" bc ON bc."id" = a."billingCaseId" ' +
+      'JOIN "Customer" c ON c."id" = bc."customerId" ' +
       'JOIN "PaymentReceipt" r ON r."paymentAttemptId" = a."id" ' +
       'WHERE a."orderId" = ? AND a."provider" = \'ZARINPAL\' AND a."providerAuthority" = ? AND a."status" = \'VERIFIED\' ' +
       'AND a."providerReferenceId" = ? AND a."amountIrr" = ? AND r."provider" = \'ZARINPAL\' AND r."providerReceiptId" = ? ' +
       'AND r."paymentAttemptId" = a."id" AND r."purpose" = a."purpose" AND r."invoiceId" IS a."invoiceId" ' +
       'AND r."billingCaseId" = a."billingCaseId" AND r."customerId" = bc."customerId" ' +
+      'AND a."payerUserId" = c."userId" ' +
       'AND (a."purpose" <> \'INVOICE_PAYMENT\' OR bc."invoiceId" = a."invoiceId") ' +
       'AND r."sourceEventKey" = \'zarinpal:\' || r."providerReceiptId" ' +
       'AND r."amountIrr" = a."amountIrr" AND r."currency" = \'IRR\' AND r."verificationEvidenceHash" = ? ' +
@@ -251,7 +253,12 @@ export async function recordZarinpalVerifiedReceiptAtomically(
   return db.$transaction(async (tx) => {
     const attempt = await tx.paymentAttempt.findUnique({
       where: { orderId: input.orderId },
-      include: { billingCase: { select: { customerId: true, invoiceId: true } }, receipt: true },
+      include: {
+        billingCase: {
+          select: { customerId: true, invoiceId: true, customer: { select: { userId: true } } },
+        },
+        receipt: true,
+      },
     });
     if (
       !attempt ||
@@ -260,6 +267,7 @@ export async function recordZarinpalVerifiedReceiptAtomically(
       Number(attempt.amountIrr) !== input.amountIrr ||
       attempt.currency !== "IRR" ||
       attempt.financialUnitStatus !== "VERIFIED_IRR" ||
+      attempt.payerUserId !== attempt.billingCase.customer.userId ||
       (attempt.status === "VERIFIED" && attempt.verificationEvidenceHash !== input.verificationEvidenceHash)
     ) {
       throw new Error("Persisted payment attempt does not match verified Zarinpal response");
