@@ -13,14 +13,15 @@ The scheduled Worker calls one protected application endpoint. That endpoint fir
    wrangler secret put DISPATCH_SECRET --config wrangler.financial-ledger-outbox.toml
    ```
 4. Replace `APP_BASE_URL` in `wrangler.financial-ledger-outbox.toml` with the exact staging application origin. The committed `.invalid` placeholder is deliberately rejected by the Worker.
-5. Verify the Worker health endpoint reports `configured: true`:
+5. Verify the Worker health endpoint reports `configured: true` and `configurationError: null`. A malformed URL, non-HTTPS URL, `.invalid` host, URL credentials/query/fragment or short/missing secret must report `configured: false` without throwing:
    ```sh
    curl https://<worker-host>/health
    ```
 6. Deploy only to staging after code review:
    ```sh
-   pnpm deploy:financial-ledger-outbox:staging
+   bun run deploy:financial-ledger-outbox:staging
    ```
+7. Confirm a clean scheduled run appears in Worker observability logs. The Worker deliberately propagates failed HTTP responses, invalid JSON, configuration errors and newly created dead-letter records as failed scheduled invocations instead of swallowing them. Alert on `FINANCIAL_OUTBOX_DEAD_LETTER_CREATED`, `FINANCIAL_OUTBOX_DISPATCH_HTTP_*` and `FINANCIAL_OUTBOX_WORKER_CONFIGURATION_INVALID`; inspect both task and Outbox dead-letter rows before any replay.
 
 ## Source-posting task semantics
 
