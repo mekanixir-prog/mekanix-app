@@ -142,6 +142,46 @@ describe("getInvoiceAmountDueSnapshot", () => {
     });
   });
 
+  it("subtracts only provider-confirmed advance refunds with immutable evidence", async () => {
+    const source = invoice() as any;
+    source.invoicePaymentApplications = [];
+    source.paymentReceipts = [];
+    source.billingCase.customerAdvances[0].refunds = [{
+      id: "advance-refund-1",
+      advanceId: "advance-1",
+      amountIrr: BigInt(5000),
+      provider: "ZARINPAL",
+      providerRefundId: "refund-provider-1",
+      idempotencyKey: "refund-idempotency-1",
+      confirmationEvidenceHash: "sha256:" + "b".repeat(64),
+      confirmedAt: verifiedAt,
+    }];
+
+    await expect(getInvoiceAmountDueSnapshot(dbWith(source) as never, "invoice-1")).resolves.toMatchObject({
+      amountDueIrr: 100_000,
+      unappliedAdvanceIrr: 25_000,
+    });
+  });
+
+  it("rejects an advance refund without provider confirmation evidence", async () => {
+    const source = invoice() as any;
+    source.invoicePaymentApplications = [];
+    source.paymentReceipts = [];
+    source.billingCase.customerAdvances[0].refunds = [{
+      id: "advance-refund-invalid",
+      advanceId: "advance-1",
+      amountIrr: BigInt(5000),
+      provider: "ZARINPAL",
+      providerRefundId: "",
+      idempotencyKey: "refund-idempotency-invalid",
+      confirmationEvidenceHash: "sha256:" + "b".repeat(64),
+      confirmedAt: verifiedAt,
+    }];
+
+    await expect(getInvoiceAmountDueSnapshot(dbWith(source) as never, "invoice-1"))
+      .rejects.toMatchObject({ code: "FINANCIAL_EVIDENCE_MISMATCH" });
+  });
+
   it("rejects an advance owned by another BillingCase", async () => {
     const source = invoice() as any;
     source.billingCase.customerAdvances[0].billingCaseId = "billing-case-other";
