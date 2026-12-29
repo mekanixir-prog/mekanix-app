@@ -75,6 +75,9 @@ function prismaDb(advances = [advance()]) {
     advanceApplication: {
       create: vi.fn().mockResolvedValue({ id: "advance-application-1" }),
     },
+    financialPostingTask: {
+      upsert: vi.fn().mockResolvedValue({ id: "posting-task-1" }),
+    },
   };
   const db = {
     $transaction: vi.fn(async (callback: (client: typeof tx) => Promise<unknown>) => callback(tx)),
@@ -111,6 +114,19 @@ describe("applyAvailableCustomerAdvancesToInvoice", () => {
         idempotencyKey: "advance-application:v1:advance-1:invoice-1:1",
       },
       select: { id: true },
+    });
+    expect(tx.financialPostingTask.upsert).toHaveBeenCalledWith({
+      where: { sourceEventKey: "mekanix:advance-application:advance-application-1:v1" },
+      create: expect.objectContaining({
+        sourceType: "AdvanceApplication",
+        sourceId: "advance-application-1",
+        eventType: "CUSTOMER_ADVANCE_APPLIED",
+        billingCaseId: "billing-case-1",
+        invoiceId: "invoice-1",
+        amountIrr: BigInt(30_000),
+        state: "PENDING",
+      }),
+      update: { updatedAt: expect.any(Date) },
     });
     expect(db.$transaction).toHaveBeenCalledTimes(1);
     expect(tx.billingCase.updateMany).toHaveBeenCalledWith({
@@ -220,8 +236,10 @@ describe("applyAvailableCustomerAdvancesToInvoice", () => {
         return { bind: (..._values: unknown[]) => ({ sql }) };
       },
       batch: vi.fn(async (items: Array<{ sql: string }>) => {
-        expect(items).toHaveLength(4);
+        expect(items).toHaveLength(6);
         return [
+          { meta: { changes: 1 } },
+          { meta: { changes: 0 } },
           { meta: { changes: 1 } },
           { meta: { changes: 0 } },
           { meta: { changes: 1 } },
@@ -257,6 +275,8 @@ describe("applyAvailableCustomerAdvancesToInvoice", () => {
     expect(sql).toContain('pa."billingCaseId" = bc."id"');
     expect(sql).toContain('pa."status" IN (\'INITIATION_PENDING\'');
     expect(sql).toContain('ON CONFLICT("idempotencyKey") DO NOTHING');
+    expect(sql).toContain('INSERT INTO "FinancialPostingTask"');
+    expect(sql).toContain('CUSTOMER_ADVANCE_APPLIED');
     expect(sql).toContain('bc."invoiceId" = i."id"');
   });
 });
