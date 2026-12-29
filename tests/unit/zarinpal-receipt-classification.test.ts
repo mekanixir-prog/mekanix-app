@@ -194,6 +194,7 @@ describe("verified Zarinpal receipt classification", () => {
       ...attempt,
       status: "VERIFIED",
       providerReferenceId: verifiedInput.providerReferenceId,
+      verificationEvidenceHash: verifiedInput.verificationEvidenceHash,
       verifiedAt: verifiedInput.verifiedAt,
       receipt,
     });
