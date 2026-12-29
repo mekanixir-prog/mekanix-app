@@ -113,7 +113,7 @@ function makeDb(options: {
   };
   return {
     db,
-    get event() { return event; },
+    getEvent: () => event,
     receipts,
   };
 }
@@ -130,14 +130,14 @@ describe("financial ledger outbox dispatcher", () => {
   });
 
   it("leases, verifies and idempotently acknowledges a posted journal event", async () => {
-    const { db, event, receipts } = makeDb();
+    const { db, getEvent, receipts } = makeDb();
 
     const summary = await dispatchLedgerOutboxBatch(db, { now, limit: 1 });
 
     expect(summary).toEqual({ claimed: 1, delivered: 1, retried: 0, dead: 0, idle: false });
-    expect(event.state).toBe("DELIVERED");
-    expect(event.deliveredAt).toEqual(now);
-    expect(event.leaseToken).toBeNull();
+    expect(getEvent().state).toBe("DELIVERED");
+    expect(getEvent().deliveredAt).toEqual(now);
+    expect(getEvent().leaseToken).toBeNull();
     expect(receipts.size).toBe(1);
     expect(db.financialOutboxConsumerReceipt.create).toHaveBeenCalledTimes(1);
   });
@@ -151,40 +151,40 @@ describe("financial ledger outbox dispatcher", () => {
       payloadDigest: event.payloadDigest,
       processedAt: now,
     };
-    const { db, event: current } = makeDb({ event, existingReceipt });
+    const { db, getEvent } = makeDb({ event, existingReceipt });
 
     const summary = await dispatchLedgerOutboxBatch(db, { now, limit: 1 });
 
     expect(summary.delivered).toBe(1);
-    expect(current.state).toBe("DELIVERED");
+    expect(getEvent().state).toBe("DELIVERED");
     expect(db.financialOutboxConsumerReceipt.create).not.toHaveBeenCalled();
   });
 
   it("dead-letters a payload digest mismatch without retrying corrupt evidence", async () => {
-    const { db, event } = makeDb({ event: makeEvent({ payloadDigest: "0".repeat(64) }) });
+    const { db, getEvent } = makeDb({ event: makeEvent({ payloadDigest: "0".repeat(64) }) });
 
     const summary = await dispatchLedgerOutboxBatch(db, { now, limit: 1 });
 
     expect(summary.dead).toBe(1);
-    expect(event.state).toBe("DEAD");
-    expect(event.lastError).toBe("FINANCIAL_OUTBOX_PAYLOAD_DIGEST_MISMATCH");
+    expect(getEvent().state).toBe("DEAD");
+    expect(getEvent().lastError).toBe("FINANCIAL_OUTBOX_PAYLOAD_DIGEST_MISMATCH");
   });
 
   it("releases a transiently failed delivery for bounded retry", async () => {
-    const { db, event } = makeDb({ failDeliveryUpdate: true });
+    const { db, getEvent } = makeDb({ failDeliveryUpdate: true });
 
     const summary = await dispatchLedgerOutboxBatch(db, { now, limit: 1 });
 
     expect(summary.retried).toBe(1);
-    expect(event.state).toBe("PENDING");
-    expect(event.attemptCount).toBe(1);
-    expect(event.nextAttemptAt.getTime()).toBeGreaterThan(now.getTime());
-    expect(event.lastError).toBe("OUTBOX_DISPATCH_FAILED");
-    expect(event.leaseToken).toBeNull();
+    expect(getEvent().state).toBe("PENDING");
+    expect(getEvent().attemptCount).toBe(1);
+    expect(getEvent().nextAttemptAt.getTime()).toBeGreaterThan(now.getTime());
+    expect(getEvent().lastError).toBe("OUTBOX_DISPATCH_FAILED");
+    expect(getEvent().leaseToken).toBeNull();
   });
 
   it("reclaims an expired lease using compare-and-set", async () => {
-    const { db, event } = makeDb({
+    const { db, getEvent } = makeDb({
       event: makeEvent({
         state: "LEASED",
         leaseToken: "expired-token",
@@ -195,7 +195,7 @@ describe("financial ledger outbox dispatcher", () => {
     const summary = await dispatchLedgerOutboxBatch(db, { now, limit: 1 });
 
     expect(summary.delivered).toBe(1);
-    expect(event.state).toBe("DELIVERED");
-    expect(event.attemptCount).toBe(1);
+    expect(getEvent().state).toBe("DELIVERED");
+    expect(getEvent().attemptCount).toBe(1);
   });
 });
