@@ -89,6 +89,15 @@ function invoiceFinancialSnapshot(invoice: any): {
     typeof invoice.id !== "string" ||
     typeof invoice.jobId !== "string" ||
     typeof invoice.code !== "string" ||
+    invoice.code.length === 0 ||
+    typeof invoice.pricingVersion !== "string" ||
+    invoice.pricingVersion.length === 0 ||
+    (invoice.commercialPolicyVersion == null && invoice.commercialPolicySnapshot != null) ||
+    (invoice.commercialPolicyVersion != null && (
+      !Number.isSafeInteger(Number(invoice.commercialPolicyVersion)) ||
+      Number(invoice.commercialPolicyVersion) < 1 ||
+      typeof invoice.commercialPolicySnapshot !== "string"
+    )) ||
     !invoice.billingCase ||
     invoice.billingCase.invoiceId !== invoice.id ||
     invoice.billingCase.jobId !== invoice.jobId
