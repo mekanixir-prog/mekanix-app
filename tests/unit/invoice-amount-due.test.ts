@@ -25,6 +25,7 @@ function receipt(overrides: Record<string, unknown> = {}) {
     ...value,
     paymentAttempt: {
       status: "VERIFIED",
+      orderId: "order-" + String(value.id),
       provider: value.provider,
       purpose: value.purpose,
       billingCaseId: value.billingCaseId,
