@@ -163,6 +163,31 @@ describe.skipIf(!isPostgres)("production ledger posting adapter on PostgreSQL", 
     expect(await prisma.ledgerJournal.count({ where: { postingKey: fixture.envelope.posting.postingKey } })).toBe(0);
   });
 
+  it("keeps source posting task identity immutable and prohibits deletion", async () => {
+    const sourceId = "invoice-task-immutable-" + randomUUID();
+    const task = await prisma.financialPostingTask.create({
+      data: {
+        sourceEventKey: "mekanix:invoice-issued:" + sourceId + ":v1",
+        sourceType: "Invoice",
+        sourceId,
+        eventType: "INVOICE_ISSUED_GROSS",
+        billingCaseId: "billing-case-task-immutable",
+        invoiceId: sourceId,
+        amountIrr: BigInt(125000),
+        state: "PENDING",
+      },
+    });
+
+    await expect(prisma.financialPostingTask.update({
+      where: { id: task.id },
+      data: { amountIrr: BigInt(125001) },
+    })).rejects.toThrow("FINANCIAL_POSTING_TASK_IDENTITY_IMMUTABLE");
+
+    await expect(prisma.financialPostingTask.delete({
+      where: { id: task.id },
+    })).rejects.toThrow("FINANCIAL_POSTING_TASK_IMMUTABLE");
+  });
+
   it("keeps posted journal lines and outbox identity immutable while allowing delivery-state updates", async () => {
     const fixture = await makeFixture();
     const result = await post(fixture);
