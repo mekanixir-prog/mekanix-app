@@ -116,7 +116,7 @@ export default {
         validateEventType: async () => ({ ok: true, proof: proofs[0] }),
         validatePolicy: async () => ({ ok: true, proof: proofs[1] }),
         verifySourceSnapshot: async () => ({ ok: true, proof: proofs[2] }),
-        validateAccountCode: async ({ line, lineOrdinal }) => ({
+        validateAccountCode: async ({ line }) => ({
           ok: true,
           proof: proofs.find((proof) => proof.kind === "ACCOUNT" &&
             proof.subjectKey === line.accountCode)!,
