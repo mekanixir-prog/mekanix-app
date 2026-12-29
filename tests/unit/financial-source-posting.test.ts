@@ -114,7 +114,11 @@ function makeDb(overrides: Record<string, unknown> = {}) {
       }),
     },
     paymentReceipt: { findUnique: vi.fn(async () => null) },
-    advanceApplication: { findUnique: vi.fn(async () => null) },
+    invoicePaymentApplication: { findMany: vi.fn(async () => []) },
+    advanceApplication: {
+      findUnique: vi.fn(async () => null),
+      findMany: vi.fn(async () => []),
+    },
     ledgerAccount: {
       findUnique: vi.fn(async ({ where }: any) => accounts[where.code] ?? null),
     },
@@ -183,6 +187,22 @@ describe("financial source posting builders", () => {
       expect.objectContaining({ accountCode: "INVOICE_GROSS_CONTROL", side: "DEBIT", amountIrr: "210000" }),
       expect.objectContaining({ accountCode: "INVOICE_SETTLEMENT_CLEARING", side: "CREDIT", amountIrr: "210000" }),
     ]);
+  });
+
+  it("waits for every receipt/application source journal before gross clearing", async () => {
+    const { db } = makeDb();
+    amountDueMock.getInvoiceAmountDueSnapshot.mockResolvedValue({
+      invoiceId: "invoice-1", billingCaseId: "billing-case-1", customerId: "customer-1",
+      grossAmountIrr: 210000, verifiedInvoicePaymentsAppliedIrr: 210000,
+      advanceApplicationsAppliedIrr: 0, amountDueIrr: 0, unappliedAdvanceIrr: 0,
+    });
+    db.invoicePaymentApplication.findMany.mockResolvedValue([{ receiptId: "receipt-not-posted" }]);
+    const adapter = makeAdapter();
+
+    const result = await postInvoiceGrossSettlementToLedger(db, "invoice-1", adapter);
+
+    expect(result).toEqual({ ok: false, code: "INVOICE_SOURCE_POSTINGS_PENDING" });
+    expect(adapter.post).not.toHaveBeenCalled();
   });
 
   it("does not move any invoice amount into settlement clearing while an amount remains due", async () => {
