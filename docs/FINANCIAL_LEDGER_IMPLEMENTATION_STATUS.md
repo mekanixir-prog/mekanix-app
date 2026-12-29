@@ -1,170 +1,158 @@
-# MEKANIX — Financial Ledger Implementation Status
+# MEKANIX — Financial Master Status & Release Gates
 
-**Last reviewed:** 2026-12-28  
-**Canonical currency:** integer IRR only  
-**Primary source of truth:** docs/MEKANIX_SOURCE_OF_TRUTH.md  
-**Current integration candidate:** PR #292 (Draft / NO-GO)  
-**Current ledger persistence phase:** PR #303 (Draft)
+**Last reviewed:** 2026-12-29 10:37 (+03:30)  
+**Status:** Financial implementation candidate — Draft / NO-GO for merge or production  
+**Canonical currency:** positive safe-integer IRR (ریال ایران) only  
+**Primary source of truth:** `docs/MEKANIX_SOURCE_OF_TRUTH.md`  
+**Detailed pricing authority:** `docs/PRICING_RATE_CARD.md`  
+**Accounting contract:** this document + `docs/INVOICE_SETTLEMENT_CANCELLATION_REFUND_CONTRACT.md`  
+**Current candidate:** PR #309, stacked on gross-first PR #306  
+**Current candidate head:** `cc16f80545e3c72d73265fee7b244d65bd7f8eb7`
 
-## 1. Owner-approved invariants
+> This is the canonical operational status for future financial work. Read it before changing pricing, invoices, payments, advances, ledger, settlement, tax, commission, VIP, refunds, payouts, or historical financial data. It records implementation evidence separately from owner decisions and production authorization.
 
-1. The entire gross invoice amount enters the settlement-clearing boundary first. Allocations are separate, later accounting events.
-2. A verified prepayment is a customer liability/advance within the same BillingCase. It is not technician earnings, platform revenue, commission, or wallet credit.
-3. An advance can be applied only to the final invoice of its own BillingCase, once and up to the remaining eligible balance.
-4. Any excess advance remains a customer liability/credit until an explicitly approved refund or carry-forward disposition exists.
-5. Every financial amount is an integer IRR amount with verified provenance. Never convert or silently reinterpret historical values.
-6. No tax, commission, beneficiary share, cancellation fee, payout or refund policy is inferred from sample values or old code.
+## 1. Owner-approved invariants — do not redesign
 
-## 2. Current PR chain
+1. **IRR only:** all new monetary input, persistence, calculations, APIs, admin controls, invoices, reports and Persian UI use integer IRR. Never divide/multiply by 10 or relabel historical values. Reject fractional, unsafe or unproven amounts.
+2. **Gross-first settlement:** recognize the immutable full gross invoice once through the invoice gross-control boundary into settlement clearing. Do not equate gross invoice with technician income.
+3. **Advance is a customer liability:** a verified prepayment remains a customer advance under the same BillingCase. It is not revenue, commission, technician earnings or wallet credit.
+4. **Same-BillingCase application:** apply an advance only to the final invoice of its own BillingCase, once, and only up to the eligible remaining amount.
+5. **Excess advance:** remains customer liability/credit until an explicitly approved refund or carry-forward policy exists.
+6. **Evidence and immutability:** provider callback/browser redirect is not proof of payment. Only server-to-server verification can establish a receipt. Issued invoice snapshots, receipts, applications and posted journals are immutable; corrections require linked compensating evidence.
+7. **No invented allocation:** tax, platform commission, technician share, payout timing, cancellation charge, refund fee or beneficiary split must not be inferred from sample values or old code.
+8. **No unauthorized operations:** no production migration, deployment, provider Live activation, real payment, payout, refund, wallet credit, or movement of funds without separate explicit approval.
 
-| PR | Responsibility | Current status |
-|---|---|---|
-| #292 | Consolidated pricing, BillingCase and financial/security foundation | Draft; exact-head checks green |
-| #298 | Verified receipt classification and amount-due foundation | Draft; exact-head checks green |
-| #299 | Same-case customer advance application | Draft; exact-head checks green |
-| #300 | Shared BillingCase write fence and payment reservation | Draft; exact-head checks green |
-| #301 | Customer invoice / advance / Zarinpal flow | Draft; exact-head checks green |
-| #302 | PostgreSQL BillingCase concurrency and production-service tests | Draft; exact-head checks green |
-| #303 | Initial production ledger schema and atomic persistence adapters | Draft; all 7 exact-head workflows and the local-D1 production-adapter harness passed |
-| #304 | Trusted source-event builders | Draft; all 7 exact-head workflows passed |
-| #305 | Zarinpal callback and advance-route ledger bridge | Draft; all 7 exact-head workflows passed |
-| #306 | Gross-first invoice issuance and settlement posting | Draft; all 7 exact-head workflows passed, including Docker E2E |
-| #309 | Durable source-posting task queue + Outbox dispatcher/consumer | Draft; CI, Production Readiness, PostgreSQL CI, Cloudflare Build, CodeQL and Secret Scan passed; Docker E2E was still running at this review |
+## 2. Canonical accounting sequence
 
-PR #303 is stacked directly on PR #302's test branch. The #302 PostgreSQL concurrency test files are inherited, not duplicated. The reviewed chain is #301 → #302 → #303 → #304 → #305 → #306 → #309. PRs #307 and #308 were closed as superseded by #309; no code from them was merged to main. All active PRs remain Draft; none is merged to main.
+The approved gross-first design implemented by PR #306 is:
 
-## 3. Implemented in PR #303
-
-### Schema and migrations
-- LedgerAccount: server-owned account code and normal-side metadata.
-- LedgerJournal: immutable posted journal header, canonical envelope identity, fingerprint, source identity, policy reference and balanced totals.
-- LedgerJournalLine: ordered positive integer IRR debit/credit rows with account and source references.
-- LedgerOutboxEvent: immutable event identity/payload with mutable delivery/retry state.
-- FinancialPostingGuardRevision: versioned proof rows for event, policy, source, account and outbox registry checks.
-- Separate additive migrations for SQLite/Cloudflare D1 and PostgreSQL.
-- Database-level constraints and triggers for IRR bounds, unique identities, restricted foreign keys, draft-only child insertion, balanced journal finalization, posted journal/line immutability and immutable outbox identity.
-
-### Persistence adapters
-- Prisma/PostgreSQL adapter uses a serializable interactive transaction, row locks for guard revisions and active account rows, atomic journal/outbox writes, exact replay comparison and conflict detection.
-- D1 adapter uses one D1 batch, rechecks guard/account revisions inside the batch, writes header/lines/outbox and finalizes only after database-level line-count and balance checks.
-- Prisma SQLite is rejected as an unsupported production posting capability rather than claiming row-lock parity.
-- PostgreSQL integration tests exercise successful posting, exact replay, same-key content conflict, stale guard rejection, immutable journal evidence and mutable delivery state.
-
-## 4. Important implementation limits
-
-These pieces are not yet complete:
-- Full admin-controlled provisioning/approval workflow for event types, policies, source snapshots, account codes and outbox event schemas. PR #304 now provides a server-side allowlist and guard-revision provisioning for three policy-neutral source events, but not an admin registry UI.
-- A production chart of accounts is not yet owner-approved or activated. The provisioning script seeds/activates only an isolated Docker E2E test database; no production account rows are created.
-- D1 production-adapter local-runtime integration tests now cover POSTED/replay, same-key conflict, stale proof rejection and rollback after outbox-insert failure. These passed on PR #303's exact head.
-- Verified Zarinpal receipt and same-BillingCase advance-application source builders are implemented in #304 and connected to their routes in #305.
-- Gross-first invoice-issuance posting is still missing: the invoice-creation route does not yet post the full invoice gross amount into settlement clearing. Receipt/application entries must not be mistaken for that invoice-level posting.
-- Separate allocation posting under an immutable, approved policy version.
-- Outbox dispatcher, leases, retry schedule, dead-letter review and idempotent consumers.
-- Cancellation, void, refund attempt/confirmation, customer credit disposition and compensating journals.
-- Historical payment/prepayment/parts/invoice reconciliation and approved cutover plan.
-- Zarinpal Sandbox end-to-end request → callback → server verification → persisted receipt → invoice/advance application acceptance test.
-
-## 5. Safe next execution order
-
-1. Keep #303's passing schema, PostgreSQL and local-D1 validation as a review gate; independently review migrations and adapter invariants before any merge decision.
-2. Complete the controlled registry/account-provisioning lifecycle. #304 currently uses server-side allowlists and creates guard-revision rows after source checks; no admin-controlled registry workflow or system-account seed exists.
-3. Add an immutable invoice-issuance source snapshot and post the full invoice gross into settlement clearing exactly once. Reconcile receipt and advance-application entries against that gross posting so the same value is not counted twice.
-4. Keep allocation disabled until the owner approves tax, commission, beneficiary destinations and rounding rules; then post balanced allocations as separate journals.
-5. Add a durable Outbox dispatcher/consumer with leases, retry, dead-letter review, crash recovery and idempotent delivery.
-6. Complete cancellation, void, refund, customer-credit disposition, compensating journals and historical reconciliation.
-7. Complete the Zarinpal Sandbox round-trip and independent financial review on the exact final head.
-7. Add refund/cancellation/credit lifecycle and legacy reconciliation.
-8. Complete real Zarinpal Sandbox round-trip, independent financial review and exact final-head gates.
-9. Prepare merge approval as a separate step. No automatic merge or production action.
-
-## 6. Production safety boundary
-
-This document and PR #303 authorize code review and isolated CI tests only. They do not authorize production migration, deployment, provider activation, payment collection, settlement, refund, payout, wallet credit, or movement of funds. Those require separate explicit approval after all preceding gates pass.
-
-
-## 7. Source-backed financial events — PR #304
-
-At the #304 head, PR #304 added three policy-neutral clearing entries. Invoice receipt: debit PAYMENT_GATEWAY_CLEARING / credit INVOICE_SETTLEMENT_CLEARING for the verified receipt amount. Customer-advance receipt: debit PAYMENT_GATEWAY_CLEARING / credit CUSTOMER_ADVANCE_LIABILITY. Same-BillingCase advance application: debit CUSTOMER_ADVANCE_LIABILITY / credit INVOICE_SETTLEMENT_CLEARING. These entries do not post the full invoice gross at invoice issuance; no tax, commission, technician share, payout or wallet credit is generated.
-
-The builders verify Zarinpal receipt evidence, PaymentAttempt VERIFIED state, receipt classification, invoice application or CustomerAdvance link, same-BillingCase application, refund/application totals and the canonical invoice amount-due projection. Guard rows are created only after source checks; suspended guard revisions are treated as revocations. The ledger account normal side is now immutable at the database layer.
-
-At the #304 head, these builders were not yet connected to payment callbacks or the advance-application route; PR #305 performs that connection (see §8). The three system account codes remain unseeded and inactive. All 7 workflows, including Docker E2E, passed on #304's exact head `792525807da136b99e8bd6f997424b220a864a9a`. This is a historical checkpoint, not the current route-integration status.
-
-## 8. Route-to-ledger integration — PR #305
-
-PR #305 connects the verified-source builders to the Zarinpal callback and same-BillingCase advance-application route. A verified callback persists the receipt first, then attempts the idempotent source journal post. A duplicate callback for an already-verified receipt retries that post rather than returning early. Provider verification and ledger-posting outcomes remain distinct: a durable receipt is not downgraded if journal posting is temporarily blocked; the callback reports `review_required` until posting succeeds.
-
-The advance route revisits all immutable applications for the invoice on each request and posts each same-BillingCase application. This makes retries safe after a transient posting failure: previously posted entries replay, and the application itself is not created twice. A failed journal returns `LEDGER_POSTING_PENDING` with HTTP 503 and the committed IRR balance evidence.
-
-The posting adapter still requires active system ledger accounts and valid guards. PR #305 does not seed accounts, add allocation policy, dispatch provider payouts, or create any external money movement. The ledger journal and its `LEDGER_JOURNAL_POSTED` outbox row are committed atomically by the adapter, but a separate downstream consumer remains unimplemented. The invoice-issuance route is not yet connected to ledger posting, so the full gross-first invoice settlement rule is not complete. Retry currently depends on another callback/request; there is no independent durable retry worker.
-
-## 9. Gross-first invoice accounting — implementation candidate 2026-12-29
-
-The next implementation is isolated on `feat/financial-gross-first-settlement`, based on the reviewed #305 route bridge. It supersedes the earlier assumption that invoice receipts and advance applications should directly credit `INVOICE_SETTLEMENT_CLEARING`.
-
-### Correct double-entry sequence
-
-| Business event | Debit | Credit | Meaning |
+| Business event | Debit | Credit | Required condition |
 |---|---|---|---|
-| Invoice issued | `CUSTOMER_RECEIVABLES` | `INVOICE_GROSS_CONTROL` | Recognize the immutable gross invoice and the customer receivable |
-| Verified invoice receipt | `PAYMENT_GATEWAY_CLEARING` | `CUSTOMER_RECEIVABLES` | Reduce the receivable by the exact verified receipt |
-| Verified advance receipt | `PAYMENT_GATEWAY_CLEARING` | `CUSTOMER_ADVANCE_LIABILITY` | Hold the advance as a customer liability |
-| Same-BillingCase advance application | `CUSTOMER_ADVANCE_LIABILITY` | `CUSTOMER_RECEIVABLES` | Reduce the invoice receivable; never create a second collection |
-| Fully covered gross invoice | `INVOICE_GROSS_CONTROL` | `INVOICE_SETTLEMENT_CLEARING` | Move the complete gross invoice to settlement clearing exactly once |
+| Invoice issued | `CUSTOMER_RECEIVABLES` | `INVOICE_GROSS_CONTROL` | Immutable issued invoice snapshot |
+| Verified invoice receipt | `PAYMENT_GATEWAY_CLEARING` | `CUSTOMER_RECEIVABLES` | Server-verified Zarinpal receipt |
+| Verified customer advance receipt | `PAYMENT_GATEWAY_CLEARING` | `CUSTOMER_ADVANCE_LIABILITY` | Server-verified advance receipt |
+| Same-case advance application | `CUSTOMER_ADVANCE_LIABILITY` | `CUSTOMER_RECEIVABLES` | Same BillingCase; within unapplied balance and invoice due |
+| Gross invoice settled | `INVOICE_GROSS_CONTROL` | `INVOICE_SETTLEMENT_CLEARING` | Canonical amount due is exactly zero; all required source journals posted; once per invoice |
 
-This makes the control-account balances reconcile: invoice issuance creates the receivable/gross-control pair; receipts and same-case applications clear the receivable; only when the canonical amount-due projection is exactly zero does the full invoice gross move into settlement clearing. Partial receipts do not enter settlement clearing prematurely. An unapplied excess advance remains in customer liability.
+**Critical anti-double-counting rule:** verified partial receipts and advance applications reduce customer receivables; they do not directly credit settlement clearing. The complete immutable invoice gross is transferred to settlement clearing once, only after full coverage. Gateway clearing remains distinct from settlement clearing. Allocation is a later, separate journal sequence and is currently disabled.
 
-### Implemented in the candidate branch
+Every journal must balance in integer IRR. Journal and Outbox event persistence are atomic. Task acknowledgement occurs only after the dispatcher verifies the exact POSTED journal identity, event, currency and equal debit/credit totals.
 
-- Added `CUSTOMER_RECEIVABLES` and `INVOICE_GROSS_CONTROL` to the policy-neutral control chart.
-- Added invoice-issuance and full-gross-settlement source builders with deterministic source-event keys and exact integer-IRR snapshots.
-- Invoice payment receipts now credit customer receivables, not settlement clearing.
-- Advance applications now credit customer receivables, not settlement clearing.
-- The gross-settlement builder requires the invoice-issuance journal to be POSTED and the canonical amount due to equal zero.
-- Zarinpal invoice initiation is blocked until the invoice-issuance journal is POSTED.
-- Invoice callback and advance-application flows retry the gross-settlement event idempotently once the invoice is fully covered.
-- Advance application first ensures the original verified advance-receipt liability journal is posted.
-- Issued invoice financial fields are protected by additive SQLite/D1 and PostgreSQL triggers; draft invoices remain editable and operational status/notes remain mutable.
-- Static event, policy, account and outbox registry proofs must now exist and match their approved revisions. Runtime posting cannot create, update or reactivate those registry rows. A per-source snapshot proof may be created only after the trusted source builder validates the source.
-- Added `scripts/provision-financial-ledger-registry.ts`. Default execution creates SUSPENDED accounts/registry rows only. Activation requires both `--activate` and `MEKANIX_FINANCIAL_REGISTRY_APPROVED=true`. The script has not been run.
+## 3. Pricing and commercial policy
 
-### Not yet certified
+### 3.1 Single ownership
 
-- Exact-head CI, PostgreSQL, D1 migration and concurrency validation for this branch.
-- Staging dispatch/retry/dead-letter exercise for the source-task queue and Outbox Worker.
-- Controlled finance admin UI for registry review/approval and chart-of-account lifecycle.
-- Allocation journals and approved tax/commission/technician-beneficiary policies.
-- Cancellation, invoice void/reissue, refund attempts/confirmations, compensating journals and customer-credit disposition.
-- Historical payment, prepayment, parts, invoice, insurance, discount-code and referral reconciliation.
-- External Zarinpal Sandbox round-trip and independent financial sign-off.
+- `mekanix.pricing.rate-card.v1` is the customer-tariff authority: dispatch, inspection, distance allowance/rate, fixed labor and reference VIP prices.
+- `mekanix.commercial-policy.v1` is the separate commercial-policy authority: tax classification, commission, discount governance, settlement/withdrawal policy and VIP terms.
+- The pricing engine is server-side; CARE quote, booking and invoice pricing must use the same versioned rate card and immutable snapshot.
+- Dormant tax/commission/VIP/discount fields still overlap between the two legacy schemas. They are not two authorities: do not activate or independently edit duplicate fields. A compatibility-aware cleanup must trace all readers/writers and preserve historical snapshots before removing duplicate fields.
 
-No account activation, production migration, provider Live activation, payout, refund, merge, deployment or money movement has occurred.
+### 3.2 Owner-approved baseline — integer IRR
 
+| Item | Foreign passenger | Heavy machinery |
+|---|---:|---:|
+| Base dispatch | 5,000,000 | 20,000,000 |
+| Inspection / diagnosis | 6,000,000 | 20,000,000 |
+| Included distance | 10 km | 10 km |
+| Additional distance | 100,000/km | 300,000/km |
+| Diagnostics labor | 8,000,000 | 35,000,000 |
+| Electrical / wiring | 12,000,000 | 30,000,000 |
+| Cooling | 12,000,000 | 40,000,000 |
+| Brakes / suspension | 15,000,000 | 50,000,000 |
+| Periodic service | 18,000,000 | 50,000,000 |
+| Minor engine repair | 25,000,000 | 60,000,000 |
+| Major engine repair | 80,000,000 | 180,000,000 |
+| Transmission | 60,000,000 | 120,000,000 |
+| Hydraulic system | — | 80,000,000 |
+| Undercarriage / chassis | — | 90,000,000 |
 
-## 10. Durable ledger Outbox delivery — implementation candidate 2026-12-29
+- Parts are separate quote lines and require customer approval.
+- Emergency surcharge is 30% of fixed labor only, not parts.
+- Unknown/unlisted work requires a separate technician proposal and customer approval.
+- Extra-distance billing is disabled in Production. Current estimate is straight-line Haversine × 1.3, not route distance; activation requires explicit approval of the method or a verified routing provider.
+- Passenger rates apply to supported foreign vehicles only; Iran Khodro and Saipa are excluded. Heavy machinery has its own rate card.
+- New rate versions affect only new quotes; existing orders/invoices retain their immutable snapshots.
 
-A separate child branch `feat/financial-ledger-outbox-dispatcher` adds a durable delivery path for the existing atomic `LEDGER_JOURNAL_POSTED` Outbox event.
+### 3.3 Commercial controls (not permission to charge)
 
-- Added immutable `FinancialOutboxConsumerReceipt` records keyed by `eventKey + consumerName`, with a payload digest and SQLite/D1 + PostgreSQL migrations.
-- Added a Prisma dispatcher shared by D1 and PostgreSQL. It claims events using compare-and-set leases, verifies the canonical payload SHA-256, verifies the posted journal identity/currency/IRR debit-credit totals and BillingCase aggregate, and records an idempotent audit-consumer receipt.
-- Delivery is at-least-once with a five-minute lease, bounded exponential retry, maximum eight attempts, permanent-error dead-lettering and crash-safe replay after consumer receipt creation.
-- Added a secret-protected internal dispatch endpoint and a scheduled Cloudflare Worker configured for a one-minute cron. It calls the application endpoint, so the same Prisma dispatcher works with D1 or PostgreSQL.
-- The consumer is intentionally audit-only: it acknowledges that the committed journal event was verified. It does not pay technicians, transfer funds, call Zarinpal, or allocate tax/commission.
-- Runtime deployment has not occurred. Before staging deployment, apply both migration histories, set the same 32+ character secret as application env `MEKANIX_FINANCIAL_OUTBOX_DISPATCH_SECRET` and Worker secret `DISPATCH_SECRET`, replace the `.invalid` staging origin in `wrangler.financial-ledger-outbox.toml`, and verify `GET /health` reports `configured: true`.
+| Policy | Current approved state |
+|---|---|
+| Tax | 0%, disabled pending legal classification and taxable-base approval |
+| Platform commission | 0%, disabled pending approved basis and beneficiaries |
+| Manual discount | Maximum 10%, Admin authorization + audit required |
+| VIP passenger | Reference annual price 18,000,000 IRR; 4 periodic visits |
+| VIP heavy | Reference annual price 60,000,000 IRR; 4 periodic visits |
+| VIP coverage | Dispatch and inspection only; repairs, parts and extra distance excluded |
+| VIP activation | Disabled until complete subscription/payment lifecycle |
 
-The Worker and dispatcher remain a Draft candidate until exact-head CI, D1/PostgreSQL migration tests, security checks and operational review pass. No Worker deployment or real money movement has occurred.
+No tax, commission, technician split, payout or VIP charge is executable until its policy, legal basis, beneficiaries, rounding and accounting journals are explicitly approved and implemented.
 
+## 4. PR chain and exact-head validation
 
-## 11. Atomic source-posting task queue — implementation candidate 2026-12-29
+All listed active PRs are Draft and unmerged. Exact-head workflows were re-fetched on 2026-12-29.
 
-The next child candidate, `feat/financial-source-posting-task-queue`, closes the automatic-recovery gap for new source transactions.
+| PR | Responsibility | Exact-head checks |
+|---|---|---:|
+| #292 | Consolidated pricing, BillingCase, financial/security foundation | 8/8 green |
+| #298 | Verified receipt classification and amount-due foundation | 7/7 green |
+| #299 | Same-case customer advance application | 7/7 green |
+| #300 | BillingCase write fence and payment reservation | 7/7 green |
+| #301 | Customer invoice / advance / Zarinpal flow | 7/7 green |
+| #302 | PostgreSQL BillingCase concurrency tests | 6/6 green |
+| #303 | Ledger schema + atomic D1/PostgreSQL adapters | 7/7 green |
+| #304 | Trusted source-event builders | 7/7 green |
+| #305 | Receipt and advance route-to-ledger bridge | 7/7 green |
+| #306 | Gross-first invoice issuance and settlement posting | 7/7 green |
+| #309 | Durable source-task queue + Outbox dispatcher/consumer | 7/7 green |
 
-- Adds `FinancialPostingTask` with immutable source identity, positive safe-integer IRR amount snapshot (database-enforced upper bound `9007199254740991`), state/lease/retry metadata and an optional posted-journal reference. Identity mutation and deletion are blocked at the D1/SQLite and PostgreSQL database layers; POSTED tasks cannot be reopened or pointed at a different journal.
-- Invoice issuance creates two tasks in the same source transaction: `INVOICE_ISSUED_GROSS` and `INVOICE_GROSS_SETTLED`. The latter waits without consuming retry attempts while the canonical invoice balance is not zero.
-- Server-verified Zarinpal receipt ingestion creates the correct invoice-receipt or customer-advance-receipt task in the same receipt/classification transaction. Replayed callbacks upsert the same task key.
-- Same-BillingCase advance application creates its task in the same transaction/batch as the application. D1 retry resolves the actual persisted application by idempotency key before creating/upserting its task.
-- A shared Prisma dispatcher claims tasks with compare-and-set leases, invokes the existing source builders, verifies the resulting POSTED journal has matching source identity, event type, IRR currency and exact balanced amount, and only then acknowledges the task.
-- Gross settlement tasks that are not ready are deferred for 15 minutes without increasing their failure count. Other transient failures use bounded exponential retry; exhausted or forged task identities are dead-lettered.
-- The scheduled Worker endpoint now dispatches source tasks first and then delivers the Outbox events produced by those postings. A crash between journal posting and task acknowledgement is recovered through the same idempotent source key.
+Reviewed sequence: #292 → #298 → #299 → #300 → #301 → #302 → #303 → #304 → #305 → #306 → #309. PR #303 inherits the #302 PostgreSQL concurrency tests; those files are not duplicated in its diff. PR #309 is stacked on #306 and incorporates the Outbox work previously isolated in #307/#308. PRs #307 and #308 are closed, unmerged, and superseded. No code in this chain has been merged to `main`.
 
-This queue covers newly created source transactions. Legacy invoice/receipt/application records created before task insertion still require a separately reviewed historical backfill/reconciliation. Exact-head tests, D1/PostgreSQL migration parity, staging dispatch/recovery exercise and independent financial sign-off remain required. No account activation, Worker deployment, production migration, provider Live activation or money movement has occurred.
+Current #309 exact head `cc16f80545e3c72d73265fee7b244d65bd7f8eb7`: CI, PostgreSQL CI, Docker E2E, Cloudflare Build, Production Readiness, CodeQL and Secret Scan all completed successfully. GitHub reports the PR as mergeable, but it remains Draft / NO-GO pending the gates below.
+
+## 5. What is implemented
+
+### Financial core and source records
+- BillingCase is the durable financial aggregate for a Job and precedes the final invoice.
+- Provider-verified PaymentReceipt, CustomerAdvance, AdvanceApplication, invoice balance projection and BillingCase serialization/concurrency protection are implemented in the stacked candidate.
+- Zarinpal callback and same-case advance-application routes are connected to policy-neutral source posting.
+- Issued invoice financial snapshots are immutable.
+- All new financial amount paths use integer IRR contracts; historical Decimal/provenance records are not silently converted.
+
+### Ledger and persistence
+- LedgerAccount, LedgerJournal, LedgerJournalLine, LedgerOutboxEvent and versioned FinancialPostingGuardRevision are defined.
+- Separate D1/SQLite and PostgreSQL migration tracks exist.
+- PostgreSQL uses transactional/locking guarantees; D1 uses atomic batches and rechecks guards.
+- Journal/outbox writes are atomic; exact idempotent replay and conflicting-key rejection are tested.
+- Posting tasks are created atomically with invoice issuance, verified receipts and advance applications.
+- The dispatcher uses compare-and-set leases, bounded retry/dead-letter and deterministic replay; gross-settlement tasks wait for full coverage.
+- Outbox consumer receipts are immutable and deduplicated; scheduled Worker dispatches source tasks first and then audit-only Outbox events.
+- The test-only Docker workflow provisions/activates isolated test registry accounts only. It is not production account activation.
+
+## 6. Remaining blockers — financial system is not yet final/releasable
+
+1. **Production account/guard registry:** owner-approved chart of accounts and controlled production provisioning/activation are not complete. Runtime must fail closed until the exact account codes and guard revisions are reviewed and activated.
+2. **Staging operations:** run the scheduled Worker and protected dispatch endpoint in staging; prove leases, retry/backoff, dead-letter review, crash after journal commit/before task acknowledgement, duplicate callback replay, and Outbox consumer crash recovery. CI is not a substitute for this operational exercise.
+3. **Zarinpal Sandbox round-trip:** execute a real Sandbox request → provider callback → server-to-server verification → persisted receipt → invoice/advance classification → source task → journal → balance reconciliation. Sandbox credentials and a reachable callback origin are required. Live mode remains disabled.
+4. **Allocation policy:** commission, tax, technician/beneficiary shares, parts treatment, discounts, rounding and payout timing require explicit owner/legal approval. Until then only gross-first clearing is enabled; allocation stays disabled.
+5. **Refund/cancellation/void/reissue:** implement provider refund attempts and confirmation, customer-credit disposition, compensating journals and idempotent recovery. A legacy `REFUNDED` enum is not a refund workflow.
+6. **Historical reconciliation:** reconcile legacy invoices, payments, prepayments, Decimal amounts, parts, wallet aggregates and provenance. No automatic factor-of-10 conversion or guessed backfill.
+7. **Pricing schema consolidation:** resolve dormant duplicate commercial-policy fields between RateCard and CommercialPolicy after tracing every reader/writer, preserving existing tariff values and invoice snapshots.
+8. **End-to-end pricing parity:** prove the same versioned integer-IRR amount across CARE quote, booking, job pricing, invoice, customer/technician views, exports and admin preview.
+9. **VIP and technician payouts:** remain disabled until subscription entitlement, approved allocation policy, payout beneficiary controls and reconciliation are complete.
+10. **Independent review:** a reviewer must inspect the exact final diff, migrations, account map, journal sequence, concurrency/idempotency and operational runbook; final exact-head tests must be rerun after any change.
+
+## 7. Required next execution order
+
+1. Freeze the current passing candidate and reconcile all financial docs to this status (no parallel implementation branches).
+2. Complete source-level audit of registry/account mappings and verify every posting event has the intended debit/credit accounts and guard revision.
+3. Run staging-only Worker/Outbox/task recovery exercises; record evidence and fix any failures in the existing #309 branch.
+4. Complete Zarinpal Sandbox round-trip and reconcile every IRR amount end to end.
+5. Finalize refund/cancellation/void/credit contracts and implement compensating journals; keep allocation disabled until explicit policy approval.
+6. Reconcile historical records with row-level provenance and a reviewed cutover plan.
+7. Resolve pricing ownership duplication and run end-to-end pricing parity tests.
+8. Obtain independent financial sign-off; rerun all exact-head checks.
+9. Only then request separate approval to mark PRs ready and merge. Production migration, deployment, Live activation and money movement remain separate approvals.
+
+## 8. Explicit release boundary
+
+This document authorizes code inspection, documentation, isolated tests and staging-only validation after credentials/configuration are approved. It does **not** authorize production migration/deployment, production account activation, Zarinpal Live, real collections, settlement transfers, refunds, payouts, wallet credits, historical backfill, or merge to `main`. Those require separate explicit owner approval after every applicable gate passes.
