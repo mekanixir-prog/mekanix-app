@@ -20,14 +20,18 @@ const verifiedInput = {
 function makePrismaDb(purpose: "CUSTOMER_ADVANCE" | "INVOICE_PAYMENT", invoiceId: string | null) {
   const receipt = {
     id: "receipt-1",
+    paymentAttemptId: "attempt-1",
+    purpose,
     provider: "ZARINPAL",
     providerReceiptId: verifiedInput.providerReferenceId,
+    sourceEventKey: "zarinpal:" + verifiedInput.providerReferenceId,
     verificationEvidenceHash: verifiedInput.verificationEvidenceHash,
     amountIrr: BigInt(verifiedInput.amountIrr),
     currency: "IRR",
     customerId: "customer-1",
     billingCaseId: "billing-case-1",
     invoiceId,
+    verifiedAt: verifiedInput.verifiedAt,
   };
   const attempt = {
     id: "attempt-1",
@@ -39,6 +43,7 @@ function makePrismaDb(purpose: "CUSTOMER_ADVANCE" | "INVOICE_PAYMENT", invoiceId
     currency: "IRR",
     financialUnitStatus: "VERIFIED_IRR",
     status: "VERIFYING",
+    verifiedAt: null,
     purpose,
     invoiceId,
     billingCaseId: "billing-case-1",
@@ -189,6 +194,7 @@ describe("verified Zarinpal receipt classification", () => {
       ...attempt,
       status: "VERIFIED",
       providerReferenceId: verifiedInput.providerReferenceId,
+      verifiedAt: verifiedInput.verifiedAt,
       receipt,
     });
 
