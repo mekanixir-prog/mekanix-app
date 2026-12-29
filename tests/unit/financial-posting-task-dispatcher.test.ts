@@ -208,7 +208,12 @@ describe("financial posting task dispatcher", () => {
       leaseToken: "expired-token",
       leaseUntil: new Date(now.getTime() - 1000),
     });
-    const { db, getTask } = makeDb({ task });
+    const journal = makeJournal({
+      sourceType: "PaymentReceipt",
+      sourceId: "receipt-1",
+      eventType: "ZARINPAL_INVOICE_RECEIPT",
+    });
+    const { db, getTask } = makeDb({ task, journal });
 
     const summary = await dispatchFinancialPostingTasks(db, { now, limit: 1 });
 
