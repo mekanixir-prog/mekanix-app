@@ -1175,6 +1175,7 @@ model LedgerOutboxEvent {
   lastError          String?
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
+  consumerReceipts   FinancialOutboxConsumerReceipt[]
 
   @@unique([journalId, eventOrdinal])
   @@index([state, nextAttemptAt, createdAt])
@@ -1720,4 +1721,17 @@ model WalletReleaseGuard {
   id        String   @id
   passed    Boolean
   createdAt DateTime @default(now())
+}
+
+
+model FinancialOutboxConsumerReceipt {
+  id            String   @id @default(cuid())
+  eventKey      String
+  outboxEvent   LedgerOutboxEvent @relation(fields: [eventKey], references: [eventKey], onDelete: Restrict)
+  consumerName  String
+  payloadDigest String
+  processedAt   DateTime @default(now())
+
+  @@unique([eventKey, consumerName])
+  @@index([consumerName, processedAt])
 }
