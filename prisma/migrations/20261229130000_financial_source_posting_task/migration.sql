@@ -15,6 +15,13 @@ CREATE TABLE "FinancialPostingTask" (
   "amountIrr" INTEGER NOT NULL CHECK ("amountIrr" > 0 AND "amountIrr" <= 9007199254740991),
   "state" TEXT NOT NULL DEFAULT 'PENDING' CHECK ("state" IN ('PENDING', 'LEASED', 'POSTED', 'DEAD')),
   "attemptCount" INTEGER NOT NULL DEFAULT 0 CHECK ("attemptCount" >= 0),
+  "nextAttemptAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "leaseToken" TEXT,
+  "leaseUntil" DATETIME,
+  "postedJournalId" TEXT,
+  "lastError" TEXT,
+  "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CHECK (
     ("state" = 'LEASED' AND "leaseToken" IS NOT NULL AND "leaseUntil" IS NOT NULL)
     OR ("state" <> 'LEASED' AND "leaseToken" IS NULL AND "leaseUntil" IS NULL)
@@ -23,13 +30,6 @@ CREATE TABLE "FinancialPostingTask" (
     ("state" = 'POSTED' AND "postedJournalId" IS NOT NULL)
     OR ("state" <> 'POSTED' AND "postedJournalId" IS NULL)
   ),
-  "nextAttemptAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "leaseToken" TEXT,
-  "leaseUntil" DATETIME,
-  "postedJournalId" TEXT,
-  "lastError" TEXT,
-  "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "updatedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT "FinancialPostingTask_postedJournalId_fkey"
     FOREIGN KEY ("postedJournalId") REFERENCES "LedgerJournal" ("id") ON DELETE RESTRICT ON UPDATE CASCADE,
   CONSTRAINT "FinancialPostingTask_sourceType_sourceId_eventType_key"
