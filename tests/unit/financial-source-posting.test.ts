@@ -6,6 +6,8 @@ vi.mock("@/lib/finance/invoice-amount-due", () => amountDueMock);
 
 import {
   postCustomerAdvanceApplicationToLedger,
+  postInvoiceGrossSettlementToLedger,
+  postInvoiceIssuedToLedger,
   postVerifiedZarinpalReceiptToLedger,
 } from "@/lib/finance/financial-source-posting";
 
@@ -56,10 +58,55 @@ function makeDb(overrides: Record<string, unknown> = {}) {
   const revisions = new Map<string, any>();
   const accounts: Record<string, any> = {
     PAYMENT_GATEWAY_CLEARING: { code: "PAYMENT_GATEWAY_CLEARING", normalSide: "DEBIT", status: "ACTIVE" },
-    INVOICE_SETTLEMENT_CLEARING: { code: "INVOICE_SETTLEMENT_CLEARING", normalSide: "CREDIT", status: "ACTIVE" },
+    CUSTOMER_RECEIVABLES: { code: "CUSTOMER_RECEIVABLES", normalSide: "DEBIT", status: "ACTIVE" },
     CUSTOMER_ADVANCE_LIABILITY: { code: "CUSTOMER_ADVANCE_LIABILITY", normalSide: "CREDIT", status: "ACTIVE" },
+    INVOICE_GROSS_CONTROL: { code: "INVOICE_GROSS_CONTROL", normalSide: "CREDIT", status: "ACTIVE" },
+    INVOICE_SETTLEMENT_CLEARING: { code: "INVOICE_SETTLEMENT_CLEARING", normalSide: "CREDIT", status: "ACTIVE" },
+  };
+  const eventTypes = [
+    ["INVOICE_ISSUED_GROSS", "Invoice"],
+    ["ZARINPAL_INVOICE_RECEIPT", "PaymentReceipt"],
+    ["ZARINPAL_CUSTOMER_ADVANCE_RECEIPT", "PaymentReceipt"],
+    ["CUSTOMER_ADVANCE_APPLIED", "AdvanceApplication"],
+    ["INVOICE_GROSS_SETTLED", "Invoice"],
+  ];
+  for (const [eventType, sourceType] of eventTypes) {
+    revisions.set("EVENT_TYPE:" + eventType + ":" + sourceType, {
+      id: "event-" + eventType, kind: "EVENT_TYPE",
+      subjectKey: eventType + ":" + sourceType, revision: "ledger-event-v1", status: "ACTIVE",
+    });
+    revisions.set("POLICY:" + eventType + ":policy-neutral", {
+      id: "policy-" + eventType, kind: "POLICY",
+      subjectKey: eventType + ":policy-neutral", revision: "policy-neutral-v1", status: "ACTIVE",
+    });
+  }
+  for (const code of Object.keys(accounts)) {
+    revisions.set("ACCOUNT:" + code, {
+      id: "account-" + code, kind: "ACCOUNT", subjectKey: code,
+      revision: "ledger-account-chart-v1", status: "ACTIVE",
+    });
+  }
+  revisions.set("OUTBOX_EVENT:LEDGER_JOURNAL_POSTED:v1", {
+    id: "outbox-ledger", kind: "OUTBOX_EVENT", subjectKey: "LEDGER_JOURNAL_POSTED:v1",
+    revision: "ledger-outbox-v1", status: "ACTIVE",
+  });
+  const invoice = {
+    id: "invoice-1", jobId: "job-1", code: "INV-TEST-1",
+    currency: "IRR", financialUnitStatus: "VERIFIED_IRR", status: "SENT",
+    laborTotal: BigInt(100000), partsTotal: BigInt(50000), travelFee: BigInt(20000),
+    inspectionFee: BigInt(30000), emergencyFee: BigInt(10000), subtotal: BigInt(210000),
+    taxTotal: BigInt(0), discount: BigInt(0), total: BigInt(210000),
+    taxRate: "0", pricingVersion: "rate-card-2", commercialPolicyVersion: null,
+    commercialPolicySnapshot: null, createdAt: new Date("2026-12-28T05:00:00.000Z"),
+    billingCase: { id: "billing-case-1", jobId: "job-1", invoiceId: "invoice-1", customerId: "customer-1" },
   };
   const db: any = {
+    invoice: { findUnique: vi.fn(async () => invoice) },
+    ledgerJournal: {
+      findUnique: vi.fn(async ({ where }: any) => where.sourceEventKey === "mekanix:invoice-issued:invoice-1:v1"
+        ? { id: "journal-invoice-issued", status: "POSTED", eventType: "INVOICE_ISSUED_GROSS", sourceId: "invoice-1" }
+        : null),
+    },
     paymentReceipt: { findUnique: vi.fn(async () => null) },
     advanceApplication: { findUnique: vi.fn(async () => null) },
     ledgerAccount: {
@@ -97,7 +144,57 @@ describe("financial source posting builders", () => {
     amountDueMock.getInvoiceAmountDueSnapshot.mockReset();
   });
 
-  it("posts a verified invoice receipt to settlement clearing without allocation", async () => {
+  it("recognizes the issued invoice gross as receivable before any collection", async () => {
+    const { db } = makeDb();
+    const adapter = makeAdapter();
+
+    const result = await postInvoiceIssuedToLedger(db, "invoice-1", adapter);
+
+    expect(result.ok).toBe(true);
+    const input = adapter.post.mock.calls[0][0];
+    expect(input.envelope.posting.eventType).toBe("INVOICE_ISSUED_GROSS");
+    expect(input.envelope.journal.lines).toEqual([
+      expect.objectContaining({ accountCode: "CUSTOMER_RECEIVABLES", side: "DEBIT", amountIrr: "210000" }),
+      expect.objectContaining({ accountCode: "INVOICE_GROSS_CONTROL", side: "CREDIT", amountIrr: "210000" }),
+    ]);
+  });
+
+  it("moves the full gross invoice into settlement clearing only after the amount due reaches zero", async () => {
+    const { db } = makeDb();
+    amountDueMock.getInvoiceAmountDueSnapshot.mockResolvedValue({
+      invoiceId: "invoice-1", billingCaseId: "billing-case-1", customerId: "customer-1",
+      grossAmountIrr: 210000, verifiedInvoicePaymentsAppliedIrr: 160000,
+      advanceApplicationsAppliedIrr: 50000, amountDueIrr: 0, unappliedAdvanceIrr: 0,
+    });
+    const adapter = makeAdapter();
+
+    const result = await postInvoiceGrossSettlementToLedger(db, "invoice-1", adapter);
+
+    expect(result).toMatchObject({ ok: true, status: "POSTED", journalId: "journal-test-1" });
+    const input = adapter.post.mock.calls[0][0];
+    expect(input.envelope.posting.eventType).toBe("INVOICE_GROSS_SETTLED");
+    expect(input.envelope.journal.lines).toEqual([
+      expect.objectContaining({ accountCode: "INVOICE_GROSS_CONTROL", side: "DEBIT", amountIrr: "210000" }),
+      expect.objectContaining({ accountCode: "INVOICE_SETTLEMENT_CLEARING", side: "CREDIT", amountIrr: "210000" }),
+    ]);
+  });
+
+  it("does not move any invoice amount into settlement clearing while an amount remains due", async () => {
+    const { db } = makeDb();
+    amountDueMock.getInvoiceAmountDueSnapshot.mockResolvedValue({
+      invoiceId: "invoice-1", billingCaseId: "billing-case-1", customerId: "customer-1",
+      grossAmountIrr: 210000, verifiedInvoicePaymentsAppliedIrr: 160000,
+      advanceApplicationsAppliedIrr: 0, amountDueIrr: 50000, unappliedAdvanceIrr: 0,
+    });
+    const adapter = makeAdapter();
+
+    const result = await postInvoiceGrossSettlementToLedger(db, "invoice-1", adapter);
+
+    expect(result).toEqual({ ok: true, status: "NOT_READY" });
+    expect(adapter.post).not.toHaveBeenCalled();
+  });
+
+  it("posts a verified invoice receipt against customer receivables, not settlement clearing", async () => {
     const receipt = makeReceipt("INVOICE_PAYMENT");
     const { db } = makeDb();
     db.paymentReceipt.findUnique.mockResolvedValue(receipt);
@@ -111,7 +208,7 @@ describe("financial source posting builders", () => {
     expect(input.envelope.posting.policy).toBeNull();
     expect(input.envelope.journal.lines).toEqual([
       expect.objectContaining({ accountCode: "PAYMENT_GATEWAY_CLEARING", side: "DEBIT", amountIrr: "250000" }),
-      expect.objectContaining({ accountCode: "INVOICE_SETTLEMENT_CLEARING", side: "CREDIT", amountIrr: "250000" }),
+      expect.objectContaining({ accountCode: "CUSTOMER_RECEIVABLES", side: "CREDIT", amountIrr: "250000" }),
     ]);
     expect(input.envelope.journal.lines.some((line: any) => /TECHNICIAN|COMMISSION|TAX/.test(line.accountCode))).toBe(false);
   });
@@ -188,7 +285,7 @@ describe("financial source posting builders", () => {
     expect(input.envelope.posting.eventType).toBe("CUSTOMER_ADVANCE_APPLIED");
     expect(input.envelope.journal.lines).toEqual([
       expect.objectContaining({ accountCode: "CUSTOMER_ADVANCE_LIABILITY", side: "DEBIT", amountIrr: "80000" }),
-      expect.objectContaining({ accountCode: "INVOICE_SETTLEMENT_CLEARING", side: "CREDIT", amountIrr: "80000" }),
+      expect.objectContaining({ accountCode: "CUSTOMER_RECEIVABLES", side: "CREDIT", amountIrr: "80000" }),
     ]);
   });
 
@@ -196,7 +293,7 @@ describe("financial source posting builders", () => {
     const receipt = makeReceipt("INVOICE_PAYMENT");
     const { db, accounts } = makeDb();
     db.paymentReceipt.findUnique.mockResolvedValue(receipt);
-    accounts.INVOICE_SETTLEMENT_CLEARING.status = "SUSPENDED";
+    accounts.CUSTOMER_RECEIVABLES.status = "SUSPENDED";
     const adapter = makeAdapter();
 
     const result = await postVerifiedZarinpalReceiptToLedger(db, receipt.id, adapter);
