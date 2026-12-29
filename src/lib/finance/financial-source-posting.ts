@@ -80,8 +80,10 @@ function invoiceFinancialSnapshot(invoice: any): {
   components: Record<string, string>;
   snapshot: Record<string, unknown>;
 } | null {
+  const billingCase = invoice?.billingCase;
   if (
     !invoice ||
+    !billingCase ||
     invoice.currency !== "IRR" ||
     invoice.financialUnitStatus !== "VERIFIED_IRR" ||
     typeof invoice.id !== "string" ||
@@ -383,9 +385,9 @@ async function buildInvoiceIssuedSource(db: PrismaClient, invoiceId: string) {
     sourceType: "Invoice" as const,
     sourceId: invoice.id,
     sourceEventKey: "mekanix:invoice-issued:" + invoice.id + ":v1",
-    billingCaseId: invoice.billingCase.id,
+    billingCaseId: billingCase.id,
     invoiceId: invoice.id,
-    customerId: invoice.billingCase.customerId,
+    customerId: billingCase.customerId,
     amountIrr: financial.totalIrr,
     debitAccountCode: "CUSTOMER_RECEIVABLES" as const,
     creditAccountCode: "INVOICE_GROSS_CONTROL" as const,
@@ -398,12 +400,12 @@ async function buildInvoiceIssuedSource(db: PrismaClient, invoiceId: string) {
 async function buildInvoiceGrossSettlementSource(db: PrismaClient, invoiceId: string) {
   const loaded = await loadInvoiceFinancialSource(db, invoiceId);
   if (!loaded) return null;
-  const { invoice, financial } = loaded;
+  const { invoice, billingCase, financial } = loaded;
   const dueSnapshot = await getInvoiceAmountDueSnapshot(db, invoice.id);
   if (
     dueSnapshot.invoiceId !== invoice.id ||
-    dueSnapshot.billingCaseId !== invoice.billingCase.id ||
-    dueSnapshot.customerId !== invoice.billingCase.customerId ||
+    dueSnapshot.billingCaseId !== billingCase.id ||
+    dueSnapshot.customerId !== billingCase.customerId ||
     dueSnapshot.grossAmountIrr !== Number(financial.totalIrr)
   ) return null;
 
@@ -438,9 +440,9 @@ async function buildInvoiceGrossSettlementSource(db: PrismaClient, invoiceId: st
     sourceType: "Invoice" as const,
     sourceId: invoice.id,
     sourceEventKey: "mekanix:invoice-gross-settled:" + invoice.id + ":v1",
-    billingCaseId: invoice.billingCase.id,
+    billingCaseId: billingCase.id,
     invoiceId: invoice.id,
-    customerId: invoice.billingCase.customerId,
+    customerId: billingCase.customerId,
     amountIrr: financial.totalIrr,
     debitAccountCode: "INVOICE_GROSS_CONTROL" as const,
     creditAccountCode: "INVOICE_SETTLEMENT_CLEARING" as const,
