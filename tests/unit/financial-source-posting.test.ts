@@ -20,6 +20,7 @@ function makeReceipt(purpose: "INVOICE_PAYMENT" | "CUSTOMER_ADVANCE") {
   const providerReceiptId = "provider-ref-" + purpose.toLowerCase();
   const receipt = {
     id: receiptId,
+    paymentAttemptId: "attempt-" + purpose.toLowerCase(),
     customerId,
     billingCaseId,
     invoiceId,
