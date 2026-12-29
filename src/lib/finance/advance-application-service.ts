@@ -340,18 +340,19 @@ async function applyWithD1(
     );
     const insertPostingTask = d1.prepare(
       'INSERT INTO "FinancialPostingTask" ("id", "sourceEventKey", "sourceType", "sourceId", "eventType", "billingCaseId", "invoiceId", "amountIrr", "state", "attemptCount", "nextAttemptAt", "createdAt", "updatedAt") ' +
-      'SELECT ?, ?, \'AdvanceApplication\', aa."id", \'CUSTOMER_ADVANCE_APPLIED\', ca."billingCaseId", aa."invoiceId", aa."amountIrr", \'PENDING\', 0, ?, ?, ? ' +
+      'SELECT ?, \'mekanix:advance-application:\' || aa."id" || \':v1\', \'AdvanceApplication\', aa."id", \'CUSTOMER_ADVANCE_APPLIED\', ca."billingCaseId", aa."invoiceId", aa."amountIrr", \'PENDING\', 0, ?, ?, ? ' +
       'FROM "AdvanceApplication" aa JOIN "CustomerAdvance" ca ON ca."id" = aa."advanceId" ' +
-      'WHERE aa."id" = ? AND aa."invoiceId" = ? AND ca."billingCaseId" = ? ' +
+      'WHERE aa."idempotencyKey" = ? AND aa."invoiceId" = ? AND ca."billingCaseId" = ? ' +
       'ON CONFLICT("sourceEventKey") DO UPDATE SET "updatedAt" = excluded."updatedAt"'
-    ).bind(crypto.randomUUID(), sourceEventKey, now, now, now, applicationId, invoiceId, snapshot.billingCaseId);
+    ).bind(crypto.randomUUID(), now, now, now, idempotencyKey, invoiceId, snapshot.billingCaseId);
     const assertPostingTask = d1.prepare(
       'SELECT CASE WHEN EXISTS (' +
       'SELECT 1 FROM "FinancialPostingTask" t JOIN "AdvanceApplication" aa ON t."sourceId" = aa."id" ' +
-      'WHERE aa."id" = ? AND t."sourceEventKey" = ? AND t."sourceType" = \'AdvanceApplication\' ' +
+      'WHERE aa."idempotencyKey" = ? AND t."sourceEventKey" = \'mekanix:advance-application:\' || aa."id" || \':v1\' ' +
+      'AND t."sourceType" = \'AdvanceApplication\' AND t."eventType" = \'CUSTOMER_ADVANCE_APPLIED\' ' +
       'AND t."billingCaseId" = ? AND t."invoiceId" = ? AND t."amountIrr" = aa."amountIrr") ' +
       'THEN 1 ELSE json_extract(\'not-json\', \'$\') END'
-    ).bind(applicationId, sourceEventKey, snapshot.billingCaseId, invoiceId);
+    ).bind(idempotencyKey, snapshot.billingCaseId, invoiceId);
     statements.push(insert, assertInserted, insertPostingTask, assertPostingTask);
     applicationKeys.push(idempotencyKey);
 
