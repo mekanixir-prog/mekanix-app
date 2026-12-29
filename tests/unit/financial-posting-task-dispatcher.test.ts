@@ -146,7 +146,7 @@ describe("financial posting task dispatcher", () => {
     expect(getTask().state).toBe("PENDING");
     expect(getTask().attemptCount).toBe(0);
     expect(getTask().lastError).toBe("INVOICE_GROSS_SETTLEMENT_NOT_READY");
-    expect(getTask().nextAttemptAt.getTime()).toBe(now.getTime() + 60_000);
+    expect(getTask().nextAttemptAt.getTime()).toBe(now.getTime() + 15 * 60_000);
   });
 
   it("retries a source builder failure with a bounded delay", async () => {
