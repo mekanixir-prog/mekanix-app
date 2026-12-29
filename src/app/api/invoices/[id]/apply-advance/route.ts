@@ -9,7 +9,10 @@ import {
   AdvanceApplicationPersistenceError,
 } from "@/lib/finance/advance-application-service";
 import { InvoiceAmountDueError } from "@/lib/finance/invoice-amount-due";
-import { postCustomerAdvanceApplicationToLedger } from "@/lib/finance/financial-source-posting";
+import {
+  postCustomerAdvanceApplicationToLedger,
+  postInvoiceGrossSettlementToLedger,
+} from "@/lib/finance/financial-source-posting";
 
 async function POSTHandler(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await requireAuth(req);
@@ -109,6 +112,20 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ id: str
         ledgerPostingPending = true;
       }
     }
+    let grossSettlementStatus: "NOT_READY" | "POSTED" | "REPLAYED" = "NOT_READY";
+    if (!ledgerPostingPending) {
+      try {
+        const grossSettlement = await postInvoiceGrossSettlementToLedger(db, invoice.id);
+        if (!grossSettlement.ok) {
+          ledgerPostingPending = true;
+        } else {
+          grossSettlementStatus = grossSettlement.status;
+        }
+      } catch {
+        ledgerPostingPending = true;
+      }
+    }
+
     if (ledgerPostingPending) {
       return NextResponse.json({
         ok: false,
@@ -126,6 +143,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ id: str
         currency: "IRR",
         ledgerApplicationsChecked,
         settlementStatus: "NOT_SETTLED",
+        grossSettlementStatus: "PENDING",
       }, { status: 503, headers: { "Retry-After": "30" } });
     }
 
@@ -159,8 +177,9 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ id: str
       unappliedAdvanceIrr: result.snapshot.unappliedAdvanceIrr,
       currency: "IRR",
       invoiceStatus: invoice.status,
-      settlementStatus: "NOT_SETTLED",
-      ledgerPostingStatus: ledgerApplicationsChecked > 0 ? "POSTED" : "NOT_REQUIRED",
+      settlementStatus: grossSettlementStatus === "POSTED" || grossSettlementStatus === "REPLAYED" ? "SETTLED" : "NOT_SETTLED",
+      grossSettlementStatus,
+      ledgerPostingStatus: ledgerApplicationsChecked > 0 || grossSettlementStatus === "POSTED" || grossSettlementStatus === "REPLAYED" ? "POSTED" : "NOT_REQUIRED",
       activePaymentAttemptStatus: activePaymentAttempt?.status ?? null,
       activePaymentAttemptExpiresAt: activePaymentAttempt?.expiresAt ? activePaymentAttempt.expiresAt.toISOString() : null,
       activePaymentUrl,
