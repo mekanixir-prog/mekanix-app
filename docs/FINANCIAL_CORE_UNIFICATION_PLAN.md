@@ -264,4 +264,19 @@ No Production account chart has been activated and no real money movement has oc
 
 The child candidate `feat/financial-ledger-outbox-dispatcher` implements a shared Prisma Outbox dispatcher for D1 and PostgreSQL. It claims `LEDGER_JOURNAL_POSTED` events with compare-and-set leases, verifies payload digest and journal identity, records an immutable idempotent consumer receipt, retries transient failures with bounded exponential backoff and moves permanent/max-attempt failures to DEAD. A one-minute Cloudflare Cron Worker calls a secret-protected internal endpoint.
 
-This consumer is audit-only. It does not perform payout, refund, provider settlement, tax or commission allocation. Worker deployment is still pending app/Worker secrets, a real staging origin, migration validation and exact-head checks. Cross-boundary source posting recovery still relies on idempotent route/callback retries; a dedicated source-task reconciler is a separate release gate.
+This consumer is audit-only. It does not perform payout, refund, provider settlement, tax or commission allocation. Worker deployment is still pending app/Worker secrets, a real staging origin, migration validation and exact-head checks. A durable source-posting task queue is now added in the next child candidate; see §10. Legacy source records created before task insertion still require a separately reviewed historical backfill.
+
+
+## 10. Automatic source-to-ledger recovery — 2026-12-29
+
+The child candidate `feat/financial-source-posting-task-queue` adds a durable task record in the same transaction as each new source event:
+
+- Invoice issuance enqueues the issue journal and full-gross settlement task.
+- Server-verified Zarinpal invoice/advance receipts enqueue their corresponding clearing task.
+- Same-BillingCase advance applications enqueue their liability-to-receivable task.
+- The dispatcher uses the existing immutable source builders and exact source keys; it never calculates allocations or invents account destinations.
+- The invoice gross-settlement task waits until the canonical amount due is zero and all receipt/application journals are confirmed POSTED. A not-ready state is deferred 15 minutes without consuming a retry attempt.
+- The dispatcher verifies the posted journal's source identity, event type, IRR currency and exact balanced amount before acknowledging the task. The Outbox dispatcher then handles the journal event.
+- Leases, retry, dead-letter and idempotent replay cover process crashes between source commit, journal commit and task acknowledgement.
+
+This closes automatic recovery for newly created invoices, verified receipts and advance applications once the migrations and Worker are deployed. It does not backfill legacy source rows. Refunds/cancellations, approved allocation policy, historical reconciliation and external Sandbox verification remain separate release gates.
