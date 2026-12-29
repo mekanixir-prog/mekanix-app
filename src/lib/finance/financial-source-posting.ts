@@ -506,6 +506,7 @@ async function buildReceiptSource(db: PrismaClient, receiptId: string) {
     attempt.payerUserId !== receipt.billingCase?.customer?.userId ||
     attempt.purpose !== receipt.purpose ||
     attempt.billingCaseId !== receipt.billingCaseId ||
+    attempt.invoiceId !== receipt.invoiceId ||
     attempt.providerReferenceId !== receipt.providerReceiptId ||
     attempt.currency !== "IRR" ||
     attempt.financialUnitStatus !== "VERIFIED_IRR" ||
