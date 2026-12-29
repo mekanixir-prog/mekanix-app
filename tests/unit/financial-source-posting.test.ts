@@ -38,6 +38,7 @@ function makeReceipt(purpose: "INVOICE_PAYMENT" | "CUSTOMER_ADVANCE") {
       orderId: "order-" + receiptId,
       payerUserId: "user-1",
       verifiedAt: new Date("2026-12-28T05:00:00.000Z"),
+      invoiceId,
       purpose,
       billingCaseId,
       providerReferenceId: providerReceiptId,
@@ -245,6 +246,19 @@ describe("financial source posting builders", () => {
   it("rejects a receipt attempt initiated by a different BillingCase customer", async () => {
     const receipt = makeReceipt("INVOICE_PAYMENT");
     receipt.paymentAttempt.payerUserId = "other-user";
+    const { db } = makeDb();
+    db.paymentReceipt.findUnique.mockResolvedValue(receipt);
+    const adapter = makeAdapter();
+
+    const result = await postVerifiedZarinpalReceiptToLedger(db, receipt.id, adapter);
+
+    expect(result).toEqual({ ok: false, code: "SOURCE_SNAPSHOT_MISMATCH" });
+    expect(adapter.post).not.toHaveBeenCalled();
+  });
+
+  it("rejects a receipt attempt bound to a different invoice", async () => {
+    const receipt = makeReceipt("INVOICE_PAYMENT");
+    receipt.paymentAttempt.invoiceId = "different-invoice";
     const { db } = makeDb();
     db.paymentReceipt.findUnique.mockResolvedValue(receipt);
     const adapter = makeAdapter();
