@@ -698,9 +698,10 @@ async function postSource(
 }
 
 /**
- * Posts only the verified receipt leg. Invoice-payment receipts credit the
- * settlement clearing account; customer advances credit the customer-liability
- * account. No tax, commission, technician share or payout is allocated here.
+ * Posts only the verified receipt leg. Invoice-payment receipts reduce
+ * customer receivables; customer advances credit the customer-liability
+ * account. Gross invoice value reaches settlement clearing only after the
+ * receivable is fully covered. No allocation is generated here.
  */
 export async function postVerifiedZarinpalReceiptToLedger(
   db: PrismaClient,
@@ -712,8 +713,9 @@ export async function postVerifiedZarinpalReceiptToLedger(
 
 /**
  * Moves only the applied portion of a same-BillingCase customer advance from
- * customer-advance liability into invoice settlement clearing. Any unapplied
- * remainder stays a customer liability.
+ * customer-advance liability into customer receivables. A separate one-time
+ * gross-settlement event later moves the complete invoice total into settlement
+ * clearing. Any unapplied remainder stays a customer liability.
  */
 export async function postCustomerAdvanceApplicationToLedger(
   db: PrismaClient,
