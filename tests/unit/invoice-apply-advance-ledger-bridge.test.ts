@@ -48,7 +48,7 @@ const snapshot = {
   unappliedAdvanceIrr: 0,
 };
 
-function makeDb(applications = [{ id: "application-1", advance: { billingCaseId: "billing-case-1" } }]) {
+function makeDb(applications = [{ id: "application-1", advance: { billingCaseId: "billing-case-1", receiptId: "receipt-1" } }]) {
   return {
     invoice: {
       findUnique: vi.fn().mockResolvedValue({
@@ -137,7 +137,7 @@ describe("invoice advance route ledger bridge", () => {
     expect(response.status).toBe(200);
     expect(mocks.postGrossSettlement).toHaveBeenCalledWith(db, "invoice-1");
     expect(body).toMatchObject({
-      settlementStatus: "SETTLED",
+      settlementStatus: "GROSS_CLEARED",
       grossSettlementStatus: "POSTED",
       ledgerPostingStatus: "POSTED",
     });
