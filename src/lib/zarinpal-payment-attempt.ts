@@ -204,7 +204,9 @@ export async function recordZarinpalVerifiedReceiptAtomically(
       'JOIN "PaymentAttempt" a ON a."id" = r."paymentAttemptId" ' +
       'WHERE a."orderId" = ? AND a."providerAuthority" = ? AND a."providerReferenceId" = ? ' +
       'AND t."sourceEventKey" = \'mekanix:verified-receipt:\' || r."id" || \':v1\' ' +
-      'AND t."sourceType" = \'PaymentReceipt\' AND t."billingCaseId" = r."billingCaseId" ' +
+      'AND t."sourceType" = \'PaymentReceipt\' AND t."sourceId" = r."id" ' +
+      'AND t."eventType" = CASE WHEN r."purpose" = \'INVOICE_PAYMENT\' THEN \'ZARINPAL_INVOICE_RECEIPT\' ELSE \'ZARINPAL_CUSTOMER_ADVANCE_RECEIPT\' END ' +
+      'AND t."billingCaseId" = r."billingCaseId" AND t."invoiceId" IS r."invoiceId" ' +
       'AND t."amountIrr" = r."amountIrr") THEN 1 ELSE json_extract(\'not-json\', \'$\') END'
     ).bind(input.orderId, input.authority, input.providerReferenceId);
 
