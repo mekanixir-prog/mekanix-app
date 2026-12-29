@@ -107,7 +107,7 @@ All listed active PRs are Draft and unmerged. Exact-head workflows were re-fetch
 
 Reviewed sequence: #292 → #298 → #299 → #300 → #301 → #302 → #303 → #304 → #305 → #306 → #309. PR #303 inherits the #302 PostgreSQL concurrency tests; those files are not duplicated in its diff. PR #309 is stacked on #306 and incorporates the Outbox work previously isolated in #307/#308. PRs #307 and #308 are closed, unmerged, and superseded. No code in this chain has been merged to `main`.
 
-Last code-bearing #309 head `cc16f80545e3c72d73265fee7b244d65bd7f8eb7` passed all 7 workflows. The current PR head `dcc1e283672cffa6d2217b838b93e646f02b0e7f` contains documentation-only synchronization; its reruns are in progress (Secret Scan passed; CI, PostgreSQL CI, Docker E2E, Cloudflare Build, Production Readiness and CodeQL were still running at 10:37). GitHub reports the PR as mergeable, but it remains Draft / NO-GO pending those reruns and the gates below.
+Last code-bearing #309 head `cc16f80545e3c72d73265fee7b244d65bd7f8eb7` passed all 7 workflows. The current PR head `a200fdc6a8ec836e05c552a9733e28cf00cea84f` is six documentation-only commits ahead; the GitHub compare confirms that no source, schema, migration or test files changed after the passing code head. Path filters did not launch another workflow set for these documentation-only commits. GitHub reports the PR as mergeable, but it remains Draft / NO-GO pending staging and independent review gates below.
 
 ## 5. What is implemented
 
