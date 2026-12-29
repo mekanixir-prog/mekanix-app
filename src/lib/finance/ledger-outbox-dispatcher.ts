@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
-import { deriveOutboxEventKeyV2 } from "@/lib/finance/posting-envelope-v2";
+import { deriveOutboxEventKeyV2, derivePostingKeyV2 } from "@/lib/finance/posting-envelope-v2";
 
 const CONSUMER_NAME = "ledger-integrity-v1";
 const BATCH_SIZE = 25;
@@ -188,6 +188,7 @@ async function consumeLedgerJournalPosted(
     journal.sourceType !== payload.sourceType ||
     journal.sourceId !== payload.sourceId ||
     journal.sourceEventKey !== payload.sourceEventKey ||
+    journal.postingKey !== derivePostingKeyV2(payload.sourceEventKey) ||
     journal.currency !== "IRR" ||
     journal.financialUnitStatus !== "VERIFIED_IRR" ||
     journalDebit !== amountIrr ||
