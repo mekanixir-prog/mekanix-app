@@ -105,10 +105,10 @@ function makeDb(overrides: Record<string, unknown> = {}) {
     ledgerJournal: {
       findUnique: vi.fn(async ({ where }: any) => {
         if (where.sourceEventKey === "mekanix:invoice-issued:invoice-1:v1") {
-          return { id: "journal-invoice-issued", status: "POSTED", eventType: "INVOICE_ISSUED_GROSS", sourceId: "invoice-1" };
+          return { id: "journal-invoice-issued", status: "POSTED", eventType: "INVOICE_ISSUED_GROSS", sourceId: "invoice-1", currency: "IRR", debitTotalIrr: BigInt(210000), creditTotalIrr: BigInt(210000) };
         }
         if (where.sourceEventKey === "mekanix:verified-receipt:receipt-customer_advance:v1") {
-          return { id: "journal-advance-receipt", status: "POSTED", eventType: "ZARINPAL_CUSTOMER_ADVANCE_RECEIPT", sourceId: "receipt-customer_advance" };
+          return { id: "journal-advance-receipt", status: "POSTED", eventType: "ZARINPAL_CUSTOMER_ADVANCE_RECEIPT", sourceId: "receipt-customer_advance", currency: "IRR", debitTotalIrr: BigInt(80000), creditTotalIrr: BigInt(80000) };
         }
         return null;
       }),
