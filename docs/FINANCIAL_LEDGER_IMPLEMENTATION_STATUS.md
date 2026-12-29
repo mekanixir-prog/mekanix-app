@@ -25,9 +25,13 @@
 | #300 | Shared BillingCase write fence and payment reservation | Draft; exact-head checks green |
 | #301 | Customer invoice / advance / Zarinpal flow | Draft; exact-head checks green |
 | #302 | PostgreSQL BillingCase concurrency and production-service tests | Draft; exact-head checks green |
-| #303 | Initial production ledger schema and atomic persistence adapters | Draft; all 7 exact-head workflows and the local-D1 production-adapter harness passed; still not production-ready |
+| #303 | Initial production ledger schema and atomic persistence adapters | Draft; all 7 exact-head workflows and the local-D1 production-adapter harness passed |
+| #304 | Trusted source-event builders | Draft; all 7 exact-head workflows passed |
+| #305 | Zarinpal callback and advance-route ledger bridge | Draft; all 7 exact-head workflows passed |
+| #306 | Gross-first invoice issuance and settlement posting | Draft; all 7 exact-head workflows passed, including Docker E2E |
+| #309 | Durable source-posting task queue + Outbox dispatcher/consumer | Draft; CI, Production Readiness, PostgreSQL CI, Cloudflare Build, CodeQL and Secret Scan passed; Docker E2E was still running at this review |
 
-PR #303 is stacked directly on PR #302's test branch. After retargeting, the #302 PostgreSQL concurrency test files are inherited from the parent and are not duplicated in the #303 diff. The reviewed chain is #301 → #302 → #303 → #304 → #305. All remain Draft; none is merged to main.
+PR #303 is stacked directly on PR #302's test branch. The #302 PostgreSQL concurrency test files are inherited, not duplicated. The reviewed chain is #301 → #302 → #303 → #304 → #305 → #306 → #309. PRs #307 and #308 were closed as superseded by #309; no code from them was merged to main. All active PRs remain Draft; none is merged to main.
 
 ## 3. Implemented in PR #303
 
@@ -50,7 +54,7 @@ PR #303 is stacked directly on PR #302's test branch. After retargeting, the #30
 
 These pieces are not yet complete:
 - Full admin-controlled provisioning/approval workflow for event types, policies, source snapshots, account codes and outbox event schemas. PR #304 now provides a server-side allowlist and guard-revision provisioning for three policy-neutral source events, but not an admin registry UI.
-- A chart of accounts approved for MEKANIX operations. No accounts are seeded.
+- A production chart of accounts is not yet owner-approved or activated. The provisioning script seeds/activates only an isolated Docker E2E test database; no production account rows are created.
 - D1 production-adapter local-runtime integration tests now cover POSTED/replay, same-key conflict, stale proof rejection and rollback after outbox-insert failure. These passed on PR #303's exact head.
 - Verified Zarinpal receipt and same-BillingCase advance-application source builders are implemented in #304 and connected to their routes in #305.
 - Gross-first invoice-issuance posting is still missing: the invoice-creation route does not yet post the full invoice gross amount into settlement clearing. Receipt/application entries must not be mistaken for that invoice-level posting.
