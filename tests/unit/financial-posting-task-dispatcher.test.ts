@@ -68,9 +68,17 @@ function makeDb(options: {
     return pending || expired ? { id: current.id } : null;
   });
   const updateMany = vi.fn(async ({ where, data }: any) => {
+    const eligible = where.OR
+      ? where.OR.some((condition: any) => {
+          if (condition.state !== current.state) return false;
+          if (condition.nextAttemptAt?.lte) return current.nextAttemptAt <= condition.nextAttemptAt.lte;
+          if (condition.leaseUntil?.lte) return current.leaseUntil !== null && current.leaseUntil <= condition.leaseUntil.lte;
+          return false;
+        })
+      : current.state === where.state;
     if (
       current.id !== where.id ||
-      current.state !== where.state ||
+      !eligible ||
       (where.leaseToken && current.leaseToken !== where.leaseToken)
     ) return { count: 0 };
 
