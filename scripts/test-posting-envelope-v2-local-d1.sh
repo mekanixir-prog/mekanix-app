@@ -28,6 +28,10 @@ bunx wrangler@4.156.2 d1 execute "$DB_NAME" --local --config "$CONFIG" \
 bunx wrangler@4.156.2 d1 execute "$DB_NAME" --local --config "$CONFIG" \
   --file prisma/migrations/20261228080000_production_financial_ledger/migration.sql --yes
 bunx wrangler@4.156.2 d1 execute "$DB_NAME" --local --config "$CONFIG" \
+  --file prisma/migrations/20261229120000_financial_outbox_consumer_receipt/migration.sql --yes
+bunx wrangler@4.156.2 d1 execute "$DB_NAME" --local --config "$CONFIG" \
+  --file prisma/migrations/20261229130000_financial_source_posting_task/migration.sql --yes
+bunx wrangler@4.156.2 d1 execute "$DB_NAME" --local --config "$CONFIG" \
   --file tests/fixtures/posting-envelope-v2-production-d1-failure.sql --yes
 
 CI=1 bunx wrangler@4.156.2 dev --local --config "$CONFIG" \
@@ -44,6 +48,12 @@ for _ in $(seq 1 60); do
   sleep 1
 done
 if [ "$READY" != "1" ]; then cat "$LOG_FILE"; echo "❌ D1 Worker did not start"; exit 1; fi
+
+echo "0) Verify FinancialPostingTask immutable identity/delete guards on real local D1"
+TASK_GUARDS="$(curl --silent --show-error --fail-with-body -X POST "http://127.0.0.1:$PORT/test-financial-posting-task-guards")"
+grep -q '"identityImmutable":true' <<<"$TASK_GUARDS"
+grep -q '"deleteImmutable":true' <<<"$TASK_GUARDS"
+grep -q '"mutableLeaseAllowed":true' <<<"$TASK_GUARDS"
 
 posting_key_for() {
   local key="$1"
