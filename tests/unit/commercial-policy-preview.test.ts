@@ -57,6 +57,13 @@ describe("commercial policy calculation preview", () => {
     expect(result.commission.previewAmountIrr).toBe(10_800);
   });
 
+  it("rejects a preview discount above the policy's ten-percent ceiling", () => {
+    expect(() => calculateCommercialPolicyPreview(DEFAULT_COMMERCIAL_POLICY, {
+      ...input,
+      laborDiscountIrr: 10_001,
+    })).toThrow(/discount ceiling/);
+  });
+
   it("rejects attempts to switch commission to a pre-discount base", () => {
     const invalid = policy({
       discounts: { ...DEFAULT_COMMERCIAL_POLICY.discounts, commissionBase: "BEFORE_DISCOUNT" },
