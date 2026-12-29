@@ -1,3 +1,5 @@
+import { isZarinpalSandboxEnabled } from "@/lib/zarinpal-sandbox-guard";
+
 // MEKANIX — Payment Gateway Abstraction
 //
 // The Zarinpal adapter is exposed only through the dedicated guarded Sandbox
@@ -249,17 +251,18 @@ export function createZarinpalProviderForTesting(merchantId: string): {
 }
 
 /**
- * Runtime access to the Zarinpal sandbox adapter only.
- * This deliberately rejects Production and never switches to the live API host.
+ * Runtime access to the Zarinpal Sandbox adapter only.
+ * A production build is permitted only when explicitly identified as staging
+ * and the separate sandbox opt-in is true. This adapter always uses the
+ * sandbox.zarinpal.com host; it has no Live endpoint or fallback.
  */
 export function getZarinpalSandboxProvider(
   env: Record<string, string | undefined> = process.env,
 ): { create: CreatePaymentFn; verify: VerifyPaymentFn } {
-  if (env.NODE_ENV !== "development" && env.NODE_ENV !== "test") {
-    throw new Error("Zarinpal sandbox adapter requires an explicit development or test runtime");
-  }
-  if (env.PAYMENT_PROVIDER?.trim().toLowerCase() !== "zarinpal") {
-    throw new Error("Set PAYMENT_PROVIDER=zarinpal to enable the Zarinpal sandbox");
+  if (!isZarinpalSandboxEnabled(env)) {
+    throw new Error(
+      "Zarinpal Sandbox requires development/test, or a production build explicitly marked MEKANIX_DEPLOYMENT_ENV=staging with MEKANIX_ZARINPAL_SANDBOX_ENABLED=true, PAYMENT_PROVIDER=zarinpal and a Sandbox merchant ID",
+    );
   }
   const merchantId = env.ZARINPAL_MERCHANT_ID?.trim();
   if (!merchantId) throw new Error("ZARINPAL_MERCHANT_ID is required for sandbox requests");
