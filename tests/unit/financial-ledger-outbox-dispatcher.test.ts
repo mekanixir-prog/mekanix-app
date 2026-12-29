@@ -4,6 +4,7 @@ import {
   dispatchLedgerOutboxBatch,
   parseFinancialOutboxPayload,
 } from "@/lib/finance/ledger-outbox-dispatcher";
+import { deriveOutboxEventKeyV2, derivePostingKeyV2 } from "@/lib/finance/posting-envelope-v2";
 
 const now = new Date("2026-12-29T06:00:00.000Z");
 
