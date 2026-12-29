@@ -121,6 +121,7 @@ describe("Zarinpal initiation financial-balance guards", () => {
     mocks.paymentAttemptUpdate.mockResolvedValue({ id: "attempt-1" });
     mocks.ledgerJournalFindUnique.mockResolvedValue({
       id: "invoice-journal-1", status: "POSTED", eventType: "INVOICE_ISSUED_GROSS", sourceId: "invoice-1",
+      currency: "IRR", debitTotalIrr: 125_000, creditTotalIrr: 125_000,
     });
     mocks.readIdempotencyKey.mockReturnValue("idem-1");
     mocks.inspectLegacyPrepayEvidence.mockResolvedValue({ required: false });
