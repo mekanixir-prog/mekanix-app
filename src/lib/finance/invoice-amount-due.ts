@@ -249,6 +249,7 @@ export async function getInvoiceAmountDueSnapshot(
       invoiceId: null,
       billingCaseId,
       customerId,
+      payerUserId,
     });
     if (advance.billingCaseId !== billingCaseId || advance.customerId !== customerId) {
       throw new InvoiceAmountDueError("FINANCIAL_EVIDENCE_MISMATCH");
