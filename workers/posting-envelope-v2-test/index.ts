@@ -77,12 +77,12 @@ export default {
         },
         ...envelope.journal.lines.map((line) => ({
           kind: "ACCOUNT" as const,
-          subjectKey: line.lineNumber + ":" + line.accountCode + ":" + line.sourceRecordType + ":" + line.sourceRecordId,
+          subjectKey: line.accountCode,
           revision: "r1",
         })),
         ...envelope.outbox.map((event) => ({
           kind: "OUTBOX_EVENT" as const,
-          subjectKey: event.eventKey,
+          subjectKey: event.eventType + ":v" + event.eventSchemaVersion,
           revision: "r1",
         })),
       ];
@@ -119,12 +119,11 @@ export default {
         validateAccountCode: async ({ line, lineOrdinal }) => ({
           ok: true,
           proof: proofs.find((proof) => proof.kind === "ACCOUNT" &&
-            proof.subjectKey === (lineOrdinal + 1) + ":" + line.accountCode + ":" +
-              line.sourceRecordType + ":" + line.sourceRecordId)!,
+            proof.subjectKey === line.accountCode)!,
         }),
         validateOutboxEvent: async ({ event }) => ({
           ok: true,
-          proof: proofs.find((proof) => proof.kind === "OUTBOX_EVENT" && proof.subjectKey === event.eventKey)!,
+          proof: proofs.find((proof) => proof.kind === "OUTBOX_EVENT" && proof.subjectKey === event.eventType + ":v" + event.eventSchemaVersion)!,
         }),
         validateReversalTarget: async ({ reversalOfJournalId }) => ({
           ok: true,
