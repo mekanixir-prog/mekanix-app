@@ -7,7 +7,7 @@ import {
 const verifiedAt = new Date("2026-12-27T09:00:00.000Z");
 
 function receipt(overrides: Record<string, unknown> = {}) {
-  return {
+  const value = {
     id: "receipt-1",
     purpose: "INVOICE_PAYMENT",
     invoiceId: "invoice-1",
@@ -20,6 +20,22 @@ function receipt(overrides: Record<string, unknown> = {}) {
     verificationEvidenceHash: "sha256:" + "a".repeat(64),
     verifiedAt,
     ...overrides,
+  };
+  return {
+    ...value,
+    paymentAttempt: {
+      status: "VERIFIED",
+      provider: value.provider,
+      purpose: value.purpose,
+      billingCaseId: value.billingCaseId,
+      invoiceId: value.invoiceId,
+      providerReferenceId: value.providerReceiptId,
+      amountIrr: value.amountIrr,
+      currency: value.currency,
+      financialUnitStatus: "VERIFIED_IRR",
+      verificationEvidenceHash: value.verificationEvidenceHash,
+      verifiedAt,
+    },
   };
 }
 
@@ -129,6 +145,24 @@ describe("getInvoiceAmountDueSnapshot", () => {
   it("rejects an advance owned by another BillingCase", async () => {
     const source = invoice() as any;
     source.billingCase.customerAdvances[0].billingCaseId = "billing-case-other";
+
+    await expect(getInvoiceAmountDueSnapshot(dbWith(source) as never, "invoice-1"))
+      .rejects.toMatchObject({ code: "FINANCIAL_EVIDENCE_MISMATCH" });
+  });
+
+  it("rejects receipt evidence without a matching server-verified payment attempt", async () => {
+    const source = invoice() as any;
+    source.paymentReceipts[0].paymentAttempt = null;
+    source.invoicePaymentApplications[0].receipt.paymentAttempt = null;
+
+    await expect(getInvoiceAmountDueSnapshot(dbWith(source) as never, "invoice-1"))
+      .rejects.toMatchObject({ code: "FINANCIAL_EVIDENCE_MISMATCH" });
+  });
+
+  it("rejects a payment attempt whose provider reference or amount differs from the receipt", async () => {
+    const source = invoice() as any;
+    source.paymentReceipts[0].paymentAttempt.providerReferenceId = "different-provider-ref";
+    source.invoicePaymentApplications[0].receipt.paymentAttempt.providerReferenceId = "different-provider-ref";
 
     await expect(getInvoiceAmountDueSnapshot(dbWith(source) as never, "invoice-1"))
       .rejects.toMatchObject({ code: "FINANCIAL_EVIDENCE_MISMATCH" });
