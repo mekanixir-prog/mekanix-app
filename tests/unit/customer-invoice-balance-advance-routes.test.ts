@@ -50,7 +50,9 @@ vi.mock("@/lib/finance/invoice-amount-due", () => {
 });
 
 vi.mock("@/lib/finance/financial-source-posting", () => ({
-  postCustomerAdvanceApplicationToLedger: vi.fn(),
+  postCustomerAdvanceApplicationToLedger: vi.fn(async () => ({ ok: true, status: "POSTED", journalId: "advance-journal" })),
+  postVerifiedZarinpalReceiptToLedger: vi.fn(async () => ({ ok: true, status: "POSTED", journalId: "receipt-journal" })),
+  postInvoiceGrossSettlementToLedger: vi.fn(async () => ({ ok: true, status: "NOT_READY" })),
 }));
 
 vi.mock("@/lib/finance/advance-application-service", () => {
