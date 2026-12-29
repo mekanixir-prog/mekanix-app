@@ -29,6 +29,7 @@ function makeReceipt(purpose: "INVOICE_PAYMENT" | "CUSTOMER_ADVANCE") {
     sourceEventKey: "zarinpal:" + providerReceiptId,
     amountIrr,
     currency: "IRR",
+    financialUnitStatus: "VERIFIED_IRR",
     verificationEvidenceHash: "sha256:" + "a".repeat(64),
     verifiedAt: new Date("2026-12-28T05:00:00.000Z"),
     paymentAttempt: {
