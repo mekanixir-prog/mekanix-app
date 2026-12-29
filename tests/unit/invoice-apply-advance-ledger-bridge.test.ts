@@ -144,7 +144,7 @@ describe("invoice advance route ledger bridge", () => {
   });
 
   it("does not post an application owned by another BillingCase", async () => {
-    const db = makeDb([{ id: "foreign-application", advance: { billingCaseId: "billing-case-other" } }]);
+    const db = makeDb([{ id: "foreign-application", advance: { billingCaseId: "billing-case-other", receiptId: "receipt-foreign" } }]);
     mocks.getDbForLib.mockResolvedValue(db);
 
     const response = await (POST as any)(request(), { params: Promise.resolve({ id: "invoice-1" }) });
