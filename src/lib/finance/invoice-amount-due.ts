@@ -67,7 +67,7 @@ function assertVerifiedReceipt(
     typeof receipt.providerReceiptId !== "string" ||
     !receipt.providerReceiptId.trim() ||
     typeof receipt.verificationEvidenceHash !== "string" ||
-    !receipt.verificationEvidenceHash.trim() ||
+    !/^sha256:[a-f0-9]{64}$/i.test(receipt.verificationEvidenceHash) ||
     !(receipt.verifiedAt instanceof Date) ||
     Number.isNaN(receipt.verifiedAt.getTime())
   ) {
@@ -262,7 +262,7 @@ export async function getInvoiceAmountDueSnapshot(
         typeof refund.idempotencyKey !== "string" ||
         !refund.idempotencyKey.trim() ||
         typeof refund.confirmationEvidenceHash !== "string" ||
-        !refund.confirmationEvidenceHash.trim() ||
+        !/^sha256:[a-f0-9]{64}$/i.test(refund.confirmationEvidenceHash) ||
         !(refund.confirmedAt instanceof Date) ||
         Number.isNaN(refund.confirmedAt.getTime())
       ) {
