@@ -15,6 +15,14 @@ CREATE TABLE "FinancialPostingTask" (
   "amountIrr" BIGINT NOT NULL CHECK ("amountIrr" > 0 AND "amountIrr" <= 9007199254740991),
   "state" TEXT NOT NULL DEFAULT 'PENDING' CHECK ("state" IN ('PENDING', 'LEASED', 'POSTED', 'DEAD')),
   "attemptCount" INTEGER NOT NULL DEFAULT 0 CHECK ("attemptCount" >= 0),
+  CHECK (
+    ("state" = 'LEASED' AND "leaseToken" IS NOT NULL AND "leaseUntil" IS NOT NULL)
+    OR ("state" <> 'LEASED' AND "leaseToken" IS NULL AND "leaseUntil" IS NULL)
+  ),
+  CHECK (
+    ("state" = 'POSTED' AND "postedJournalId" IS NOT NULL)
+    OR ("state" <> 'POSTED' AND "postedJournalId" IS NULL)
+  ),
   "nextAttemptAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "leaseToken" TEXT,
   "leaseUntil" TIMESTAMP(3),
