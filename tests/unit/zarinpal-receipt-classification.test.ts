@@ -25,6 +25,7 @@ function makePrismaDb(purpose: "CUSTOMER_ADVANCE" | "INVOICE_PAYMENT", invoiceId
     verificationEvidenceHash: verifiedInput.verificationEvidenceHash,
     amountIrr: BigInt(verifiedInput.amountIrr),
     currency: "IRR",
+    financialUnitStatus: "VERIFIED_IRR",
     customerId: "customer-1",
     billingCaseId: "billing-case-1",
     invoiceId,
