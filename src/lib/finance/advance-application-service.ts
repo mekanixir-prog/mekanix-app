@@ -184,7 +184,7 @@ async function applyWithPrisma(
 
           const sequence = (advance.applications?.length ?? 0) + 1;
           const idempotencyKey = applicationKey(advance.id, invoiceId, sequence);
-          await tx.advanceApplication.create({
+          const application = await tx.advanceApplication.create({
             data: {
               advanceId: advance.id,
               invoiceId,
@@ -192,6 +192,23 @@ async function applyWithPrisma(
               idempotencyKey,
             },
             select: { id: true },
+          });
+          const sourceEventKey = "mekanix:advance-application:" + application.id + ":v1";
+          const now = new Date();
+          await tx.financialPostingTask.upsert({
+            where: { sourceEventKey },
+            create: {
+              sourceEventKey,
+              sourceType: "AdvanceApplication",
+              sourceId: application.id,
+              eventType: "CUSTOMER_ADVANCE_APPLIED",
+              billingCaseId: snapshot.billingCaseId,
+              invoiceId,
+              amountIrr: BigInt(amountToApply),
+              state: "PENDING",
+              nextAttemptAt: now,
+            },
+            update: { updatedAt: now },
           });
 
           applicationsCreated += 1;
@@ -278,6 +295,8 @@ async function applyWithD1(
 
     const sequence = (advance.applications?.length ?? 0) + 1;
     const idempotencyKey = applicationKey(advance.id, invoiceId, sequence);
+    const applicationId = crypto.randomUUID();
+    const sourceEventKey = "mekanix:advance-application:" + applicationId + ":v1";
     const insert = d1.prepare(
       'INSERT INTO "AdvanceApplication" ("id", "advanceId", "invoiceId", "amountIrr", "idempotencyKey", "createdAt") ' +
       'SELECT ?, ca."id", i."id", ?, ?, ? ' +
@@ -304,7 +323,7 @@ async function applyWithD1(
       'AND NOT EXISTS (SELECT 1 FROM "AdvanceApplication" prior WHERE prior."idempotencyKey" = ?) ' +
       'ON CONFLICT("idempotencyKey") DO NOTHING'
     ).bind(
-      crypto.randomUUID(), amountToApply, idempotencyKey, now,
+      applicationId, amountToApply, idempotencyKey, now,
       invoiceId, advance.id, snapshot.billingCaseId, snapshot.customerId,
       snapshot.grossAmountIrr, amountToApply, amountToApply, idempotencyKey,
     );
@@ -319,7 +338,21 @@ async function applyWithD1(
       idempotencyKey, advance.id, invoiceId, amountToApply,
       snapshot.billingCaseId, snapshot.customerId,
     );
-    statements.push(insert, assertInserted);
+    const insertPostingTask = d1.prepare(
+      'INSERT INTO "FinancialPostingTask" ("id", "sourceEventKey", "sourceType", "sourceId", "eventType", "billingCaseId", "invoiceId", "amountIrr", "state", "attemptCount", "nextAttemptAt", "createdAt", "updatedAt") ' +
+      'SELECT ?, ?, \'AdvanceApplication\', aa."id", \'CUSTOMER_ADVANCE_APPLIED\', ca."billingCaseId", aa."invoiceId", aa."amountIrr", \'PENDING\', 0, ?, ?, ? ' +
+      'FROM "AdvanceApplication" aa JOIN "CustomerAdvance" ca ON ca."id" = aa."advanceId" ' +
+      'WHERE aa."id" = ? AND aa."invoiceId" = ? AND ca."billingCaseId" = ? ' +
+      'ON CONFLICT("sourceEventKey") DO UPDATE SET "updatedAt" = excluded."updatedAt"'
+    ).bind(crypto.randomUUID(), sourceEventKey, now, now, now, applicationId, invoiceId, snapshot.billingCaseId);
+    const assertPostingTask = d1.prepare(
+      'SELECT CASE WHEN EXISTS (' +
+      'SELECT 1 FROM "FinancialPostingTask" t JOIN "AdvanceApplication" aa ON t."sourceId" = aa."id" ' +
+      'WHERE aa."id" = ? AND t."sourceEventKey" = ? AND t."sourceType" = \'AdvanceApplication\' ' +
+      'AND t."billingCaseId" = ? AND t."invoiceId" = ? AND t."amountIrr" = aa."amountIrr") ' +
+      'THEN 1 ELSE json_extract(\'not-json\', \'$\') END'
+    ).bind(applicationId, sourceEventKey, snapshot.billingCaseId, invoiceId);
+    statements.push(insert, assertInserted, insertPostingTask, assertPostingTask);
     applicationKeys.push(idempotencyKey);
 
     due -= amountToApply;
@@ -346,7 +379,7 @@ async function applyWithD1(
   }
 
   for (let index = 0; index < applicationKeys.length; index += 1) {
-    if (batchResults[2 + index * 2]?.meta?.changes === 1) applicationsCreated += 1;
+    if (batchResults[2 + index * 4]?.meta?.changes === 1) applicationsCreated += 1;
   }
   if (applicationKeys.length > 0) {
     const persisted = await db.advanceApplication.findMany({
