@@ -72,10 +72,10 @@ async function makeFixture() {
     { kind: "SOURCE_SNAPSHOT", subjectKey: sourceType + ":" + sourceId + ":" + sourceVersion + ":" + sourceEventKey, revision: "r1" },
     ...envelope.journal.lines.map((line) => ({
       kind: "ACCOUNT" as const,
-      subjectKey: line.lineNumber + ":" + line.accountCode + ":" + line.sourceRecordType + ":" + line.sourceRecordId,
+      subjectKey: line.accountCode,
       revision: "r1",
     })),
-    ...envelope.outbox.map((event) => ({ kind: "OUTBOX_EVENT" as const, subjectKey: event.eventKey, revision: "r1" })),
+    ...envelope.outbox.map((event) => ({ kind: "OUTBOX_EVENT" as const, subjectKey: event.eventType + ":v" + event.eventSchemaVersion, revision: "r1" })),
   ];
   await prisma.financialPostingGuardRevision.createMany({
     data: proofs.map((proof) => ({
