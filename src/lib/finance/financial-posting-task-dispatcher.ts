@@ -208,6 +208,13 @@ async function processTask(
   }
 
   if (!result.ok) {
+    if (
+      task.eventType === "INVOICE_GROSS_SETTLED" &&
+      (result.code === "INVOICE_ISSUANCE_POSTING_PENDING" ||
+        result.code === "INVOICE_SOURCE_POSTINGS_PENDING")
+    ) {
+      return deferNotReady(db, task, now);
+    }
     return recordFailure(db, task, now, result.code);
   }
   if ("status" in result && result.status === "NOT_READY") {
