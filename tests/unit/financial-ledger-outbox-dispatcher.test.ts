@@ -1,0 +1,201 @@
+import { createHash } from "node:crypto";
+import { describe, expect, it, vi } from "vitest";
+import {
+  dispatchLedgerOutboxBatch,
+  parseFinancialOutboxPayload,
+} from "@/lib/finance/ledger-outbox-dispatcher";
+
+const now = new Date("2026-12-29T06:00:00.000Z");
+
+function makeEvent(overrides: Record<string, unknown> = {}) {
+  const payload = {
+    sourceType: "Invoice",
+    sourceId: "invoice-1",
+    sourceEventKey: "mekanix:invoice-issued:invoice-1:v1",
+    billingCaseId: "billing-case-1",
+    invoiceId: "invoice-1",
+    amountIrr: "210000",
+    currency: "IRR",
+    accountingEffect: "GROSS_INVOICE_RECEIVABLE_RECOGNIZED",
+  };
+  const payloadCanonical = JSON.stringify(payload);
+  const payloadDigest = createHash("sha256").update(payloadCanonical, "utf8").digest("hex");
+  return {
+    id: "outbox-1",
+    eventKey: "ledger-outbox-event-1",
+    journalId: "journal-1",
+    eventOrdinal: 0,
+    eventType: "LEDGER_JOURNAL_POSTED",
+    eventSchemaVersion: 1,
+    aggregateType: "BillingCase",
+    aggregateId: "billing-case-1",
+    payloadCanonical,
+    payloadDigest,
+    state: "PENDING",
+    attemptCount: 0,
+    nextAttemptAt: new Date(now.getTime() - 1000),
+    leaseToken: null,
+    leaseUntil: null,
+    deliveredAt: null,
+    lastError: null,
+    createdAt: new Date(now.getTime() - 5000),
+    updatedAt: new Date(now.getTime() - 5000),
+    journal: {
+      id: "journal-1",
+      status: "POSTED",
+      eventType: "INVOICE_ISSUED_GROSS",
+      sourceType: "Invoice",
+      sourceId: "invoice-1",
+      sourceEventKey: "mekanix:invoice-issued:invoice-1:v1",
+      currency: "IRR",
+      financialUnitStatus: "VERIFIED_IRR",
+      debitTotalIrr: BigInt(210000),
+      creditTotalIrr: BigInt(210000),
+    },
+    ...overrides,
+  };
+}
+
+function makeDb(options: {
+  event?: any;
+  failDeliveryUpdate?: boolean;
+  existingReceipt?: any;
+} = {}) {
+  let event = options.event ?? makeEvent();
+  const receipts = new Map<string, any>();
+  if (options.existingReceipt) {
+    receipts.set(event.eventKey + ":ledger-integrity-v1", options.existingReceipt);
+  }
+
+  const db: any = {
+    ledgerOutboxEvent: {
+      findFirst: vi.fn(async () => {
+        if (event.state === "PENDING" && event.nextAttemptAt <= now) return { id: event.id };
+        if (event.state === "LEASED" && event.leaseUntil && event.leaseUntil <= now) return { id: event.id };
+        return null;
+      }),
+      updateMany: vi.fn(async ({ where, data }: any) => {
+        if (data.state === "LEASED") {
+          const eligible =
+            (event.state === "PENDING" && event.nextAttemptAt <= now) ||
+            (event.state === "LEASED" && event.leaseUntil && event.leaseUntil <= now);
+          if (event.id !== where.id || !eligible) return { count: 0 };
+          event = {
+            ...event,
+            ...data,
+            attemptCount: event.attemptCount + 1,
+          };
+          return { count: 1 };
+        }
+        if (data.state === "DELIVERED" && options.failDeliveryUpdate) {
+          throw new Error("temporary database failure");
+        }
+        if (event.id !== where.id || event.state !== "LEASED" || event.leaseToken !== where.leaseToken) {
+          return { count: 0 };
+        }
+        event = { ...event, ...data };
+        return { count: 1 };
+      }),
+      findUnique: vi.fn(async () => event),
+    },
+    financialOutboxConsumerReceipt: {
+      findUnique: vi.fn(async ({ where }: any) => receipts.get(
+        where.eventKey_consumerName.eventKey + ":" + where.eventKey_consumerName.consumerName,
+      ) ?? null),
+      create: vi.fn(async ({ data }: any) => {
+        const key = data.eventKey + ":" + data.consumerName;
+        if (receipts.has(key)) throw new Error("unique conflict");
+        const row = { id: "consumer-receipt-1", ...data };
+        receipts.set(key, row);
+        return row;
+      }),
+    },
+  };
+  return {
+    db,
+    get event() { return event; },
+    receipts,
+  };
+}
+
+describe("financial ledger outbox dispatcher", () => {
+  it("validates the canonical IRR payload", () => {
+    const event = makeEvent();
+    expect(parseFinancialOutboxPayload(event.payloadCanonical)).toMatchObject({
+      sourceType: "Invoice",
+      sourceId: "invoice-1",
+      amountIrr: "210000",
+      currency: "IRR",
+    });
+  });
+
+  it("leases, verifies and idempotently acknowledges a posted journal event", async () => {
+    const { db, event, receipts } = makeDb();
+
+    const summary = await dispatchLedgerOutboxBatch(db, { now, limit: 1 });
+
+    expect(summary).toEqual({ claimed: 1, delivered: 1, retried: 0, dead: 0, idle: false });
+    expect(event.state).toBe("DELIVERED");
+    expect(event.deliveredAt).toEqual(now);
+    expect(event.leaseToken).toBeNull();
+    expect(receipts.size).toBe(1);
+    expect(db.financialOutboxConsumerReceipt.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("replays an existing consumer receipt without creating a duplicate", async () => {
+    const event = makeEvent();
+    const existingReceipt = {
+      id: "consumer-receipt-existing",
+      eventKey: event.eventKey,
+      consumerName: "ledger-integrity-v1",
+      payloadDigest: event.payloadDigest,
+      processedAt: now,
+    };
+    const { db, event: current } = makeDb({ event, existingReceipt });
+
+    const summary = await dispatchLedgerOutboxBatch(db, { now, limit: 1 });
+
+    expect(summary.delivered).toBe(1);
+    expect(current.state).toBe("DELIVERED");
+    expect(db.financialOutboxConsumerReceipt.create).not.toHaveBeenCalled();
+  });
+
+  it("dead-letters a payload digest mismatch without retrying corrupt evidence", async () => {
+    const { db, event } = makeDb({ event: makeEvent({ payloadDigest: "0".repeat(64) }) });
+
+    const summary = await dispatchLedgerOutboxBatch(db, { now, limit: 1 });
+
+    expect(summary.dead).toBe(1);
+    expect(event.state).toBe("DEAD");
+    expect(event.lastError).toBe("FINANCIAL_OUTBOX_PAYLOAD_DIGEST_MISMATCH");
+  });
+
+  it("releases a transiently failed delivery for bounded retry", async () => {
+    const { db, event } = makeDb({ failDeliveryUpdate: true });
+
+    const summary = await dispatchLedgerOutboxBatch(db, { now, limit: 1 });
+
+    expect(summary.retried).toBe(1);
+    expect(event.state).toBe("PENDING");
+    expect(event.attemptCount).toBe(1);
+    expect(event.nextAttemptAt.getTime()).toBeGreaterThan(now.getTime());
+    expect(event.lastError).toBe("OUTBOX_DISPATCH_FAILED");
+    expect(event.leaseToken).toBeNull();
+  });
+
+  it("reclaims an expired lease using compare-and-set", async () => {
+    const { db, event } = makeDb({
+      event: makeEvent({
+        state: "LEASED",
+        leaseToken: "expired-token",
+        leaseUntil: new Date(now.getTime() - 1000),
+      }),
+    });
+
+    const summary = await dispatchLedgerOutboxBatch(db, { now, limit: 1 });
+
+    expect(summary.delivered).toBe(1);
+    expect(event.state).toBe("DELIVERED");
+    expect(event.attemptCount).toBe(1);
+  });
+});
