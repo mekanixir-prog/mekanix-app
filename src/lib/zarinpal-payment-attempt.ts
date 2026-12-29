@@ -170,7 +170,7 @@ export async function recordZarinpalVerifiedReceiptAtomically(
       'AND (a."purpose" <> \'INVOICE_PAYMENT\' OR bc."invoiceId" = a."invoiceId") ' +
       'AND r."sourceEventKey" = \'zarinpal:\' || r."providerReceiptId" ' +
       'AND r."amountIrr" = a."amountIrr" AND r."currency" = \'IRR\' AND r."verificationEvidenceHash" = ? ' +
-      'AND a."verificationEvidenceHash" = ? AND r."verifiedAt" = a."verifiedAt' +
+      'AND a."verificationEvidenceHash" = ? AND r."verifiedAt" = a."verifiedAt"' +
       ') THEN 1 ELSE json_extract(\'not-json\', \'$\') END'
     ).bind(
       input.orderId, input.authority, input.providerReferenceId, input.amountIrr,
