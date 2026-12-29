@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   billingCaseFindUnique: vi.fn(),
   paymentFindUnique: vi.fn(),
   paymentAttemptUpdate: vi.fn(),
+  ledgerJournalFindUnique: vi.fn(),
   readIdempotencyKey: vi.fn(),
   inspectLegacyPrepayEvidence: vi.fn(),
   reserveZarinpalInvoicePaymentAttempt: vi.fn(),
