@@ -16,7 +16,7 @@ function receipt(overrides: Record<string, unknown> = {}) {
     customerId: "customer-1",
     provider: "ZARINPAL",
     providerReceiptId: "provider-ref-1",
-    sourceEventKey: "zarinpal:provider-ref-1",
+    sourceEventKey: "zarinpal:" + String(overrides.providerReceiptId ?? "provider-ref-1"),
     amountIrr: BigInt(25000),
     currency: "IRR",
     verificationEvidenceHash: "sha256:" + "a".repeat(64),
@@ -259,6 +259,7 @@ describe("getInvoiceAmountDueSnapshot", () => {
     const source = invoice() as any;
     source.invoicePaymentApplications[0].amountIrr = BigInt(100001);
     source.paymentReceipts[0].amountIrr = BigInt(100001);
+    source.paymentReceipts[0].paymentAttempt.amountIrr = BigInt(100001);
 
     await expect(getInvoiceAmountDueSnapshot(dbWith(source) as never, "invoice-1"))
       .rejects.toMatchObject({ code: "INVOICE_ALREADY_OVERPAID" });
