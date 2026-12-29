@@ -159,7 +159,7 @@ The Worker and dispatcher remain a Draft candidate until exact-head CI, D1/Postg
 
 The next child candidate, `feat/financial-source-posting-task-queue`, closes the automatic-recovery gap for new source transactions.
 
-- Adds `FinancialPostingTask` with immutable source identity, integer-IRR amount snapshot, state/lease/retry metadata and an optional posted-journal reference. Identity mutation and deletion are blocked at the D1/SQLite and PostgreSQL database layers; POSTED tasks cannot be reopened or pointed at a different journal.
+- Adds `FinancialPostingTask` with immutable source identity, positive safe-integer IRR amount snapshot (database-enforced upper bound `9007199254740991`), state/lease/retry metadata and an optional posted-journal reference. Identity mutation and deletion are blocked at the D1/SQLite and PostgreSQL database layers; POSTED tasks cannot be reopened or pointed at a different journal.
 - Invoice issuance creates two tasks in the same source transaction: `INVOICE_ISSUED_GROSS` and `INVOICE_GROSS_SETTLED`. The latter waits without consuming retry attempts while the canonical invoice balance is not zero.
 - Server-verified Zarinpal receipt ingestion creates the correct invoice-receipt or customer-advance-receipt task in the same receipt/classification transaction. Replayed callbacks upsert the same task key.
 - Same-BillingCase advance application creates its task in the same transaction/batch as the application. D1 retry resolves the actual persisted application by idempotency key before creating/upserting its task.
