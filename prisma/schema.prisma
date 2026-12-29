@@ -795,7 +795,9 @@ enum WithdrawalStatus {
   REQUESTED // mechanic requested
   APPROVED // admin approved, queued for payout
   PAID // sent to bank, completed
-  REJECTED // admin rejected
+  REFUND_PENDING // wallet refund is durably requested and may be retried with the same idempotency key
+  RECONCILIATION_NEEDED // ambiguous or inconsistent refund evidence; manual reconciliation required
+  REJECTED // request rejected only after wallet refund and refund ledger commit
 }
 
 model WithdrawalRequest {
@@ -816,8 +818,12 @@ model WithdrawalRequest {
   reviewerId     String?
   txnId          String? // linked WalletTransaction (PAYOUT) once paid
   idempotencyKey String? @unique
+  refundIdempotencyKey String? @unique
+  refundStartedAt DateTime?
+  reconciliationReason String?
 
   @@index([walletId, status])
+  @@index([status, refundStartedAt])
   @@index([status])
 }
 
