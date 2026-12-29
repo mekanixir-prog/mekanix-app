@@ -127,6 +127,13 @@ jobs:
           fi
           echo "✅ Wallet, VIP, CARE, service-request, and insurance-claim migration objects exist"
       
+      - name: Provision isolated policy-neutral financial ledger registry
+        run: |
+          docker compose -f /tmp/mekanix-build/docker-compose.yml run --rm --no-deps \
+            -e MEKANIX_FINANCIAL_REGISTRY_APPROVED=true \
+            --entrypoint bun migrate run scripts/provision-financial-ledger-registry.ts --activate
+          echo "✅ Test-only ledger accounts and guard registry are active; no payout/allocation/provider action is enabled"
+
       - name: Verify Redis password authentication
         run: |
           REDIS_CONTAINER=$(docker compose -f /tmp/mekanix-build/docker-compose.yml ps -q redis)
