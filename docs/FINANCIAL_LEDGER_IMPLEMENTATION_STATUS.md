@@ -127,7 +127,7 @@ This makes the control-account balances reconcile: invoice issuance creates the 
 ### Not yet certified
 
 - Exact-head CI, PostgreSQL, D1 migration and concurrency validation for this branch.
-- Full Outbox dispatcher/consumer with leases, bounded retry, dead-letter and crash recovery.
+- Staging dispatch/retry/dead-letter exercise for the source-task queue and Outbox Worker.
 - Controlled finance admin UI for registry review/approval and chart-of-account lifecycle.
 - Allocation journals and approved tax/commission/technician-beneficiary policies.
 - Cancellation, invoice void/reissue, refund attempts/confirmations, compensating journals and customer-credit disposition.
@@ -149,3 +149,18 @@ A separate child branch `feat/financial-ledger-outbox-dispatcher` adds a durable
 - Runtime deployment has not occurred. Before staging deployment, apply both migration histories, set the same 32+ character secret as application env `MEKANIX_FINANCIAL_OUTBOX_DISPATCH_SECRET` and Worker secret `DISPATCH_SECRET`, replace the `.invalid` staging origin in `wrangler.financial-ledger-outbox.toml`, and verify `GET /health` reports `configured: true`.
 
 The Worker and dispatcher remain a Draft candidate until exact-head CI, D1/PostgreSQL migration tests, security checks and operational review pass. No Worker deployment or real money movement has occurred.
+
+
+## 11. Atomic source-posting task queue — implementation candidate 2026-12-29
+
+The next child candidate, `feat/financial-source-posting-task-queue`, closes the automatic-recovery gap for new source transactions.
+
+- Adds `FinancialPostingTask` with immutable source identity, integer-IRR amount snapshot, state/lease/retry metadata and an optional posted-journal reference. Identity mutation and deletion are blocked at the D1/SQLite and PostgreSQL database layers; POSTED tasks cannot be reopened or pointed at a different journal.
+- Invoice issuance creates two tasks in the same source transaction: `INVOICE_ISSUED_GROSS` and `INVOICE_GROSS_SETTLED`. The latter waits without consuming retry attempts while the canonical invoice balance is not zero.
+- Server-verified Zarinpal receipt ingestion creates the correct invoice-receipt or customer-advance-receipt task in the same receipt/classification transaction. Replayed callbacks upsert the same task key.
+- Same-BillingCase advance application creates its task in the same transaction/batch as the application. D1 retry resolves the actual persisted application by idempotency key before creating/upserting its task.
+- A shared Prisma dispatcher claims tasks with compare-and-set leases, invokes the existing source builders, verifies the resulting POSTED journal has matching source identity, event type, IRR currency and exact balanced amount, and only then acknowledges the task.
+- Gross settlement tasks that are not ready are deferred for 15 minutes without increasing their failure count. Other transient failures use bounded exponential retry; exhausted or forged task identities are dead-lettered.
+- The scheduled Worker endpoint now dispatches source tasks first and then delivers the Outbox events produced by those postings. A crash between journal posting and task acknowledgement is recovered through the same idempotent source key.
+
+This queue covers newly created source transactions. Legacy invoice/receipt/application records created before task insertion still require a separately reviewed historical backfill/reconciliation. Exact-head tests, D1/PostgreSQL migration parity, staging dispatch/recovery exercise and independent financial sign-off remain required. No account activation, Worker deployment, production migration, provider Live activation or money movement has occurred.
