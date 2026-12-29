@@ -63,6 +63,9 @@ function makePrismaDb(purpose: "CUSTOMER_ADVANCE" | "INVOICE_PAYMENT", invoiceId
     invoicePaymentApplication: {
       upsert: vi.fn().mockImplementation(async ({ create }) => ({ id: "application-1", ...create })),
     },
+    financialPostingTask: {
+      upsert: vi.fn().mockResolvedValue({ id: "posting-task-1" }),
+    },
   };
   const db = {
     $transaction: vi.fn(async (callback: (client: typeof tx) => Promise<unknown>) => callback(tx)),
@@ -103,6 +106,19 @@ describe("verified Zarinpal receipt classification", () => {
       update: {},
     });
     expect(tx.invoicePaymentApplication.upsert).not.toHaveBeenCalled();
+    expect(tx.financialPostingTask.upsert).toHaveBeenCalledWith({
+      where: { sourceEventKey: "mekanix:verified-receipt:receipt-1:v1" },
+      create: expect.objectContaining({
+        sourceType: "PaymentReceipt",
+        sourceId: "receipt-1",
+        eventType: "ZARINPAL_CUSTOMER_ADVANCE_RECEIPT",
+        billingCaseId: "billing-case-1",
+        invoiceId: null,
+        amountIrr: BigInt(125_000),
+        state: "PENDING",
+      }),
+      update: { updatedAt: verifiedInput.verifiedAt },
+    });
   });
 
   it("applies an invoice-payment receipt to its exact invoice in the same transaction", async () => {
@@ -123,6 +139,19 @@ describe("verified Zarinpal receipt classification", () => {
       update: {},
     });
     expect(tx.customerAdvance.upsert).not.toHaveBeenCalled();
+    expect(tx.financialPostingTask.upsert).toHaveBeenCalledWith({
+      where: { sourceEventKey: "mekanix:verified-receipt:receipt-1:v1" },
+      create: expect.objectContaining({
+        sourceType: "PaymentReceipt",
+        sourceId: "receipt-1",
+        eventType: "ZARINPAL_INVOICE_RECEIPT",
+        billingCaseId: "billing-case-1",
+        invoiceId: "invoice-1",
+        amountIrr: BigInt(125_000),
+        state: "PENDING",
+      }),
+      update: { updatedAt: verifiedInput.verifiedAt },
+    });
   });
 
   it("rejects a customer-advance attempt that was incorrectly linked to an invoice", async () => {
@@ -151,6 +180,7 @@ describe("verified Zarinpal receipt classification", () => {
       .rejects.toThrow("Unable to acquire the BillingCase financial fence");
     expect(tx.paymentAttempt.updateMany).not.toHaveBeenCalled();
     expect(tx.paymentReceipt.create).not.toHaveBeenCalled();
+    expect(tx.financialPostingTask.upsert).not.toHaveBeenCalled();
   });
 
   it("replays an existing verified receipt under the same BillingCase fence", async () => {
@@ -168,6 +198,7 @@ describe("verified Zarinpal receipt classification", () => {
     expect(tx.billingCase.updateMany).toHaveBeenCalledTimes(1);
     expect(tx.paymentAttempt.updateMany).not.toHaveBeenCalled();
     expect(tx.paymentReceipt.create).not.toHaveBeenCalled();
+    expect(tx.financialPostingTask.upsert).not.toHaveBeenCalled();
   });
 
   it("uses the D1 atomic batch for both classification paths and their assertion", async () => {
@@ -182,7 +213,7 @@ describe("verified Zarinpal receipt classification", () => {
         };
       },
       batch: vi.fn(async (items: Array<{ sql: string }>) => {
-        expect(items).toHaveLength(8);
+        expect(items).toHaveLength(10);
         return [
           { meta: { changes: 1 } },
           { meta: { changes: 0 } },
@@ -191,6 +222,8 @@ describe("verified Zarinpal receipt classification", () => {
           { meta: { changes: 0 } },
           { meta: { changes: 1 } },
           { meta: { changes: 0 } },
+          { meta: { changes: 0 } },
+          { meta: { changes: 1 } },
           { meta: { changes: 0 } },
         ];
       }),
@@ -209,5 +242,8 @@ describe("verified Zarinpal receipt classification", () => {
     expect(sql).toContain('INSERT INTO "InvoicePaymentApplication"');
     expect(sql).toContain('FROM "CustomerAdvance" ca');
     expect(sql).toContain('FROM "InvoicePaymentApplication" ipa');
+    expect(sql).toContain('INSERT INTO "FinancialPostingTask"');
+    expect(sql).toContain('ZARINPAL_INVOICE_RECEIPT');
+    expect(sql).toContain('ZARINPAL_CUSTOMER_ADVANCE_RECEIPT');
   });
 });
