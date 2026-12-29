@@ -38,6 +38,7 @@ function makePrismaDb(purpose: "CUSTOMER_ADVANCE" | "INVOICE_PAYMENT", invoiceId
     orderId: verifiedInput.orderId,
     provider: "ZARINPAL",
     providerAuthority: verifiedInput.authority,
+    payerUserId: "user-1",
     providerReferenceId: null,
     amountIrr: BigInt(verifiedInput.amountIrr),
     currency: "IRR",
@@ -47,7 +48,7 @@ function makePrismaDb(purpose: "CUSTOMER_ADVANCE" | "INVOICE_PAYMENT", invoiceId
     purpose,
     invoiceId,
     billingCaseId: "billing-case-1",
-    billingCase: { customerId: "customer-1", invoiceId },
+    billingCase: { customerId: "customer-1", invoiceId, customer: { userId: "user-1" } },
     receipt: null,
     callbackReceivedAt: verifiedInput.verifiedAt,
   };
@@ -166,6 +167,16 @@ describe("verified Zarinpal receipt classification", () => {
       .rejects.toThrow("A customer advance receipt must remain pre-invoice");
     expect(tx.customerAdvance.upsert).not.toHaveBeenCalled();
     expect(tx.invoicePaymentApplication.upsert).not.toHaveBeenCalled();
+  });
+
+  it("rejects a callback attempt whose payer is not the BillingCase customer", async () => {
+    const { db, tx, attempt } = makePrismaDb("CUSTOMER_ADVANCE", null);
+    attempt.payerUserId = "other-user";
+
+    await expect(recordZarinpalVerifiedReceiptAtomically(db as never, verifiedInput))
+      .rejects.toThrow("Persisted payment attempt does not match verified Zarinpal response");
+    expect(tx.paymentReceipt.create).not.toHaveBeenCalled();
+    expect(tx.financialPostingTask.upsert).not.toHaveBeenCalled();
   });
 
   it("rejects an invoice-payment attempt whose BillingCase points to a different invoice", async () => {
