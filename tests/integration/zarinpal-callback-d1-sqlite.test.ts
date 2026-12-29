@@ -70,6 +70,26 @@ function makeD1Database() {
       "idempotencyKey" TEXT NOT NULL UNIQUE,
       "createdAt" TEXT NOT NULL
     );
+    CREATE TABLE "FinancialPostingTask" (
+      "id" TEXT PRIMARY KEY NOT NULL,
+      "sourceEventKey" TEXT NOT NULL UNIQUE,
+      "sourceType" TEXT NOT NULL,
+      "sourceId" TEXT NOT NULL,
+      "eventType" TEXT NOT NULL,
+      "billingCaseId" TEXT NOT NULL,
+      "invoiceId" TEXT,
+      "amountIrr" INTEGER NOT NULL,
+      "state" TEXT NOT NULL DEFAULT 'PENDING',
+      "attemptCount" INTEGER NOT NULL DEFAULT 0,
+      "nextAttemptAt" TEXT NOT NULL,
+      "leaseToken" TEXT,
+      "leaseUntil" TEXT,
+      "postedJournalId" TEXT,
+      "lastError" TEXT,
+      "createdAt" TEXT NOT NULL,
+      "updatedAt" TEXT NOT NULL,
+      UNIQUE ("sourceType", "sourceId", "eventType")
+    );
   `);
 
   const d1 = {
