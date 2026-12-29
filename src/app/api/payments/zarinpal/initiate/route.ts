@@ -6,6 +6,7 @@ import { getClientId, rateLimitAsync, RATE_LIMITS } from "@/lib/rate-limit";
 import { getZarinpalSandboxProvider } from "@/lib/payment-provider";
 import { isZarinpalSandboxEnabled } from "@/lib/zarinpal-sandbox-guard";
 import { inspectLegacyPrepayEvidence } from "@/lib/prepay-reconciliation";
+import { toSafeIntegerIrr } from "@/lib/money/provenance";
 import { reserveZarinpalInvoicePaymentAttempt, InvoicePaymentReservationError, type ReservedInvoicePayment } from "@/lib/finance/payment-attempt-reservation";
 
 
@@ -72,7 +73,7 @@ export async function POST(req: Request) {
   try {
     invoiceIssuanceJournal = await db.ledgerJournal.findUnique({
       where: { sourceEventKey: "mekanix:invoice-issued:" + invoice.id + ":v1" },
-      select: { id: true, status: true, eventType: true, sourceId: true },
+      select: { id: true, status: true, eventType: true, sourceId: true, debitTotalIrr: true, creditTotalIrr: true, currency: true },
     });
   } catch {
     // Missing migration/table or transient database failure is fail-closed.
@@ -85,7 +86,10 @@ export async function POST(req: Request) {
     !invoiceIssuanceJournal ||
     invoiceIssuanceJournal.status !== "POSTED" ||
     invoiceIssuanceJournal.eventType !== "INVOICE_ISSUED_GROSS" ||
-    invoiceIssuanceJournal.sourceId !== invoice.id
+    invoiceIssuanceJournal.sourceId !== invoice.id ||
+    invoiceIssuanceJournal.currency !== "IRR" ||
+    toSafeIntegerIrr(invoiceIssuanceJournal.debitTotalIrr) !== toSafeIntegerIrr(invoice.total) ||
+    toSafeIntegerIrr(invoiceIssuanceJournal.creditTotalIrr) !== toSafeIntegerIrr(invoice.total)
   ) {
     return json({
       error: "سند ناخالص فاکتور هنوز در دفتر کل ثبت نشده است؛ پرداخت تا تکمیل ثبت مالی مسدود است",
