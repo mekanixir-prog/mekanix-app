@@ -136,6 +136,18 @@ describe("Zarinpal initiation financial-balance guards", () => {
     vi.unstubAllEnvs();
   });
 
+  it("blocks gateway reservation until the invoice-issuance journal is posted", async () => {
+    mocks.ledgerJournalFindUnique.mockResolvedValue(null);
+
+    const response = await POST(request());
+    const body = await response.json();
+
+    expect(response.status).toBe(503);
+    expect(body.code).toBe("INVOICE_LEDGER_POSTING_PENDING");
+    expect(mocks.reserveZarinpalInvoicePaymentAttempt).not.toHaveBeenCalled();
+    expect(mocks.providerCreate).not.toHaveBeenCalled();
+  });
+
   it("blocks any legacy invoice Payment row before reservation", async () => {
     mocks.paymentFindUnique.mockResolvedValue({ id: "legacy-payment-1", status: "FAILED" });
 
