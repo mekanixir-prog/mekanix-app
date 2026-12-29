@@ -137,69 +137,21 @@ describe("admin withdrawal API", () => {
     expect(mocks.update).not.toHaveBeenCalled();
   });
 
-  it("rejects malformed Iranian IBANs before marking a payout paid", async () => {
-    mocks.find.mockReset();
-    mocks.find.mockResolvedValueOnce({ ...before, status: "APPROVED", shebaNumber: "IR002960000000100324200001" });
+  it("blocks PAID until the general-ledger payout and bank-reconciliation flow exists", async () => {
+    const validBefore = { ...before, status: "APPROVED", shebaNumber: "IR062960000000100324200001" };
+    mocks.find.mockReset().mockResolvedValueOnce(validBefore);
+
     const response = await PATCH(request({ status: "PAID", transactionReference: "BANK-TRX-2026-0001" }), {
       params: Promise.resolve({ resource: "withdrawals", id: "wd-1" }),
     });
+
     expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toMatchObject({
+      code: "WITHDRAWAL_LEDGER_SETTLEMENT_NOT_READY",
+    });
+    expect(mocks.find).not.toHaveBeenCalled();
     expect(mocks.update).not.toHaveBeenCalled();
-  });
-
-  it("records PAID only when the bank destination has a valid Sheba checksum", async () => {
-    const validSheba = "IR062960000000100324200001";
-    const validBefore = { ...before, status: "APPROVED", shebaNumber: validSheba };
-    mocks.find.mockReset();
-    mocks.find
-      .mockResolvedValueOnce(validBefore)
-      .mockResolvedValueOnce({ ...validBefore, status: "PAID", txnId: "BANK-TRX-2026-0001" });
-
-    const response = await PATCH(request({ status: "PAID", transactionReference: "BANK-TRX-2026-0001" }), {
-      params: Promise.resolve({ resource: "withdrawals", id: "wd-1" }),
-    });
-    expect(response.status).toBe(200);
-    expect(mocks.update).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
-      withdrawalId: "wd-1", action: "PAID", adminId: "admin-1", payoutReference: "BANK-TRX-2026-0001",
-    }));
-    expect(mocks.audit).toHaveBeenCalledTimes(2);
-    expect(mocks.audit.mock.calls[0][0]).toMatchObject({
-      action: "ATTEMPT_WITHDRAWAL_PAID",
-      strict: true,
-    });
-    expect(mocks.events.indexOf("audit")).toBeLessThan(mocks.events.indexOf("update"));
-    expect(mocks.notify).toHaveBeenCalledTimes(1);
-  });
-
-  it("requires a real external bank reference before marking an approved withdrawal paid", async () => {
-    const approved = { ...before, status: "APPROVED", shebaNumber: "IR062960000000100324200001" };
-    mocks.find.mockReset().mockResolvedValueOnce(approved);
-    const response = await PATCH(request({ status: "PAID" }), {
-      params: Promise.resolve({ resource: "withdrawals", id: "wd-1" }),
-    });
-    expect(response.status).toBe(400);
-    expect(mocks.update).not.toHaveBeenCalled();
-    expect(mocks.notify).not.toHaveBeenCalled();
-  });
-
-  it("does not mark a masked card destination as paid", async () => {
-    mocks.find.mockReset();
-    mocks.find.mockResolvedValueOnce({ ...before, status: "APPROVED", method: "card", shebaNumber: null });
-    const response = await PATCH(request({ status: "PAID", transactionReference: "BANK-TRX-2026-0001" }), {
-      params: Promise.resolve({ resource: "withdrawals", id: "wd-1" }),
-    });
-    expect(response.status).toBe(409);
-    expect(mocks.update).not.toHaveBeenCalled();
-  });
-
-  it("refuses to mark a card-only withdrawal as paid because the full card number is not stored", async () => {
-    mocks.find.mockReset()
-      .mockResolvedValueOnce({ ...before, status: "APPROVED", method: "card", shebaNumber: null });
-    const response = await PATCH(request({ status: "PAID", transactionReference: "BANK-TRX-2026-0001" }), {
-      params: Promise.resolve({ resource: "withdrawals", id: "wd-1" }),
-    });
-    expect(response.status).toBe(409);
-    expect(mocks.update).not.toHaveBeenCalled();
+    expect(mocks.audit).not.toHaveBeenCalled();
     expect(mocks.notify).not.toHaveBeenCalled();
   });
 
