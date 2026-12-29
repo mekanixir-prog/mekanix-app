@@ -94,6 +94,7 @@ const worker = {
       const error = configurationError(env);
       return Response.json({
         ok: true,
+        ready: error === null,
         configured: error === null,
         configurationError: error,
       });
