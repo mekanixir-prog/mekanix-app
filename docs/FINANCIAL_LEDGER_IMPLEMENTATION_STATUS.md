@@ -6,7 +6,7 @@
 **Primary source of truth:** `docs/MEKANIX_SOURCE_OF_TRUTH.md`  
 **Detailed pricing authority:** `docs/PRICING_RATE_CARD.md`  
 **Accounting contract:** this document + `docs/INVOICE_SETTLEMENT_CANCELLATION_REFUND_CONTRACT.md`  
-**Current candidate:** PR #309, stacked on gross-first PR #306  
+**Current candidate stack:** PR #309 (stacked on gross-first PR #306) → PR #310 (legacy payout release gate)  
 **Current candidate head:** `0aff4e8b76b37d37ec77c24b4d7b93f9720ca8a0` (PR #310; PR #309 parent code head `a7494e3b7e9a30744690896bf1910bc14c2eaccd`)
 
 > This is the canonical operational status for future financial work. Read it before changing pricing, invoices, payments, advances, ledger, settlement, tax, commission, VIP, refunds, payouts, or historical financial data. It records implementation evidence separately from owner decisions and production authorization.
