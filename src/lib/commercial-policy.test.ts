@@ -42,10 +42,11 @@ describe("MEKANIX commercial policy", () => {
     candidate.commission.passengerRateBps = 1500;
     candidate.settlement.disputeWindowHours = 72;
     candidate.withdrawals.minimumIrr = 2_000_000;
-    candidate.discounts.maxManualDiscountBps = 1500;
+    candidate.discounts.maxManualDiscountBps = 1000;
     expect(validateCommercialPolicy(candidate).commission.passengerRateBps).toBe(1500);
     expect(validateCommercialPolicy(candidate).settlement.disputeWindowHours).toBe(72);
     expect(validateCommercialPolicy(candidate).withdrawals.minimumIrr).toBe(2_000_000);
+    expect(validateCommercialPolicy(candidate).discounts.maxManualDiscountBps).toBe(1000);
   });
 
   it("rejects fractional, negative and out-of-range rates", () => {
@@ -55,6 +56,12 @@ describe("MEKANIX commercial policy", () => {
     candidate.commission.heavyRateBps = -1;
     expect(() => validateCommercialPolicy(candidate)).toThrow();
     candidate.commission.heavyRateBps = 5001;
+    expect(() => validateCommercialPolicy(candidate)).toThrow();
+  });
+
+  it("rejects a manual discount ceiling above the approved ten percent", () => {
+    const candidate = editable();
+    candidate.discounts.maxManualDiscountBps = 1001;
     expect(() => validateCommercialPolicy(candidate)).toThrow();
   });
 
