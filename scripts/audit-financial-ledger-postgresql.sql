@@ -197,3 +197,5 @@ WHERE i."financialUnitStatus" = 'VERIFIED_IRR'
 ORDER BY source_type, source_id;
 
 -- No UPDATE, INSERT, DELETE, DDL, unit conversion or task replay is performed.
+
+COMMIT;
