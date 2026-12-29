@@ -193,6 +193,18 @@ describe("financial ledger outbox dispatcher", () => {
     expect(db.financialOutboxConsumerReceipt.create).not.toHaveBeenCalled();
   });
 
+  it("dead-letters an Outbox key that is not derived from its journal posting identity", async () => {
+    const { db, getEvent } = makeDb({
+      event: makeEvent({ eventKey: "forged-outbox-event-key" }),
+    });
+
+    const summary = await dispatchLedgerOutboxBatch(db, { now, limit: 1 });
+
+    expect(summary.dead).toBe(1);
+    expect(getEvent().state).toBe("DEAD");
+    expect(getEvent().lastError).toBe("FINANCIAL_OUTBOX_JOURNAL_IDENTITY_MISMATCH");
+  });
+
   it("rejects a receipt payload bound to the wrong invoice identity", () => {
     const event = makeEvent();
     const payload = JSON.parse(event.payloadCanonical);
