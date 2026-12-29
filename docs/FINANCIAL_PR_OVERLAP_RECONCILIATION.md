@@ -191,10 +191,10 @@ The branch remains a Draft candidate until all exact-head workflows, migration p
 
 ## 11. Atomic source-posting task queue — 2026-12-29
 
-- The next stacked candidate `feat/financial-source-posting-task-queue` is based on the combined #306 gross-first branch and #307 Outbox dispatcher merge candidate.
+- PR #309 (`feat/financial-source-posting-task-queue-rebased`) is the conflict-free stacked candidate based directly on #306. It includes the #307 Outbox dispatcher work plus the source-posting task queue. The earlier overlapping candidate #308 and subset PR #307 were closed as superseded; no code was merged from either.
 - It adds `FinancialPostingTask` and separate D1/SQLite + PostgreSQL migrations. The task source identity is immutable, deletion is prohibited, and a POSTED task cannot be reopened or reassigned.
 - Invoice issuance, verified Zarinpal receipt ingestion and same-BillingCase advance application enqueue their source tasks in the same source transaction/batch.
 - The task dispatcher invokes the existing source builders, verifies the resulting exact balanced IRR journal and acknowledges only after that journal is POSTED. Gross settlement tasks wait until the canonical amount due is zero and all source journals are posted.
 - The scheduled endpoint runs source tasks before Outbox delivery, providing automatic background recovery for newly created source rows.
 - Legacy source rows pre-dating task insertion still require a separately reviewed backfill. Refund/cancellation tasks and owner-approved allocation policies remain outside this candidate.
-- Draft only; exact-head CI, D1/PostgreSQL parity, staging dispatch/recovery and independent financial sign-off are required. No merge or deployment has occurred.
+- PR #309 remains Draft. At the 2026-12-29 review, CI, Production Readiness, PostgreSQL CI, Cloudflare Build, CodeQL and Secret Scan were green; Docker E2E was still running. D1 task immutability harness and PostgreSQL migration/tests passed. Staging dispatch/recovery and independent financial sign-off remain required. No merge or deployment has occurred.
