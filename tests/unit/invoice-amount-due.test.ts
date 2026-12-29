@@ -9,12 +9,14 @@ const verifiedAt = new Date("2026-12-27T09:00:00.000Z");
 function receipt(overrides: Record<string, unknown> = {}) {
   const value = {
     id: "receipt-1",
+    paymentAttemptId: "attempt-" + String(overrides.id ?? "receipt-1"),
     purpose: "INVOICE_PAYMENT",
     invoiceId: "invoice-1",
     billingCaseId: "billing-case-1",
     customerId: "customer-1",
     provider: "ZARINPAL",
     providerReceiptId: "provider-ref-1",
+    sourceEventKey: "zarinpal:provider-ref-1",
     amountIrr: BigInt(25000),
     currency: "IRR",
     verificationEvidenceHash: "sha256:" + "a".repeat(64),
@@ -24,6 +26,7 @@ function receipt(overrides: Record<string, unknown> = {}) {
   return {
     ...value,
     paymentAttempt: {
+      id: "attempt-" + String(value.id),
       status: "VERIFIED",
       orderId: "order-" + String(value.id),
       payerUserId: "user-1",
@@ -206,6 +209,15 @@ describe("getInvoiceAmountDueSnapshot", () => {
     const source = invoice() as any;
     source.paymentReceipts[0].paymentAttempt.payerUserId = "other-user";
     source.invoicePaymentApplications[0].receipt.paymentAttempt.payerUserId = "other-user";
+
+    await expect(getInvoiceAmountDueSnapshot(dbWith(source) as never, "invoice-1"))
+      .rejects.toMatchObject({ code: "FINANCIAL_EVIDENCE_MISMATCH" });
+  });
+
+  it("rejects a receipt whose immutable source key or attempt link differs", async () => {
+    const source = invoice() as any;
+    source.paymentReceipts[0].sourceEventKey = "zarinpal:other-reference";
+    source.invoicePaymentApplications[0].receipt.sourceEventKey = "zarinpal:other-reference";
 
     await expect(getInvoiceAmountDueSnapshot(dbWith(source) as never, "invoice-1"))
       .rejects.toMatchObject({ code: "FINANCIAL_EVIDENCE_MISMATCH" });
