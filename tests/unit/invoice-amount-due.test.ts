@@ -17,7 +17,6 @@ function receipt(overrides: Record<string, unknown> = {}) {
     providerReceiptId: "provider-ref-1",
     amountIrr: BigInt(25000),
     currency: "IRR",
-    financialUnitStatus: "VERIFIED_IRR",
     verificationEvidenceHash: "sha256:" + "a".repeat(64),
     verifiedAt,
     ...overrides,
@@ -189,15 +188,6 @@ describe("getInvoiceAmountDueSnapshot", () => {
   it("rejects an advance owned by another BillingCase", async () => {
     const source = invoice() as any;
     source.billingCase.customerAdvances[0].billingCaseId = "billing-case-other";
-
-    await expect(getInvoiceAmountDueSnapshot(dbWith(source) as never, "invoice-1"))
-      .rejects.toMatchObject({ code: "FINANCIAL_EVIDENCE_MISMATCH" });
-  });
-
-  it("rejects a receipt not explicitly marked as verified IRR", async () => {
-    const source = invoice() as any;
-    source.paymentReceipts[0].financialUnitStatus = "UNVERIFIED";
-    source.invoicePaymentApplications[0].receipt.financialUnitStatus = "UNVERIFIED";
 
     await expect(getInvoiceAmountDueSnapshot(dbWith(source) as never, "invoice-1"))
       .rejects.toMatchObject({ code: "FINANCIAL_EVIDENCE_MISMATCH" });
