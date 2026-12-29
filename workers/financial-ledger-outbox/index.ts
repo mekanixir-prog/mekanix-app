@@ -1,23 +1,52 @@
 type Env = {
-  APP_BASE_URL: string;
-  DISPATCH_SECRET: string;
+  APP_BASE_URL?: string;
+  DISPATCH_SECRET?: string;
 };
 
 type ScheduledController = { scheduledTime: number };
 type ExecutionContext = { waitUntil: (promise: Promise<unknown>) => void };
 
-async function dispatch(env: Env, now: Date): Promise<void> {
+function configurationError(env: Env): string | null {
   if (
     typeof env.APP_BASE_URL !== "string" ||
-    !/^https:\/\//.test(env.APP_BASE_URL) ||
-    new URL(env.APP_BASE_URL).hostname.endsWith(".invalid") ||
     typeof env.DISPATCH_SECRET !== "string" ||
     env.DISPATCH_SECRET.length < 32
-  ) {
-    throw new Error("FINANCIAL_OUTBOX_WORKER_CONFIGURATION_INVALID");
-  }
+  ) return "FINANCIAL_OUTBOX_WORKER_CONFIGURATION_INVALID";
 
-  const baseUrl = env.APP_BASE_URL.replace(/\/$/, "");
+  try {
+    const url = new URL(env.APP_BASE_URL);
+    if (
+      url.protocol !== "https:" ||
+      !url.hostname ||
+      url.hostname.endsWith(".invalid") ||
+      url.username ||
+      url.password ||
+      url.search ||
+      url.hash
+    ) return "FINANCIAL_OUTBOX_WORKER_CONFIGURATION_INVALID";
+  } catch {
+    return "FINANCIAL_OUTBOX_WORKER_CONFIGURATION_INVALID";
+  }
+  return null;
+}
+
+function hasDeadLetters(summary: unknown): boolean {
+  if (!summary || typeof summary !== "object") return false;
+  const value = summary as {
+    sourcePostingTasks?: { dead?: unknown };
+    ledgerOutbox?: { dead?: unknown };
+  };
+  return (
+    (typeof value.sourcePostingTasks?.dead === "number" && value.sourcePostingTasks.dead > 0) ||
+    (typeof value.ledgerOutbox?.dead === "number" && value.ledgerOutbox.dead > 0)
+  );
+}
+
+async function dispatch(env: Env, now: Date): Promise<void> {
+  const configError = configurationError(env);
+  if (configError) throw new Error(configError);
+
+  const baseUrl = env.APP_BASE_URL!.replace(/\/$/, "");
   const response = await fetch(baseUrl + "/api/internal/finance/ledger-outbox/dispatch", {
     method: "POST",
     headers: {
@@ -29,11 +58,24 @@ async function dispatch(env: Env, now: Date): Promise<void> {
   if (!response.ok) {
     throw new Error("FINANCIAL_OUTBOX_DISPATCH_HTTP_" + response.status);
   }
-  const summary = await response.json();
+
+  let summary: unknown;
+  try {
+    summary = await response.json();
+  } catch {
+    throw new Error("FINANCIAL_OUTBOX_DISPATCH_INVALID_RESPONSE");
+  }
   console.log("[financial-ledger-outbox] completed", {
     at: now.toISOString(),
     summary,
   });
+  if (hasDeadLetters(summary)) {
+    console.error("[financial-ledger-outbox] dead-letter created", {
+      at: now.toISOString(),
+      summary,
+    });
+    throw new Error("FINANCIAL_OUTBOX_DEAD_LETTER_CREATED");
+  }
 }
 
 const worker = {
@@ -43,19 +85,17 @@ const worker = {
         ? error.message
         : "FINANCIAL_OUTBOX_WORKER_FAILED";
       console.error("[financial-ledger-outbox] failed", { code });
+      throw error instanceof Error ? error : new Error(code);
     }));
   },
   fetch(request: Request, env: Env) {
     const url = new URL(request.url);
     if (request.method === "GET" && url.pathname === "/health") {
+      const error = configurationError(env);
       return Response.json({
         ok: true,
-        configured: Boolean(
-          env.APP_BASE_URL &&
-          !new URL(env.APP_BASE_URL).hostname.endsWith(".invalid") &&
-          env.DISPATCH_SECRET &&
-          env.DISPATCH_SECRET.length >= 32
-        ),
+        configured: error === null,
+        configurationError: error,
       });
     }
     return new Response("Not Found", { status: 404 });
