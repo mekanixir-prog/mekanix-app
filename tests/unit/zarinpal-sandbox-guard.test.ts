@@ -99,6 +99,6 @@ describe("Zarinpal sandbox gate", () => {
     expect(() => getZarinpalSandboxProvider({
       NODE_ENV: "development",
       PAYMENT_PROVIDER: "zarinpal",
-    })).toThrow(/ZARINPAL_MERCHANT_ID is required/i);
+    })).toThrow(/Sandbox requires development\/test|Sandbox merchant ID/i);
   });
 });
