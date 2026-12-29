@@ -73,7 +73,30 @@ function assertVerifiedReceipt(
   ) {
     throw new InvoiceAmountDueError("FINANCIAL_EVIDENCE_MISMATCH");
   }
-  return amount(receipt.amountIrr, true);
+
+  // A receipt row alone is not proof of provider verification. Bind every
+  // amount-due calculation to the exact server-verified payment attempt.
+  const attempt = receipt.paymentAttempt;
+  const receiptAmount = amount(receipt.amountIrr, true);
+  if (
+    !attempt ||
+    attempt.status !== "VERIFIED" ||
+    attempt.provider !== receipt.provider ||
+    attempt.provider !== "ZARINPAL" ||
+    attempt.purpose !== expected.purpose ||
+    attempt.billingCaseId !== expected.billingCaseId ||
+    attempt.invoiceId !== expected.invoiceId ||
+    attempt.providerReferenceId !== receipt.providerReceiptId ||
+    attempt.currency !== "IRR" ||
+    attempt.financialUnitStatus !== "VERIFIED_IRR" ||
+    amount(attempt.amountIrr, true) !== receiptAmount ||
+    attempt.verificationEvidenceHash !== receipt.verificationEvidenceHash ||
+    !(attempt.verifiedAt instanceof Date) ||
+    Number.isNaN(attempt.verifiedAt.getTime())
+  ) {
+    throw new InvoiceAmountDueError("FINANCIAL_EVIDENCE_MISMATCH");
+  }
+  return receiptAmount;
 }
 
 /**
@@ -95,7 +118,7 @@ export async function getInvoiceAmountDueSnapshot(
         include: {
           customerAdvances: {
             include: {
-              receipt: true,
+              receipt: { include: { paymentAttempt: true } },
               applications: true,
               refunds: true,
             },
@@ -103,13 +126,13 @@ export async function getInvoiceAmountDueSnapshot(
           },
         },
       },
-      paymentReceipts: true,
-      invoicePaymentApplications: { include: { receipt: true } },
+      paymentReceipts: { include: { paymentAttempt: true } },
+      invoicePaymentApplications: { include: { receipt: { include: { paymentAttempt: true } } } },
       advanceApplications: {
         include: {
           advance: {
             include: {
-              receipt: true,
+              receipt: { include: { paymentAttempt: true } },
               applications: true,
               refunds: true,
             },
