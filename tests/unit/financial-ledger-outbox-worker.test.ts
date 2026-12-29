@@ -76,6 +76,7 @@ describe("financial ledger outbox scheduled Worker", () => {
     expect(response.status).toBe(200);
     expect(body).toMatchObject({
       ok: true,
+      ready: false,
       configured: false,
       configurationError: "FINANCIAL_OUTBOX_WORKER_CONFIGURATION_INVALID",
     });
