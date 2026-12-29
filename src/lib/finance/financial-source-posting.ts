@@ -499,6 +499,7 @@ async function buildReceiptSource(db: PrismaClient, receiptId: string) {
   const attempt = receipt.paymentAttempt;
   if (
     !attempt ||
+    receipt.paymentAttemptId !== attempt.id ||
     attempt.status !== "VERIFIED" ||
     attempt.provider !== "ZARINPAL" ||
     typeof attempt.orderId !== "string" ||
