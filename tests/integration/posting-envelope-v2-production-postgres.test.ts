@@ -183,6 +183,20 @@ describe.skipIf(!isPostgres)("production ledger posting adapter on PostgreSQL", 
       data: { amountIrr: BigInt(125001) },
     })).rejects.toThrow("FINANCIAL_POSTING_TASK_IDENTITY_IMMUTABLE");
 
+    const overflowId = "invoice-task-overflow-" + randomUUID();
+    await expect(prisma.financialPostingTask.create({
+      data: {
+        sourceEventKey: "mekanix:invoice-issued:" + overflowId + ":v1",
+        sourceType: "Invoice",
+        sourceId: overflowId,
+        eventType: "INVOICE_ISSUED_GROSS",
+        billingCaseId: "billing-case-task-overflow",
+        invoiceId: overflowId,
+        amountIrr: BigInt("9007199254740992"),
+        state: "PENDING",
+      },
+    })).rejects.toThrow();
+
     await expect(prisma.financialPostingTask.delete({
       where: { id: task.id },
     })).rejects.toThrow("FINANCIAL_POSTING_TASK_IMMUTABLE");
