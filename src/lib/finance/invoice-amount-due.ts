@@ -250,7 +250,23 @@ export async function getInvoiceAmountDueSnapshot(
     ) {
       throw new InvoiceAmountDueError("FINANCIAL_EVIDENCE_MISMATCH");
     }
-    const confirmedRefunds = sum((advance.refunds ?? []).map((row: any) => row.amountIrr));
+    const confirmedRefunds = sum((advance.refunds ?? []).map((refund: any) => {
+      if (
+        refund.advanceId !== advance.id ||
+        refund.provider !== "ZARINPAL" ||
+        typeof refund.providerRefundId !== "string" ||
+        !refund.providerRefundId.trim() ||
+        typeof refund.idempotencyKey !== "string" ||
+        !refund.idempotencyKey.trim() ||
+        typeof refund.confirmationEvidenceHash !== "string" ||
+        !refund.confirmationEvidenceHash.trim() ||
+        !(refund.confirmedAt instanceof Date) ||
+        Number.isNaN(refund.confirmedAt.getTime())
+      ) {
+        throw new InvoiceAmountDueError("FINANCIAL_EVIDENCE_MISMATCH");
+      }
+      return refund.amountIrr;
+    }));
     if (priorApplications + confirmedRefunds > receiptAmount) {
       throw new InvoiceAmountDueError("FINANCIAL_EVIDENCE_MISMATCH");
     }
