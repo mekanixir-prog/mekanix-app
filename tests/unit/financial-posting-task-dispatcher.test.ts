@@ -18,7 +18,27 @@ import { dispatchFinancialPostingTasks } from "@/lib/finance/financial-posting-t
 
 const now = new Date("2026-12-29T06:00:00.000Z");
 
-function makeTask(overrides: Record<string, unknown> = {}) {
+type TaskFixture = {
+  id: string;
+  sourceEventKey: string;
+  sourceType: string;
+  sourceId: string;
+  eventType: string;
+  billingCaseId: string;
+  invoiceId: string | null;
+  amountIrr: bigint;
+  state: string;
+  attemptCount: number;
+  nextAttemptAt: Date;
+  leaseToken: string | null;
+  leaseUntil: Date | null;
+  postedJournalId: string | null;
+  lastError: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+function makeTask(overrides: Partial<TaskFixture> = {}): TaskFixture {
   return {
     id: "task-1",
     sourceEventKey: "mekanix:invoice-issued:invoice-1:v1",
@@ -56,10 +76,10 @@ function makeJournal(overrides: Record<string, unknown> = {}) {
 }
 
 function makeDb(options: {
-  task?: ReturnType<typeof makeTask>;
+  task?: TaskFixture;
   journal?: ReturnType<typeof makeJournal> | null;
 } = {}) {
-  let current = options.task ?? makeTask();
+  let current: TaskFixture = options.task ?? makeTask();
   const journal = options.journal === undefined ? makeJournal() : options.journal;
 
   const findFirst = vi.fn(async () => {
@@ -132,8 +152,7 @@ describe("financial posting task dispatcher", () => {
     vi.mocked(postInvoiceGrossSettlementToLedger).mockResolvedValue({
       ok: true,
       status: "NOT_READY",
-      reason: "AMOUNT_DUE_REMAINS",
-    });
+""    });
     const task = makeTask({
       sourceEventKey: "mekanix:invoice-gross-settled:invoice-1:v1",
       eventType: "INVOICE_GROSS_SETTLED",
