@@ -98,11 +98,11 @@ function makeGuards(
       "SOURCE_SNAPSHOT",
       sourceType + ":" + sourceId + ":" + versionOrSnapshotId + ":" + sourceEventKey,
     )),
-    validateAccountCode: vi.fn(async ({ line }) => allowed(
-      "ACCOUNT",
-      line.lineNumber + ":" + line.accountCode + ":" + line.sourceRecordType + ":" + line.sourceRecordId,
+    validateAccountCode: vi.fn(async ({ line }) => allowed("ACCOUNT", line.accountCode)),
+    validateOutboxEvent: vi.fn(async ({ event }) => allowed(
+      "OUTBOX_EVENT",
+      event.eventType + ":v" + event.eventSchemaVersion,
     )),
-    validateOutboxEvent: vi.fn(async ({ event }) => allowed("OUTBOX_EVENT", event.eventKey)),
     validateReversalTarget: vi.fn(async ({ reversalOfJournalId }) => allowed(
       "REVERSAL_TARGET",
       reversalOfJournalId,
@@ -141,12 +141,12 @@ describe("Posting Envelope V2 application boundary", () => {
         const accountCode = lineOrdinal === 0 ? "GATEWAY_CLEARING" : "INVOICE_SETTLEMENT_CLEARING";
         return allowed(
           "ACCOUNT",
-          line.lineNumber + ":" + accountCode + ":" + line.sourceRecordType + ":" + line.sourceRecordId,
+          accountCode,
         );
       }),
       validateOutboxEvent: vi.fn(async ({ event, eventOrdinal }) => {
         order.push("outbox:" + eventOrdinal);
-        return allowed("OUTBOX_EVENT", event.eventKey);
+        return allowed("OUTBOX_EVENT", event.eventType + ":v" + event.eventSchemaVersion);
       }),
     });
     const adapter = makeAdapter();
