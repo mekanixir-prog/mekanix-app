@@ -60,7 +60,7 @@ describe("Zarinpal sandbox gate", () => {
     expect(fetchMock.mock.calls[1][0]).toBe("https://sandbox.zarinpal.com/pg/v4/payment/verify.json");
   });
 
-  it("never enables sandbox for a production deployment, even if the sandbox flag is accidentally set", () => {  it("never enables sandbox for a production deployment, even if the sandbox flag is accidentally set", () => {
+  it("never enables sandbox for a production deployment, even if the sandbox flag is accidentally set", () => {
     expect(isZarinpalSandboxEnabled({
       ...stagingSandbox,
       MEKANIX_DEPLOYMENT_ENV: "production",
