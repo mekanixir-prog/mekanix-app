@@ -17,6 +17,7 @@ import {
   JobStatusConflictError,
   transitionJobStatusAtomically,
 } from "@/lib/job-status-atomic";
+import { postInvoiceIssuedToLedger } from "@/lib/finance/financial-source-posting";
 
 const include = {
   request: { include: { customer: { include: { user: { select: PARTICIPANT_USER_SELECT } } }, vehicle: true } },
@@ -357,6 +358,27 @@ async function PATCHHandler(req: Request, { params }: { params: Promise<{ id: st
   if (!job) return NextResponse.json({ error: "کار یافت نشد" }, { status: 404 });
   const cust = job.request.customer.user;
   const tech = job.technician.user;
+
+  // The invoice and BillingCase were committed atomically above. Recognize the
+  // gross receivable before any Zarinpal attempt can be reserved. Repeating
+  // this route is safe because the posting key is derived from the invoice ID.
+  if (job.invoice?.id) {
+    let ledgerPosting;
+    try {
+      ledgerPosting = await postInvoiceIssuedToLedger(db, job.invoice.id);
+    } catch {
+      ledgerPosting = { ok: false as const, code: "PERSISTENCE_UNAVAILABLE" };
+    }
+    if (!ledgerPosting.ok) {
+      return NextResponse.json({
+        error: "وضعیت کار ثبت شده است، اما سند ناخالص فاکتور در دفتر کل تکمیل نشده؛ پرداخت تا ثبت آن مسدود می‌ماند",
+        code: "INVOICE_LEDGER_POSTING_PENDING",
+        invoiceId: job.invoice.id,
+        jobId: job.id,
+        currency: "IRR",
+      }, { status: 503, headers: { "Retry-After": "30" } });
+    }
+  }
 
   // Financial state is already committed atomically; notifications are best-effort.
   if (status === "COMPLETED") {
