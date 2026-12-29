@@ -153,7 +153,8 @@ export async function recordZarinpalVerifiedReceiptAtomically(
 
     const assertReceipt = d1.prepare(
       'SELECT CASE WHEN EXISTS (' +
-      'SELECT 1 FROM "PaymentAttempt" a JOIN "PaymentReceipt" r ON r."paymentAttemptId" = a."id" ' +
+      'SELECT 1 FROM "PaymentAttempt" a JOIN "BillingCase" bc ON bc."id" = a."billingCaseId" ' +
+      'JOIN "PaymentReceipt" r ON r."paymentAttemptId" = a."id" ' +
       'WHERE a."orderId" = ? AND a."provider" = \'ZARINPAL\' AND a."providerAuthority" = ? AND a."status" = \'VERIFIED\' ' +
       'AND a."providerReferenceId" = ? AND a."amountIrr" = ? AND r."provider" = \'ZARINPAL\' AND r."providerReceiptId" = ? ' +
       'AND r."paymentAttemptId" = a."id" AND r."purpose" = a."purpose" AND r."invoiceId" IS a."invoiceId" ' +
