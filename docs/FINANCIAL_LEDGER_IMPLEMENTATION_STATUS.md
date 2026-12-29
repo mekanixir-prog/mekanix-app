@@ -77,15 +77,17 @@ Every journal must balance in integer IRR. Journal and Outbox event persistence 
 
 | Policy | Current approved state |
 |---|---|
-| Tax | 0%, disabled pending legal classification and taxable-base approval |
-| Platform commission | 0%, disabled pending approved basis and beneficiaries |
+| Tax | 10% draft preview default; disabled and not approved/executable pending legal classification, taxable base and invoice issuer approval |
+| Platform commission | Draft preview defaults: passenger 12%, heavy 10%; disabled and not approved/executable pending approved basis and beneficiaries |
 | Manual discount | Maximum 10%, Admin authorization + audit required |
 | VIP passenger | Reference annual price 18,000,000 IRR; 4 periodic visits |
 | VIP heavy | Reference annual price 60,000,000 IRR; 4 periodic visits |
 | VIP coverage | Dispatch and inspection only; repairs, parts and extra distance excluded |
 | VIP activation | Disabled until complete subscription/payment lifecycle |
 
-No tax, commission, technician split, payout or VIP charge is executable until its policy, legal basis, beneficiaries, rounding and accounting journals are explicitly approved and implemented.
+The draft CommercialPolicy defaults (tax 10%; commission passenger 12% / heavy 10%) are preview-only placeholders, not approved rates. No tax, commission, technician split, payout or VIP charge is executable until its policy, legal basis, beneficiaries, rounding and accounting journals are explicitly approved and implemented.
+
+Manual discount ceiling is owner-approved at 10% and is enforced by the policy validator (maximum 1,000 basis points); larger values are rejected. Discount application remains outside invoice execution until its own audited workflow is implemented.
 
 ## 4. PR chain and exact-head validation
 
