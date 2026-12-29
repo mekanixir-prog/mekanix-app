@@ -390,6 +390,24 @@ export default {
         deleteImmutable = true;
       }
 
+      let leaseInvariantEnforced = false;
+      try {
+        await env.DB.prepare(
+          'UPDATE "FinancialPostingTask" SET "state"=\'LEASED\' WHERE "id"=?'
+        ).bind(taskId).run();
+      } catch {
+        leaseInvariantEnforced = true;
+      }
+
+      let postedJournalInvariantEnforced = false;
+      try {
+        await env.DB.prepare(
+          'UPDATE "FinancialPostingTask" SET "state"=\'POSTED\' WHERE "id"=?'
+        ).bind(taskId).run();
+      } catch {
+        postedJournalInvariantEnforced = true;
+      }
+
       await env.DB.prepare(
         'UPDATE "FinancialPostingTask" SET "state"=\'LEASED\',"leaseToken"=?,"leaseUntil"=?,"updatedAt"=? WHERE "id"=?'
       ).bind("test-lease-" + taskId, new Date(Date.now() + 60_000).toISOString(), now, taskId).run();
@@ -407,6 +425,8 @@ export default {
         !amountBoundEnforced ||
         !identityImmutable ||
         !deleteImmutable ||
+        !leaseInvariantEnforced ||
+        !postedJournalInvariantEnforced ||
         !persisted ||
         persisted.sourceEventKey !== sourceEventKey ||
         Number(persisted.amountIrr) !== 12345 ||
@@ -415,7 +435,7 @@ export default {
       ) {
         return json({ error: "FINANCIAL_POSTING_TASK_D1_GUARD_INVARIANT_FAILED" }, 500);
       }
-      return json({ ok: true, amountBoundEnforced, identityImmutable, deleteImmutable, mutableLeaseAllowed: true, state: persisted.state });
+      return json({ ok: true, amountBoundEnforced, identityImmutable, deleteImmutable, leaseInvariantEnforced, postedJournalInvariantEnforced, mutableLeaseAllowed: true, state: persisted.state });
     }
 
     if (url.pathname === "/seed-incomplete" && request.method === "POST") {
