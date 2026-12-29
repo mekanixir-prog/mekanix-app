@@ -12,6 +12,25 @@ import { maskInvoiceMoney } from "@/lib/money/read-provenance";
 import { assertAtomicInvoiceInput, type AtomicInvoiceInput } from "@/lib/job-status-atomic";
 import { inspectLegacyPrepayEvidence } from "@/lib/prepay-reconciliation";
 import { ensureBillingCaseForJob, linkBillingCaseToInvoice, createInvoiceAndLinkBillingCaseAtomically, BillingCaseConflictError } from "@/lib/finance/billing-case";
+import { postInvoiceIssuedToLedger } from "@/lib/finance/financial-source-posting";
+
+async function ensureInvoiceLedgerPosting(db: Awaited<ReturnType<typeof getDbForLib>>, invoiceId: string) {
+  try {
+    const result = await postInvoiceIssuedToLedger(db, invoiceId);
+    return result.ok;
+  } catch {
+    return false;
+  }
+}
+
+function invoiceLedgerPending(invoiceId: string) {
+  return NextResponse.json({
+    error: "فاکتور صادر شده است، اما ثبت سند ناخالص آن در دفتر کل هنوز تکمیل نشده؛ پرداخت تا تکمیل ثبت مالی مسدود می‌ماند",
+    code: "INVOICE_LEDGER_POSTING_PENDING",
+    invoiceId,
+    currency: "IRR",
+  }, { status: 503, headers: { "Retry-After": "30" } });
+}
 
 const FULL_INCLUDE = {
   job: {
@@ -125,6 +144,7 @@ async function POSTHandler(req: Request) {
       }
       throw error;
     }
+    if (!await ensureInvoiceLedgerPosting(db, existingInvoice.id)) return invoiceLedgerPending(existingInvoice.id);
     return NextResponse.json(maskInvoiceMoney(existingInvoice));
   }
 
@@ -305,6 +325,7 @@ async function POSTHandler(req: Request) {
         }
         throw linkError;
       }
+      if (!await ensureInvoiceLedgerPosting(db, racedInvoice.id)) return invoiceLedgerPending(racedInvoice.id);
       return NextResponse.json(maskInvoiceMoney(racedInvoice));
     }
     if (error instanceof BillingCaseConflictError) {
@@ -315,6 +336,11 @@ async function POSTHandler(req: Request) {
     }
     throw error;
   }
+
+  // Invoice and BillingCase are durable before the ledger post. The stable
+  // source key makes a retry safe; payment initiation is separately blocked
+  // until this gross receivable journal is POSTED.
+  if (!await ensureInvoiceLedgerPosting(db, invoice.id)) return invoiceLedgerPending(invoice.id);
 
   // Notifications are post-commit and best-effort; a delivery failure must not
   // turn a successfully issued invoice into an apparent failed request.
