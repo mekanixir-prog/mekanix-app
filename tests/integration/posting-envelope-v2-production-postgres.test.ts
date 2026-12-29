@@ -197,6 +197,34 @@ describe.skipIf(!isPostgres)("production ledger posting adapter on PostgreSQL", 
       },
     })).rejects.toThrow();
 
+    const invalidLeaseId = "invoice-task-invalid-lease-" + randomUUID();
+    await expect(prisma.financialPostingTask.create({
+      data: {
+        sourceEventKey: "mekanix:invoice-issued:" + invalidLeaseId + ":v1",
+        sourceType: "Invoice",
+        sourceId: invalidLeaseId,
+        eventType: "INVOICE_ISSUED_GROSS",
+        billingCaseId: "billing-case-task-invalid-lease",
+        invoiceId: invalidLeaseId,
+        amountIrr: BigInt(125000),
+        state: "LEASED",
+      },
+    })).rejects.toThrow();
+
+    const invalidPostedId = "invoice-task-invalid-posted-" + randomUUID();
+    await expect(prisma.financialPostingTask.create({
+      data: {
+        sourceEventKey: "mekanix:invoice-issued:" + invalidPostedId + ":v1",
+        sourceType: "Invoice",
+        sourceId: invalidPostedId,
+        eventType: "INVOICE_ISSUED_GROSS",
+        billingCaseId: "billing-case-task-invalid-posted",
+        invoiceId: invalidPostedId,
+        amountIrr: BigInt(125000),
+        state: "POSTED",
+      },
+    })).rejects.toThrow();
+
     await expect(prisma.financialPostingTask.delete({
       where: { id: task.id },
     })).rejects.toThrow("FINANCIAL_POSTING_TASK_IMMUTABLE");
