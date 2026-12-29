@@ -142,7 +142,6 @@ function invoiceFinancialSnapshot(invoice: any): {
       pricingVersion: invoice.pricingVersion,
       commercialPolicyVersion: invoice.commercialPolicyVersion ?? null,
       commercialPolicySnapshot,
-      statusAtCapture: invoice.status,
       createdAt: invoice.createdAt instanceof Date ? invoice.createdAt.toISOString() : String(invoice.createdAt),
     },
   };
@@ -442,6 +441,24 @@ async function buildInvoiceGrossSettlementSource(db: PrismaClient, invoiceId: st
   };
 }
 
+async function hasPostedJournal(
+  db: PrismaClient,
+  sourceEventKey: string,
+  expectedEventType: string,
+  expectedSourceId: string,
+): Promise<boolean> {
+  const journal = await db.ledgerJournal.findUnique({
+    where: { sourceEventKey },
+    select: { id: true, status: true, eventType: true, sourceId: true },
+  });
+  return Boolean(
+    journal &&
+    journal.status === "POSTED" &&
+    journal.eventType === expectedEventType &&
+    journal.sourceId === expectedSourceId
+  );
+}
+
 async function buildReceiptSource(db: PrismaClient, receiptId: string) {
   const receipt = await db.paymentReceipt.findUnique({
     where: { id: receiptId },
@@ -483,6 +500,13 @@ async function buildReceiptSource(db: PrismaClient, receiptId: string) {
       application.receiptId !== receipt.id ||
       positiveSafeIrr(application.amountIrr) !== amountIrr
     ) return null;
+
+    if (!await hasPostedJournal(
+      db,
+      "mekanix:invoice-issued:" + receipt.invoiceId + ":v1",
+      "INVOICE_ISSUED_GROSS",
+      receipt.invoiceId,
+    )) return null;
 
     const snapshot = {
       kind: "ZARINPAL_INVOICE_RECEIPT",
@@ -618,6 +642,13 @@ async function buildAdvanceApplicationSource(db: PrismaClient, applicationId: st
     dueSnapshot.customerId !== billingCase.customerId ||
     dueSnapshot.advanceApplicationsAppliedIrr < Number(amountIrr)
   ) return null;
+
+  if (!await hasPostedJournal(
+    db,
+    "mekanix:verified-receipt:" + receipt.id + ":v1",
+    "ZARINPAL_CUSTOMER_ADVANCE_RECEIPT",
+    receipt.id,
+  )) return null;
 
   const snapshot = {
     kind: "CUSTOMER_ADVANCE_APPLIED",
