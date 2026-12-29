@@ -185,7 +185,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ id: str
       unappliedAdvanceIrr: result.snapshot.unappliedAdvanceIrr,
       currency: "IRR",
       invoiceStatus: invoice.status,
-      settlementStatus: grossSettlementStatus === "POSTED" || grossSettlementStatus === "REPLAYED" ? "SETTLED" : "NOT_SETTLED",
+      settlementStatus: grossSettlementStatus === "POSTED" || grossSettlementStatus === "REPLAYED" ? "GROSS_CLEARED" : "NOT_SETTLED",
       grossSettlementStatus,
       ledgerPostingStatus: ledgerApplicationsChecked > 0 || grossSettlementStatus === "POSTED" || grossSettlementStatus === "REPLAYED" ? "POSTED" : "NOT_REQUIRED",
       activePaymentAttemptStatus: activePaymentAttempt?.status ?? null,
