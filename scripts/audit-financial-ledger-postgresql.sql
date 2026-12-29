@@ -20,7 +20,7 @@ FROM "FinancialPostingGuardRevision"
 GROUP BY kind, status
 ORDER BY record_type, status;
 
-SELECT code, normalSide, status
+SELECT code, "normalSide", status
 FROM "LedgerAccount"
 ORDER BY code;
 
