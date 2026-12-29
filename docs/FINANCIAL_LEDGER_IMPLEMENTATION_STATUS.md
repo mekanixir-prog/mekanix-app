@@ -7,7 +7,7 @@
 **Detailed pricing authority:** `docs/PRICING_RATE_CARD.md`  
 **Accounting contract:** this document + `docs/INVOICE_SETTLEMENT_CANCELLATION_REFUND_CONTRACT.md`  
 **Current candidate:** PR #309, stacked on gross-first PR #306  
-**Last code-bearing candidate head:** `a7494e3b7e9a30744690896bf1910bc14c2eaccd`
+**Current candidate head:** `0aff4e8b76b37d37ec77c24b4d7b93f9720ca8a0` (PR #310; PR #309 parent code head `a7494e3b7e9a30744690896bf1910bc14c2eaccd`)
 
 > This is the canonical operational status for future financial work. Read it before changing pricing, invoices, payments, advances, ledger, settlement, tax, commission, VIP, refunds, payouts, or historical financial data. It records implementation evidence separately from owner decisions and production authorization.
 
@@ -106,10 +106,11 @@ All listed active PRs are Draft and unmerged. Exact-head workflows were re-fetch
 | #305 | Receipt and advance route-to-ledger bridge | 7/7 green |
 | #306 | Gross-first invoice issuance and settlement posting | 7/7 green |
 | #309 | Durable source-task queue + Outbox dispatcher/consumer | 7/7 green on exact code-bearing head `a7494e3b` |
+| #310 | Fail-closed legacy withdrawal PAID gate | 7/7 green on exact head `0aff4e8b` |
 
-Reviewed sequence: #292 → #298 → #299 → #300 → #301 → #302 → #303 → #304 → #305 → #306 → #309. PR #303 inherits the #302 PostgreSQL concurrency tests; those files are not duplicated in its diff. PR #309 is stacked on #306 and incorporates the Outbox work previously isolated in #307/#308. PRs #307 and #308 are closed, unmerged, and superseded. No code in this chain has been merged to `main`.
+Reviewed sequence: #292 → #298 → #299 → #300 → #301 → #302 → #303 → #304 → #305 → #306 → #309 → #310. PR #303 inherits the #302 PostgreSQL concurrency tests; those files are not duplicated in its diff. PR #309 is stacked on #306 and incorporates the Outbox work previously isolated in #307/#308. PRs #307 and #308 are closed, unmerged, and superseded. No code in this chain has been merged to `main`.
 
-The exact code-bearing #309 head `a7494e3b7e9a30744690896bf1910bc14c2eaccd` passed all 7 workflows: CI (1,646 passed / 66 skipped), PostgreSQL CI, Cloudflare Build, Production Readiness, Docker E2E (browser flow, isolated PostgreSQL business flow, k6 smoke load, OWASP ZAP baseline and PostgreSQL-outage fail-closed recovery), CodeQL and Secret Scan. The current PR remains Draft / NO-GO pending staging operations, Sandbox round-trip, policy-dependent lifecycle work and independent financial review.
+The exact code-bearing #309 head `a7494e3b7e9a30744690896bf1910bc14c2eaccd` passed all 7 workflows: CI (1,646 passed / 66 skipped), PostgreSQL CI, Cloudflare Build, Production Readiness, Docker E2E (browser flow, isolated PostgreSQL business flow, k6 smoke load, OWASP ZAP baseline and PostgreSQL-outage fail-closed recovery), CodeQL and Secret Scan. The stacked #310 head `0aff4e8b76b37d37ec77c24b4d7b93f9720ca8a` also passed all 7 workflows and adds a fail-closed gate preventing legacy admin/Prisma/D1 withdrawal transitions to `PAID` until a general-ledger payout journal and bank reconciliation path exist. Both PRs remain Draft / NO-GO pending staging operations, Sandbox round-trip, policy-dependent lifecycle work and independent financial review.
 
 ## 5. What is implemented
 
@@ -128,6 +129,7 @@ The exact code-bearing #309 head `a7494e3b7e9a30744690896bf1910bc14c2eaccd` pass
 - Posting tasks are created atomically with invoice issuance, verified receipts and advance applications.
 - The dispatcher uses compare-and-set leases, bounded retry/dead-letter and deterministic replay; gross-settlement tasks wait for full coverage.
 - Outbox consumer receipts are immutable and deduplicated; scheduled Worker dispatches source tasks first and then audit-only Outbox events.
+- Legacy withdrawal `PAID` transitions are blocked at the admin API and both Prisma/D1 atomic helpers until the payout is represented by an approved general-ledger journal and reconciled bank transfer. Approval/rejection reservation handling remains separate.
 - The test-only Docker workflow provisions/activates isolated test registry accounts only. It is not production account activation.
 
 ## 6. Remaining blockers — financial system is not yet final/releasable
@@ -145,7 +147,7 @@ The exact code-bearing #309 head `a7494e3b7e9a30744690896bf1910bc14c2eaccd` pass
 
 ## 7. Required next execution order
 
-1. Freeze the current passing candidate and reconcile all financial docs to this status (no parallel implementation branches).
+1. Freeze the passing #309/#310 candidate stack and reconcile all financial docs to this status (no parallel implementation branches).
 2. Complete source-level audit of registry/account mappings and verify every posting event has the intended debit/credit accounts and guard revision.
 3. Run staging-only Worker/Outbox/task recovery exercises; record evidence and fix any failures in the existing #309 branch.
 4. Complete Zarinpal Sandbox round-trip and reconcile every IRR amount end to end.
