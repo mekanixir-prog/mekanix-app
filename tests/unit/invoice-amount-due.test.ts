@@ -26,6 +26,7 @@ function receipt(overrides: Record<string, unknown> = {}) {
     paymentAttempt: {
       status: "VERIFIED",
       orderId: "order-" + String(value.id),
+      payerUserId: "user-1",
       provider: value.provider,
       purpose: value.purpose,
       billingCaseId: value.billingCaseId,
@@ -66,6 +67,7 @@ function invoice(overrides: Record<string, unknown> = {}) {
       id: "billing-case-1",
       invoiceId: "invoice-1",
       customerId: "customer-1",
+      customer: { userId: "user-1" },
       customerAdvances: [advance],
     },
     paymentReceipts: [paymentReceipt],
@@ -195,6 +197,15 @@ describe("getInvoiceAmountDueSnapshot", () => {
     const source = invoice() as any;
     source.paymentReceipts[0].paymentAttempt = null;
     source.invoicePaymentApplications[0].receipt.paymentAttempt = null;
+
+    await expect(getInvoiceAmountDueSnapshot(dbWith(source) as never, "invoice-1"))
+      .rejects.toMatchObject({ code: "FINANCIAL_EVIDENCE_MISMATCH" });
+  });
+
+  it("rejects a verified attempt paid by a user other than the BillingCase owner", async () => {
+    const source = invoice() as any;
+    source.paymentReceipts[0].paymentAttempt.payerUserId = "other-user";
+    source.invoicePaymentApplications[0].receipt.paymentAttempt.payerUserId = "other-user";
 
     await expect(getInvoiceAmountDueSnapshot(dbWith(source) as never, "invoice-1"))
       .rejects.toMatchObject({ code: "FINANCIAL_EVIDENCE_MISMATCH" });
