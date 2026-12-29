@@ -77,8 +77,11 @@ async function makeFixture() {
     })),
     ...envelope.outbox.map((event) => ({ kind: "OUTBOX_EVENT" as const, subjectKey: event.eventType + ":v" + event.eventSchemaVersion, revision: "r1" })),
   ];
+  const uniqueProofs = [...new Map(
+    proofs.map((proof) => [proof.kind + ":" + proof.subjectKey, proof] as const),
+  ).values()];
   await prisma.financialPostingGuardRevision.createMany({
-    data: proofs.map((proof) => ({
+    data: uniqueProofs.map((proof) => ({
       id: randomUUID(),
       kind: proof.kind,
       subjectKey: proof.subjectKey,
