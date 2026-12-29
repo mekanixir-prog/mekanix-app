@@ -492,7 +492,7 @@ async function buildReceiptSource(db: PrismaClient, receiptId: string) {
       paymentAttempt: true,
       customerAdvance: true,
       invoiceApplications: true,
-      billingCase: true,
+      billingCase: { include: { customer: { select: { userId: true } } } },
     },
   });
   if (!receipt || !isVerifiedReceipt(receipt)) return null;
@@ -501,6 +501,9 @@ async function buildReceiptSource(db: PrismaClient, receiptId: string) {
     !attempt ||
     attempt.status !== "VERIFIED" ||
     attempt.provider !== "ZARINPAL" ||
+    typeof attempt.orderId !== "string" ||
+    !attempt.orderId.trim() ||
+    attempt.payerUserId !== receipt.billingCase?.customer?.userId ||
     attempt.purpose !== receipt.purpose ||
     attempt.billingCaseId !== receipt.billingCaseId ||
     attempt.providerReferenceId !== receipt.providerReceiptId ||
@@ -508,6 +511,9 @@ async function buildReceiptSource(db: PrismaClient, receiptId: string) {
     attempt.financialUnitStatus !== "VERIFIED_IRR" ||
     positiveSafeIrr(attempt.amountIrr) !== positiveSafeIrr(receipt.amountIrr) ||
     attempt.verificationEvidenceHash !== receipt.verificationEvidenceHash ||
+    !(attempt.verifiedAt instanceof Date) ||
+    Number.isNaN(attempt.verifiedAt.getTime()) ||
+    attempt.verifiedAt.getTime() !== receipt.verifiedAt.getTime() ||
     !receipt.billingCase ||
     receipt.billingCase.customerId !== receipt.customerId
   ) return null;
