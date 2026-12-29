@@ -1,7 +1,7 @@
 # Financial PR Overlap Reconciliation
 
-**Current financial working branch:** `feat/financial-source-posting-task-queue-rebased`  
-**Current review candidate:** PR #309 (Draft; stacked on gross-first PR #306)  
+**Current financial working branch:** `fix/financial-payout-ledger-release-gate` (child of `feat/financial-source-posting-task-queue-rebased`)  
+**Current review stack:** PR #309 (Draft; stacked on gross-first PR #306) → PR #310 (Draft; stacked on #309)  
 **Baseline integration PR:** #292 (Draft; targets `main`)  
 **Last reviewed:** 2026-12-29  
 **Purpose:** Record the financial PR stack, overlap resolution and superseded candidates. For current implementation/release status, see `docs/FINANCIAL_LEDGER_IMPLEMENTATION_STATUS.md`.
@@ -200,3 +200,16 @@ The branch remains a Draft candidate until all exact-head workflows, migration p
 - The scheduled endpoint runs source tasks before Outbox delivery, providing automatic background recovery for newly created source rows.
 - Legacy source rows pre-dating task insertion still require a separately reviewed backfill. Refund/cancellation tasks and owner-approved allocation policies remain outside this candidate.
 - PR #309 remains Draft. At the 2026-12-29 review, CI, Production Readiness, PostgreSQL CI, Cloudflare Build, CodeQL and Secret Scan were green; Docker E2E was still running. D1 task immutability harness and PostgreSQL migration/tests passed. Staging dispatch/recovery and independent financial sign-off remain required. No merge or deployment has occurred.
+
+
+## 7. 2026-12-29 — Legacy payout release gate
+
+PR #310 is a narrow safety child of #309. It does not duplicate ledger posting or settlement implementation. The existing withdrawal admin route and its Prisma/D1 helper previously allowed an approved withdrawal to transition to `PAID` by writing only legacy WalletTransaction/WalletLedger projections, without an approved general-ledger payout journal and bank reconciliation.
+
+PR #310 now:
+- returns HTTP 409 / `WITHDRAWAL_LEDGER_SETTLEMENT_NOT_READY` for admin attempts to mark a withdrawal PAID;
+- blocks the same action inside both Prisma and D1 atomic helpers, so a future internal caller cannot bypass the route;
+- preserves approval and rejection/reversal-of-reserved-balance behavior;
+- tests that no withdrawal status, wallet aggregate, WalletTransaction or WalletLedger row is mutated by a PAID attempt.
+
+Exact PR #310 code head `0aff4e8b76b37d37ec77c24b4d7b93f9720ca8a` passed 7/7 workflows. This gate remains until a separate reviewed payout journal, beneficiary/allocation policy and bank reconciliation implementation is complete.
