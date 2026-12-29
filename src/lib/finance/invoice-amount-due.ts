@@ -64,7 +64,6 @@ function assertVerifiedReceipt(
     receipt.customerId !== expected.customerId ||
     receipt.provider !== "ZARINPAL" ||
     receipt.currency !== "IRR" ||
-    receipt.financialUnitStatus !== "VERIFIED_IRR" ||
     typeof receipt.provider !== "string" ||
     !receipt.provider.trim() ||
     typeof receipt.providerReceiptId !== "string" ||
