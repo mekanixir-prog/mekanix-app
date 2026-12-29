@@ -83,6 +83,8 @@ function assertVerifiedReceipt(
     attempt.status !== "VERIFIED" ||
     attempt.provider !== receipt.provider ||
     attempt.provider !== "ZARINPAL" ||
+    typeof attempt.orderId !== "string" ||
+    !attempt.orderId.trim() ||
     attempt.purpose !== expected.purpose ||
     attempt.billingCaseId !== expected.billingCaseId ||
     attempt.invoiceId !== expected.invoiceId ||
@@ -92,7 +94,8 @@ function assertVerifiedReceipt(
     amount(attempt.amountIrr, true) !== receiptAmount ||
     attempt.verificationEvidenceHash !== receipt.verificationEvidenceHash ||
     !(attempt.verifiedAt instanceof Date) ||
-    Number.isNaN(attempt.verifiedAt.getTime())
+    Number.isNaN(attempt.verifiedAt.getTime()) ||
+    attempt.verifiedAt.getTime() !== receipt.verifiedAt.getTime()
   ) {
     throw new InvoiceAmountDueError("FINANCIAL_EVIDENCE_MISMATCH");
   }
