@@ -192,16 +192,21 @@ export async function recordZarinpalVerifiedReceiptAtomically(
       'r."billingCaseId", r."invoiceId", r."amountIrr", \'PENDING\', 0, ?, ?, ? ' +
       'FROM "PaymentReceipt" r JOIN "PaymentAttempt" a ON a."id" = r."paymentAttemptId" ' +
       'WHERE a."orderId" = ? AND a."provider" = \'ZARINPAL\' AND a."status" = \'VERIFIED\' ' +
+      'AND a."providerAuthority" = ? AND a."providerReferenceId" = ? AND a."amountIrr" = ? ' +
       'ON CONFLICT("sourceEventKey") DO UPDATE SET "updatedAt" = excluded."updatedAt"'
-    ).bind(crypto.randomUUID(), now, now, now, input.orderId);
+    ).bind(
+      crypto.randomUUID(), now, now, now, input.orderId, input.authority,
+      input.providerReferenceId, input.amountIrr,
+    );
     const assertPostingTask = d1.prepare(
       'SELECT CASE WHEN EXISTS (' +
       'SELECT 1 FROM "FinancialPostingTask" t JOIN "PaymentReceipt" r ON t."sourceId" = r."id" ' +
       'JOIN "PaymentAttempt" a ON a."id" = r."paymentAttemptId" ' +
-      'WHERE a."orderId" = ? AND t."sourceEventKey" = \'mekanix:verified-receipt:\' || r."id" || \':v1\' ' +
+      'WHERE a."orderId" = ? AND a."providerAuthority" = ? AND a."providerReferenceId" = ? ' +
+      'AND t."sourceEventKey" = \'mekanix:verified-receipt:\' || r."id" || \':v1\' ' +
       'AND t."sourceType" = \'PaymentReceipt\' AND t."billingCaseId" = r."billingCaseId" ' +
       'AND t."amountIrr" = r."amountIrr") THEN 1 ELSE json_extract(\'not-json\', \'$\') END'
-    ).bind(input.orderId);
+    ).bind(input.orderId, input.authority, input.providerReferenceId);
 
     const batchResults = await d1.batch([
       lockBillingCase, assertBillingCaseLock,
