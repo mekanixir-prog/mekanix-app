@@ -1,13 +1,13 @@
 # MEKANIX — Financial Master Status & Release Gates
 
-**Last reviewed:** 2026-12-29 10:37 (+03:30)  
+**Last reviewed:** 2026-12-29 — exact-head review completed  
 **Status:** Financial implementation candidate — Draft / NO-GO for merge or production  
 **Canonical currency:** positive safe-integer IRR (ریال ایران) only  
 **Primary source of truth:** `docs/MEKANIX_SOURCE_OF_TRUTH.md`  
 **Detailed pricing authority:** `docs/PRICING_RATE_CARD.md`  
 **Accounting contract:** this document + `docs/INVOICE_SETTLEMENT_CANCELLATION_REFUND_CONTRACT.md`  
 **Current candidate:** PR #309, stacked on gross-first PR #306  
-**Current candidate head:** `cc16f80545e3c72d73265fee7b244d65bd7f8eb7`
+**Last code-bearing candidate head:** `a7494e3b7e9a30744690896bf1910bc14c2eaccd`
 
 > This is the canonical operational status for future financial work. Read it before changing pricing, invoices, payments, advances, ledger, settlement, tax, commission, VIP, refunds, payouts, or historical financial data. It records implementation evidence separately from owner decisions and production authorization.
 
@@ -105,11 +105,11 @@ All listed active PRs are Draft and unmerged. Exact-head workflows were re-fetch
 | #304 | Trusted source-event builders | 7/7 green |
 | #305 | Receipt and advance route-to-ledger bridge | 7/7 green |
 | #306 | Gross-first invoice issuance and settlement posting | 7/7 green |
-| #309 | Durable source-task queue + Outbox dispatcher/consumer | 7/7 green on code-bearing head; docs-only head reruns in progress |
+| #309 | Durable source-task queue + Outbox dispatcher/consumer | 7/7 green on exact code-bearing head `a7494e3b` |
 
 Reviewed sequence: #292 → #298 → #299 → #300 → #301 → #302 → #303 → #304 → #305 → #306 → #309. PR #303 inherits the #302 PostgreSQL concurrency tests; those files are not duplicated in its diff. PR #309 is stacked on #306 and incorporates the Outbox work previously isolated in #307/#308. PRs #307 and #308 are closed, unmerged, and superseded. No code in this chain has been merged to `main`.
 
-Last code-bearing #309 head `cc16f80545e3c72d73265fee7b244d65bd7f8eb7` passed all 7 workflows. The current PR head `a200fdc6a8ec836e05c552a9733e28cf00cea84f` is six documentation-only commits ahead; the GitHub compare confirms that no source, schema, migration or test files changed after the passing code head. Path filters did not launch another workflow set for these documentation-only commits. GitHub reports the PR as mergeable, but it remains Draft / NO-GO pending staging and independent review gates below.
+The exact code-bearing #309 head `a7494e3b7e9a30744690896bf1910bc14c2eaccd` passed all 7 workflows: CI (1,646 passed / 66 skipped), PostgreSQL CI, Cloudflare Build, Production Readiness, Docker E2E (browser flow, isolated PostgreSQL business flow, k6 smoke load, OWASP ZAP baseline and PostgreSQL-outage fail-closed recovery), CodeQL and Secret Scan. The current PR remains Draft / NO-GO pending staging operations, Sandbox round-trip, policy-dependent lifecycle work and independent financial review.
 
 ## 5. What is implemented
 
