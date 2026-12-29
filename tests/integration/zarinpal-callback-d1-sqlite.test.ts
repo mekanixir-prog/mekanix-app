@@ -51,7 +51,6 @@ function makeD1Database() {
       "sourceEventKey" TEXT NOT NULL,
       "amountIrr" INTEGER NOT NULL,
       "currency" TEXT NOT NULL,
-      "financialUnitStatus" TEXT NOT NULL DEFAULT 'UNVERIFIED',
       "verificationEvidenceHash" TEXT NOT NULL,
       "verifiedAt" TEXT NOT NULL,
       "createdAt" TEXT NOT NULL
@@ -181,8 +180,8 @@ describe("D1 verified callback and BillingCase serialization", () => {
       .toEqual({ updatedAt: input.verifiedAt.toISOString() });
     expect(sqlite.prepare('SELECT "status","activeInvoiceId","providerReferenceId" FROM "PaymentAttempt" WHERE "id" = ?').get("attempt-1"))
       .toEqual({ status: "VERIFIED", activeInvoiceId: null, providerReferenceId: input.providerReferenceId });
-    expect(sqlite.prepare('SELECT "invoiceId","amountIrr","purpose","financialUnitStatus" FROM "PaymentReceipt" WHERE "paymentAttemptId" = ?').get("attempt-1"))
-      .toEqual({ invoiceId: "invoice-1", amountIrr: 125_000, purpose: "INVOICE_PAYMENT", financialUnitStatus: "VERIFIED_IRR" });
+    expect(sqlite.prepare('SELECT "invoiceId","amountIrr","purpose" FROM "PaymentReceipt" WHERE "paymentAttemptId" = ?').get("attempt-1"))
+      .toEqual({ invoiceId: "invoice-1", amountIrr: 125_000, purpose: "INVOICE_PAYMENT" });
     expect(sqlite.prepare('SELECT "invoiceId","amountIrr" FROM "InvoicePaymentApplication"').get())
       .toEqual({ invoiceId: "invoice-1", amountIrr: 125_000 });
   });
@@ -197,8 +196,8 @@ describe("D1 verified callback and BillingCase serialization", () => {
     const result = await recordZarinpalVerifiedReceiptAtomically({} as never, input);
 
     expect(result.alreadyRecorded).toBe(false);
-    expect(sqlite.prepare('SELECT "invoiceId","purpose","financialUnitStatus" FROM "PaymentReceipt" WHERE "paymentAttemptId" = ?').get("attempt-1"))
-      .toEqual({ invoiceId: null, purpose: "CUSTOMER_ADVANCE", financialUnitStatus: "VERIFIED_IRR" });
+    expect(sqlite.prepare('SELECT "invoiceId","purpose" FROM "PaymentReceipt" WHERE "paymentAttemptId" = ?').get("attempt-1"))
+      .toEqual({ invoiceId: null, purpose: "CUSTOMER_ADVANCE" });
     expect(sqlite.prepare('SELECT "receiptId","customerId","billingCaseId" FROM "CustomerAdvance"').get())
       .toEqual({ receiptId: result.receiptId, customerId: "customer-1", billingCaseId: "billing-case-1" });
     expect(sqlite.prepare('SELECT COUNT(*) AS count FROM "InvoicePaymentApplication"').get())
