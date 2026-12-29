@@ -12,6 +12,7 @@ import { InvoiceAmountDueError } from "@/lib/finance/invoice-amount-due";
 import {
   postCustomerAdvanceApplicationToLedger,
   postInvoiceGrossSettlementToLedger,
+  postVerifiedZarinpalReceiptToLedger,
 } from "@/lib/finance/financial-source-posting";
 
 async function POSTHandler(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -97,7 +98,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ id: str
     // be able to finish the journal without applying the advance a second time.
     const applications = await db.advanceApplication.findMany({
       where: { invoiceId: invoice.id },
-      select: { id: true, advance: { select: { billingCaseId: true } } },
+      select: { id: true, advance: { select: { billingCaseId: true, receiptId: true } } },
       orderBy: { createdAt: "asc" },
     });
     let ledgerPostingPending = false;
@@ -106,6 +107,13 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ id: str
       if (application.advance.billingCaseId !== result.snapshot.billingCaseId) continue;
       ledgerApplicationsChecked += 1;
       try {
+        // Ensure the original advance receipt liability is in the ledger before
+        // releasing any part of that liability against the invoice receivable.
+        const receiptPosting = await postVerifiedZarinpalReceiptToLedger(db, application.advance.receiptId);
+        if (!receiptPosting.ok) {
+          ledgerPostingPending = true;
+          continue;
+        }
         const posting = await postCustomerAdvanceApplicationToLedger(db, application.id);
         if (!posting.ok) ledgerPostingPending = true;
       } catch {
