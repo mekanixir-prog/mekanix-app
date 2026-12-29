@@ -34,3 +34,15 @@ $$;
 CREATE TRIGGER "Invoice_financial_snapshot_immutable"
 BEFORE UPDATE ON "Invoice"
 FOR EACH ROW EXECUTE FUNCTION protect_invoice_financial_snapshot();
+
+CREATE OR REPLACE FUNCTION reject_issued_invoice_delete() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF OLD."status" <> 'DRAFT' THEN
+    RAISE EXCEPTION 'INVOICE_FINANCIAL_SNAPSHOT_IMMUTABLE';
+  END IF;
+  RETURN OLD;
+END;
+$$;
+CREATE TRIGGER "Invoice_financial_snapshot_immutable_delete"
+BEFORE DELETE ON "Invoice"
+FOR EACH ROW EXECUTE FUNCTION reject_issued_invoice_delete();
