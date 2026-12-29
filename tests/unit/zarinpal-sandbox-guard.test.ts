@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { isZarinpalSandboxEnabled } from "@/lib/zarinpal-sandbox-guard";
 import { getZarinpalSandboxProvider } from "@/lib/payment-provider";
 
@@ -9,6 +9,10 @@ const stagingSandbox = {
   PAYMENT_PROVIDER: "zarinpal",
   ZARINPAL_MERCHANT_ID: "staging-sandbox-merchant",
 };
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 describe("Zarinpal sandbox gate", () => {
   it("enables explicitly selected and credentialed development/test sandboxes", () => {
@@ -31,7 +35,32 @@ describe("Zarinpal sandbox gate", () => {
     expect(provider.verify).toBeTypeOf("function");
   });
 
-  it("never enables sandbox for a production deployment, even if the sandbox flag is accidentally set", () => {
+  it("always calls the Sandbox host for staging-built payment requests and verification", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        data: { code: 100, authority: "sandbox-authority" },
+      }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        data: { code: 100, ref_id: 123456 },
+      }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const provider = getZarinpalSandboxProvider(stagingSandbox);
+    const created = await provider.create({
+      amount: 125000,
+      description: "MEKANIX staging test",
+      callbackUrl: "https://staging.mekanix.example/api/payments/zarinpal/callback",
+      orderId: "staging-order-123",
+    });
+    const verified = await provider.verify("sandbox-authority", 125000, "staging-order-123");
+
+    expect(created.success).toBe(true);
+    expect(verified).toMatchObject({ success: true, amount: 125000, refId: "123456" });
+    expect(fetchMock.mock.calls[0][0]).toBe("https://sandbox.zarinpal.com/pg/v4/payment/request.json");
+    expect(fetchMock.mock.calls[1][0]).toBe("https://sandbox.zarinpal.com/pg/v4/payment/verify.json");
+  });
+
+  it("never enables sandbox for a production deployment, even if the sandbox flag is accidentally set", () => {  it("never enables sandbox for a production deployment, even if the sandbox flag is accidentally set", () => {
     expect(isZarinpalSandboxEnabled({
       ...stagingSandbox,
       MEKANIX_DEPLOYMENT_ENV: "production",
