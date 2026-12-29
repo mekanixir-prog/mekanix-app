@@ -31,13 +31,20 @@ async function ensureVerifiedReceiptClassification(
   amountIrr: number,
   createdAt: Date,
 ): Promise<void> {
+  const expectedVerifiedAt = attempt.verifiedAt ?? createdAt;
   if (
+    receipt.paymentAttemptId !== attempt.id ||
+    receipt.purpose !== attempt.purpose ||
     receipt.provider !== "ZARINPAL" ||
     receipt.providerReceiptId !== providerReferenceId ||
+    receipt.sourceEventKey !== "zarinpal:" + providerReferenceId ||
     Number(receipt.amountIrr) !== amountIrr ||
     receipt.currency !== "IRR" ||
     receipt.customerId !== attempt.billingCase.customerId ||
-    receipt.billingCaseId !== attempt.billingCaseId
+    receipt.billingCaseId !== attempt.billingCaseId ||
+    receipt.invoiceId !== attempt.invoiceId ||
+    !(receipt.verifiedAt instanceof Date) ||
+    receipt.verifiedAt.getTime() !== expectedVerifiedAt.getTime()
   ) {
     throw new Error("Verified receipt classification identity does not match its source attempt");
   }
@@ -149,11 +156,15 @@ export async function recordZarinpalVerifiedReceiptAtomically(
       'SELECT 1 FROM "PaymentAttempt" a JOIN "PaymentReceipt" r ON r."paymentAttemptId" = a."id" ' +
       'WHERE a."orderId" = ? AND a."provider" = \'ZARINPAL\' AND a."providerAuthority" = ? AND a."status" = \'VERIFIED\' ' +
       'AND a."providerReferenceId" = ? AND a."amountIrr" = ? AND r."provider" = \'ZARINPAL\' AND r."providerReceiptId" = ? ' +
-      'AND r."amountIrr" = a."amountIrr" AND r."currency" = \'IRR\' AND r."verificationEvidenceHash" = ?' +
+      'AND r."paymentAttemptId" = a."id" AND r."purpose" = a."purpose" AND r."invoiceId" IS a."invoiceId" ' +
+      'AND r."billingCaseId" = a."billingCaseId" AND r."customerId" = bc."customerId" ' +
+      'AND r."sourceEventKey" = \'zarinpal:\' || r."providerReceiptId" ' +
+      'AND r."amountIrr" = a."amountIrr" AND r."currency" = \'IRR\' AND r."verificationEvidenceHash" = ? ' +
+      'AND a."verificationEvidenceHash" = ? AND r."verifiedAt" = a."verifiedAt' +
       ') THEN 1 ELSE json_extract(\'not-json\', \'$\') END'
     ).bind(
       input.orderId, input.authority, input.providerReferenceId, input.amountIrr,
-      input.providerReferenceId, input.verificationEvidenceHash,
+      input.providerReferenceId, input.verificationEvidenceHash, input.verificationEvidenceHash,
     );
 
     const invoiceApplicationKey = `zarinpal:${input.providerReferenceId}:invoice-payment:v1`;
