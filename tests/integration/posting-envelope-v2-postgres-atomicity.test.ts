@@ -329,10 +329,14 @@ function makeDatabaseGuards(
   staleProofKind?: PostingGuardKind,
 ): PostingEnvelopeV2Guards {
   let staleProofInjected = false;
+  const proofCache = new Map<string, PostingGuardResult>();
   const persistProof = async (
     kind: PostingGuardKind,
     subjectKey: string,
   ): Promise<PostingGuardResult> => {
+    const cacheKey = kind + ":" + subjectKey;
+    const cached = proofCache.get(cacheKey);
+    if (cached) return cached;
     await prisma.$executeRawUnsafe(
       'INSERT INTO "PostingV2TestGuardRevision" ("runId","kind","subjectKey","revision") VALUES ($1,$2,$3,$4) ON CONFLICT ("runId","kind","subjectKey") DO UPDATE SET "revision"=EXCLUDED."revision"',
       runId, kind, subjectKey, "registry-r1",
@@ -344,7 +348,9 @@ function makeDatabaseGuards(
       );
       staleProofInjected = true;
     }
-    return proofResult(kind, subjectKey);
+    const proof = proofResult(kind, subjectKey);
+    proofCache.set(cacheKey, proof);
+    return proof;
   };
 
   return {
@@ -365,10 +371,10 @@ function makeDatabaseGuards(
     validateAccountCode: async ({ line }) =>
       persistProof(
         "ACCOUNT",
-        `${line.lineNumber}:${line.accountCode}:${line.sourceRecordType}:${line.sourceRecordId}`,
+        `${line.accountCode}`,
       ),
     validateOutboxEvent: async ({ event }) =>
-      persistProof("OUTBOX_EVENT", event.eventKey),
+      persistProof("OUTBOX_EVENT", event.eventType + ":v" + event.eventSchemaVersion),
     validateReversalTarget: async ({ reversalOfJournalId }) =>
       persistProof("REVERSAL_TARGET", reversalOfJournalId),
   };

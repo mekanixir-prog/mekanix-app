@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
   messageCreate: vi.fn(),
   walletTransactionFindUnique: vi.fn(),
   walletLedgerFindUnique: vi.fn(),
+  postInvoiceIssuedToLedger: vi.fn(),
 }));
 
 vi.mock("@/lib/api-helpers", () => ({ requireAuth: mocks.auth }));
@@ -36,6 +37,10 @@ vi.mock("@/lib/job-status-atomic", async (importOriginal) => {
     transitionJobStatusAtomically: mocks.transition,
   };
 });
+vi.mock("@/lib/finance/financial-source-posting", () => ({
+  postInvoiceIssuedToLedger: mocks.postInvoiceIssuedToLedger,
+}));
+
 vi.mock("@/lib/db-access", () => ({
   getDbForLib: vi.fn(async () => ({
     $transaction: mocks.transaction,
@@ -156,6 +161,7 @@ beforeEach(() => {
   mocks.messageCreate.mockResolvedValue({});
   mocks.walletTransactionFindUnique.mockResolvedValue(null);
   mocks.walletLedgerFindUnique.mockResolvedValue(null);
+  mocks.postInvoiceIssuedToLedger.mockResolvedValue({ ok: true, status: "POSTED", journalId: "invoice-journal" });
 });
 
 describe("POST /api/invoices lifecycle", () => {
@@ -165,6 +171,7 @@ describe("POST /api/invoices lifecycle", () => {
     const response = await createInvoice(postRequest({ jobId: "job-1" }));
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual(existingInvoice);
+    expect(mocks.postInvoiceIssuedToLedger).toHaveBeenCalledWith(expect.any(Object), "inv-1");
     expect(mocks.jobFindUnique).toHaveBeenCalledWith({
       where: { id: "job-1" },
       select: { id: true, request: { select: { customerId: true } } },

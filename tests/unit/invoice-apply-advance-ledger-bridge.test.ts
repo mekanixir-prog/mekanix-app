@@ -9,6 +9,8 @@ const mocks = vi.hoisted(() => ({
   inspectLegacyPrepayEvidence: vi.fn(),
   applyAdvances: vi.fn(),
   postApplication: vi.fn(),
+  postGrossSettlement: vi.fn(),
+  postReceipt: vi.fn(),
 }));
 
 vi.mock("@/lib/api-helpers", () => ({ requireAuth: mocks.requireAuth }));
@@ -31,6 +33,8 @@ vi.mock("@/lib/finance/advance-application-service", () => ({
 }));
 vi.mock("@/lib/finance/financial-source-posting", () => ({
   postCustomerAdvanceApplicationToLedger: mocks.postApplication,
+  postInvoiceGrossSettlementToLedger: mocks.postGrossSettlement,
+  postVerifiedZarinpalReceiptToLedger: mocks.postReceipt,
 }));
 
 const snapshot = {
@@ -44,7 +48,7 @@ const snapshot = {
   unappliedAdvanceIrr: 0,
 };
 
-function makeDb(applications = [{ id: "application-1", advance: { billingCaseId: "billing-case-1" } }]) {
+function makeDb(applications = [{ id: "application-1", advance: { billingCaseId: "billing-case-1", receiptId: "receipt-1" } }]) {
   return {
     invoice: {
       findUnique: vi.fn().mockResolvedValue({
@@ -82,6 +86,8 @@ describe("invoice advance route ledger bridge", () => {
       snapshot,
     });
     mocks.postApplication.mockResolvedValue({ ok: true, status: "POSTED", journalId: "journal-1" });
+    mocks.postGrossSettlement.mockResolvedValue({ ok: true, status: "NOT_READY" });
+    mocks.postReceipt.mockResolvedValue({ ok: true, status: "POSTED", journalId: "receipt-journal-1" });
   });
 
   it("posts every same-BillingCase application before reporting success", async () => {
@@ -114,8 +120,31 @@ describe("invoice advance route ledger bridge", () => {
     });
   });
 
+  it("posts the gross invoice settlement once all verified payments and same-case advances cover it", async () => {
+    const db = makeDb();
+    mocks.getDbForLib.mockResolvedValue(db);
+    mocks.applyAdvances.mockResolvedValue({
+      status: "ALREADY_APPLIED",
+      applicationsCreated: 0,
+      appliedAmountIrr: 0,
+      snapshot: { ...snapshot, amountDueIrr: 0, advanceApplicationsAppliedIrr: 80_000 },
+    });
+    mocks.postGrossSettlement.mockResolvedValue({ ok: true, status: "POSTED", journalId: "gross-journal-1" });
+
+    const response = await (POST as any)(request(), { params: Promise.resolve({ id: "invoice-1" }) });
+    const body = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(mocks.postGrossSettlement).toHaveBeenCalledWith(db, "invoice-1");
+    expect(body).toMatchObject({
+      settlementStatus: "GROSS_CLEARED",
+      grossSettlementStatus: "POSTED",
+      ledgerPostingStatus: "POSTED",
+    });
+  });
+
   it("does not post an application owned by another BillingCase", async () => {
-    const db = makeDb([{ id: "foreign-application", advance: { billingCaseId: "billing-case-other" } }]);
+    const db = makeDb([{ id: "foreign-application", advance: { billingCaseId: "billing-case-other", receiptId: "receipt-foreign" } }]);
     mocks.getDbForLib.mockResolvedValue(db);
 
     const response = await (POST as any)(request(), { params: Promise.resolve({ id: "invoice-1" }) });

@@ -8,6 +8,8 @@ const mocks = vi.hoisted(() => ({
   verify: vi.fn(),
   recordReceipt: vi.fn(),
   postReceiptToLedger: vi.fn(),
+  postGrossSettlement: vi.fn(),
+  findReceipt: vi.fn(),
   fingerprint: vi.fn(),
 }));
 
@@ -16,6 +18,9 @@ vi.mock("@/lib/db-access", () => ({
     paymentAttempt: {
       findUnique: mocks.findUnique,
       updateMany: mocks.updateMany,
+    },
+    paymentReceipt: {
+      findUnique: mocks.findReceipt,
     },
   })),
 }));
@@ -30,6 +35,7 @@ vi.mock("@/lib/zarinpal-payment-attempt", () => ({
 
 vi.mock("@/lib/finance/financial-source-posting", () => ({
   postVerifiedZarinpalReceiptToLedger: mocks.postReceiptToLedger,
+  postInvoiceGrossSettlementToLedger: mocks.postGrossSettlement,
 }));
 
 vi.mock("@/lib/idempotency", () => ({
@@ -79,6 +85,8 @@ describe("Zarinpal callback browser-status trust boundary", () => {
     mocks.fingerprint.mockResolvedValue("sha256:" + "a".repeat(64));
     mocks.recordReceipt.mockResolvedValue({ receiptId: "receipt-1", alreadyRecorded: false });
     mocks.postReceiptToLedger.mockResolvedValue({ ok: true, status: "POSTED", journalId: "journal-1" });
+    mocks.postGrossSettlement.mockResolvedValue({ ok: true, status: "NOT_READY" });
+    mocks.findReceipt.mockResolvedValue({ invoiceId: "invoice-1" });
   });
 
   afterEach(() => {
@@ -95,6 +103,7 @@ describe("Zarinpal callback browser-status trust boundary", () => {
     );
     expect(mocks.recordReceipt).toHaveBeenCalledTimes(1);
     expect(mocks.postReceiptToLedger).toHaveBeenCalledWith(expect.anything(), "receipt-1");
+    expect(mocks.postGrossSettlement).toHaveBeenCalledWith(expect.anything(), "invoice-1");
     expect(mocks.updateMany).not.toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ status: "CANCELLED", activeInvoiceId: null }),
@@ -187,6 +196,7 @@ describe("Zarinpal callback browser-status trust boundary", () => {
       .mockResolvedValueOnce({ count: 1 });
     mocks.verify.mockResolvedValue({ success: true, refId: "ref-advance-1", amount: 125_000 });
     mocks.recordReceipt.mockResolvedValue({ receiptId: "receipt-advance-1", alreadyRecorded: false });
+    mocks.findReceipt.mockResolvedValue({ invoiceId: null });
 
     const response = await GET(callback("NOK"));
 
@@ -196,6 +206,7 @@ describe("Zarinpal callback browser-status trust boundary", () => {
       amountIrr: 125_000,
     }));
     expect(mocks.postReceiptToLedger).toHaveBeenCalledWith(expect.anything(), "receipt-advance-1");
+    expect(mocks.postGrossSettlement).not.toHaveBeenCalled();
   });
 
   it("keeps a verified receipt under review when its ledger journal cannot be posted", async () => {

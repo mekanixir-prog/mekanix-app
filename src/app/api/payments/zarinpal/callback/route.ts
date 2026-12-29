@@ -4,7 +4,10 @@ import { requestFingerprint } from "@/lib/idempotency";
 import { getZarinpalSandboxProvider } from "@/lib/payment-provider";
 import { isZarinpalSandboxEnabled } from "@/lib/zarinpal-sandbox-guard";
 import { recordZarinpalVerifiedReceiptAtomically } from "@/lib/zarinpal-payment-attempt";
-import { postVerifiedZarinpalReceiptToLedger } from "@/lib/finance/financial-source-posting";
+import {
+  postVerifiedZarinpalReceiptToLedger,
+  postInvoiceGrossSettlementToLedger,
+} from "@/lib/finance/financial-source-posting";
 
 
 function json(body: unknown, status = 200) {
@@ -25,10 +28,24 @@ function callbackResultRedirect(url: URL, status: "verified" | "review_required"
 async function hasPostedReceiptToLedger(db: Awaited<ReturnType<typeof getDbForLib>>, receiptId: string): Promise<boolean> {
   try {
     const result = await postVerifiedZarinpalReceiptToLedger(db, receiptId);
-    return result.ok;
+    if (!result.ok) return false;
+
+    const receipt = await db.paymentReceipt.findUnique({
+      where: { id: receiptId },
+      select: { invoiceId: true },
+    });
+    if (receipt?.invoiceId) {
+      // Partial receipts are valid evidence but do not move gross value into
+      // settlement clearing until all verified payments + same-case advances
+      // have covered the immutable invoice total.
+      const grossSettlement = await postInvoiceGrossSettlementToLedger(db, receipt.invoiceId);
+      if (!grossSettlement.ok) return false;
+    }
+    return true;
   } catch {
     // Receipt verification is durable even when ledger posting is temporarily unavailable.
-    // A duplicate callback retries this idempotent source posting operation.
+    // A duplicate callback retries both the receipt leg and (when fully covered)
+    // the one-time gross settlement posting with their stable source keys.
     return false;
   }
 }
@@ -96,7 +113,8 @@ export async function GET(req: Request) {
       billingCase: { select: { invoice: { select: { id: true, jobId: true } } } },
     } });
     if (current?.status === "VERIFIED" && current.receipt) {
-      return callbackForAttempt(url, "verified", current);
+      const ledgerPosted = await hasPostedReceiptToLedger(db, current.receipt.id);
+      return callbackForAttempt(url, ledgerPosted ? "verified" : "review_required", current);
     }
     if (!current || !["CALLBACK_RECEIVED", "VERIFYING", "REVIEW_REQUIRED"].includes(current.status)) {
       return json({ error: "وضعیت تلاش پرداخت برای تأیید مجاز نیست", code: "ATTEMPT_STATE_CONFLICT", status: current?.status }, 409);
@@ -117,7 +135,8 @@ export async function GET(req: Request) {
       },
     });
     if (current?.status === "VERIFIED" && current.receipt) {
-      return callbackForAttempt(url, "verified", current);
+      const ledgerPosted = await hasPostedReceiptToLedger(db, current.receipt.id);
+      return callbackForAttempt(url, ledgerPosted ? "verified" : "review_required", current);
     }
     return json({ error: "تلاش پرداخت هم‌زمان در حال پردازش است", code: "ATTEMPT_VERIFY_IN_PROGRESS" }, 409);
   }

@@ -170,3 +170,20 @@ Current implementation is still a guarded foundation, not a complete settlement 
 - A durable receipt is not downgraded because a journal post is blocked; provider verification and ledger posting remain separate states.
 - The journal adapter persists `LEDGER_JOURNAL_POSTED` outbox evidence atomically with the journal. A separate consumer/automatic retry worker, account provisioning, gross invoice-issuance posting, allocation policy, refund lifecycle and historical reconciliation remain open. The callback/advance retry is request-driven, not a durable background recovery queue.
 - No account rows are seeded or activated; no production migration, deployment, payout, refund or money movement occurred.
+
+
+## 11. Gross-first accounting completion candidate — 2026-12-29
+
+A separate branch `feat/financial-gross-first-settlement` was created from the #305 head to avoid editing the already-reviewed #303–#305 PRs. It implements the next missing accounting boundary rather than creating another overlapping edit to those PRs.
+
+- Invoice issue: debit CUSTOMER_RECEIVABLES / credit INVOICE_GROSS_CONTROL.
+- Invoice receipt: debit PAYMENT_GATEWAY_CLEARING / credit CUSTOMER_RECEIVABLES.
+- Customer advance receipt: debit PAYMENT_GATEWAY_CLEARING / credit CUSTOMER_ADVANCE_LIABILITY.
+- Same-case advance application: debit CUSTOMER_ADVANCE_LIABILITY / credit CUSTOMER_RECEIVABLES.
+- Full gross settlement: debit INVOICE_GROSS_CONTROL / credit INVOICE_SETTLEMENT_CLEARING, only when the canonical amount-due projection is zero and the invoice-issuance journal is already POSTED.
+
+This avoids the duplicate-credit risk of sending each receipt/application directly to settlement clearing and then posting the invoice gross a second time. The gross-clearing event uses one deterministic invoice-scoped source key and is safe under concurrent callbacks/retries through the existing V2 posting adapter.
+
+Invoice financial snapshot fields are locked after issue by separate SQLite/D1 and PostgreSQL triggers. The account/event/policy/outbox registries are now explicit prerequisites; runtime code no longer self-approves missing or changed registry rows. The new provisioning script defaults to SUSPENDED and cannot activate without an explicit environment gate.
+
+The branch remains a Draft candidate until all exact-head workflows, migration parity and integration tests pass. No merge or Production operation is authorized.

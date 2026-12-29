@@ -23,21 +23,25 @@ const ACCOUNT_CHART_REVISION = "ledger-account-chart-v1";
 
 export const MEKANIX_LEDGER_ACCOUNTS = {
   PAYMENT_GATEWAY_CLEARING: { normalSide: "DEBIT" as const },
-  INVOICE_SETTLEMENT_CLEARING: { normalSide: "CREDIT" as const },
+  CUSTOMER_RECEIVABLES: { normalSide: "DEBIT" as const },
   CUSTOMER_ADVANCE_LIABILITY: { normalSide: "CREDIT" as const },
+  INVOICE_GROSS_CONTROL: { normalSide: "CREDIT" as const },
+  INVOICE_SETTLEMENT_CLEARING: { normalSide: "CREDIT" as const },
 };
 
 const EVENT_SOURCE_ALLOWLIST: Record<string, string> = {
+  INVOICE_ISSUED_GROSS: "Invoice",
   ZARINPAL_INVOICE_RECEIPT: "PaymentReceipt",
   ZARINPAL_CUSTOMER_ADVANCE_RECEIPT: "PaymentReceipt",
   CUSTOMER_ADVANCE_APPLIED: "AdvanceApplication",
+  INVOICE_GROSS_SETTLED: "Invoice",
 };
 
 const OUTBOX_EVENT_ALLOWLIST = new Set(["LEDGER_JOURNAL_POSTED"]);
 
 type SourceSnapshot = {
   eventType: keyof typeof EVENT_SOURCE_ALLOWLIST;
-  sourceType: "PaymentReceipt" | "AdvanceApplication";
+  sourceType: "Invoice" | "PaymentReceipt" | "AdvanceApplication";
   sourceId: string;
   sourceEventKey: string;
   versionOrSnapshotId: string;
@@ -48,7 +52,7 @@ type SourceSnapshot = {
   debitAccountCode: keyof typeof MEKANIX_LEDGER_ACCOUNTS;
   creditAccountCode: keyof typeof MEKANIX_LEDGER_ACCOUNTS;
   sourceRecordType: string;
-  accountingEffect: "SETTLEMENT_CLEARING_CREDIT" | "CUSTOMER_ADVANCE_LIABILITY_CREDIT";
+  accountingEffect: string;
 };
 
 function positiveSafeIrr(value: unknown): string | null {
@@ -59,6 +63,99 @@ function positiveSafeIrr(value: unknown): string | null {
   } catch {
     return null;
   }
+}
+
+function nonNegativeSafeIrr(value: unknown): string | null {
+  try {
+    const parsed = typeof value === "bigint" ? value : BigInt(String(value));
+    if (parsed < BigInt(0) || parsed > MAX_SAFE_IRR) return null;
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+function invoiceFinancialSnapshot(invoice: any): {
+  totalIrr: string;
+  components: Record<string, string>;
+  snapshot: Record<string, unknown>;
+} | null {
+  const billingCase = invoice?.billingCase;
+  if (
+    !invoice ||
+    !billingCase ||
+    invoice.currency !== "IRR" ||
+    invoice.financialUnitStatus !== "VERIFIED_IRR" ||
+    typeof invoice.id !== "string" ||
+    typeof invoice.jobId !== "string" ||
+    typeof invoice.code !== "string" ||
+    invoice.code.length === 0 ||
+    typeof invoice.pricingVersion !== "string" ||
+    invoice.pricingVersion.length === 0 ||
+    (invoice.commercialPolicyVersion == null && invoice.commercialPolicySnapshot != null) ||
+    (invoice.commercialPolicyVersion != null && (
+      !Number.isSafeInteger(Number(invoice.commercialPolicyVersion)) ||
+      Number(invoice.commercialPolicyVersion) < 1 ||
+      typeof invoice.commercialPolicySnapshot !== "string"
+    )) ||
+    !invoice.billingCase ||
+    invoice.billingCase.invoiceId !== invoice.id ||
+    invoice.billingCase.jobId !== invoice.jobId
+  ) return null;
+
+  const componentValues = {
+    laborTotal: nonNegativeSafeIrr(invoice.laborTotal),
+    partsTotal: nonNegativeSafeIrr(invoice.partsTotal),
+    travelFee: nonNegativeSafeIrr(invoice.travelFee),
+    inspectionFee: nonNegativeSafeIrr(invoice.inspectionFee),
+    emergencyFee: nonNegativeSafeIrr(invoice.emergencyFee),
+    subtotal: nonNegativeSafeIrr(invoice.subtotal),
+    taxTotal: nonNegativeSafeIrr(invoice.taxTotal),
+    discount: nonNegativeSafeIrr(invoice.discount),
+    total: positiveSafeIrr(invoice.total),
+  };
+  if (Object.values(componentValues).some((value) => value === null)) return null;
+
+  const labor = BigInt(componentValues.laborTotal!);
+  const parts = BigInt(componentValues.partsTotal!);
+  const travel = BigInt(componentValues.travelFee!);
+  const inspection = BigInt(componentValues.inspectionFee!);
+  const emergency = BigInt(componentValues.emergencyFee!);
+  const subtotal = BigInt(componentValues.subtotal!);
+  const tax = BigInt(componentValues.taxTotal!);
+  const discount = BigInt(componentValues.discount!);
+  const total = BigInt(componentValues.total!);
+
+  if (
+    labor + parts + travel + inspection + emergency !== subtotal ||
+    subtotal + tax - discount !== total ||
+    total > MAX_SAFE_IRR
+  ) return null;
+
+  const policySnapshot = typeof invoice.commercialPolicySnapshot === "string"
+    ? invoice.commercialPolicySnapshot
+    : null;
+  return {
+    totalIrr: total.toString(),
+    components: Object.fromEntries(
+      Object.entries(componentValues).map(([key, value]) => [key, value!]),
+    ),
+    snapshot: {
+      invoiceId: invoice.id,
+      invoiceCode: invoice.code,
+      jobId: invoice.jobId,
+      billingCaseId: billingCase.id,
+      customerId: billingCase.customerId,
+      currency: invoice.currency,
+      financialUnitStatus: invoice.financialUnitStatus,
+      ...componentValues,
+      taxRate: String(invoice.taxRate),
+      pricingVersion: invoice.pricingVersion,
+      commercialPolicyVersion: invoice.commercialPolicyVersion ?? null,
+      commercialPolicySnapshot: policySnapshot,
+      createdAt: invoice.createdAt instanceof Date ? invoice.createdAt.toISOString() : String(invoice.createdAt),
+    },
+  };
 }
 
 function isVerifiedReceipt(receipt: any): boolean {
@@ -84,17 +181,16 @@ async function ensureGuardRevision(
   const where = { kind_subjectKey: { kind: proof.kind, subjectKey: proof.subjectKey } };
   const existing = await db.financialPostingGuardRevision.findUnique({ where });
   if (existing) {
-    // Suspended rows are explicit revocations. A normal posting attempt must
-    // never reactivate them as a side effect of validating an event.
-    if (existing.status !== "ACTIVE") return false;
-    if (existing.revision !== proof.revision) {
-      await db.financialPostingGuardRevision.update({
-        where: { id: existing.id },
-        data: { revision: proof.revision, updatedAt: new Date() },
-      });
-    }
-    return true;
+    // A revision is immutable evidence of an explicit registry decision.
+    // Runtime posting may never update, create or reactivate a registry row.
+    return existing.status === "ACTIVE" && existing.revision === proof.revision;
   }
+
+  // Per-source snapshot proofs are created only after the trusted source
+  // builder has re-read and validated the immutable business evidence.
+  // All event, policy, account and outbox registry proofs must be provisioned
+  // out-of-band by the reviewed finance registry process.
+  if (proof.kind !== "SOURCE_SNAPSHOT") return false;
   try {
     await db.financialPostingGuardRevision.create({
       data: {
@@ -172,7 +268,7 @@ function createGuards(
       if (!account || account.status !== "ACTIVE" || account.normalSide !== expectedNormalSide) {
         return { ok: false, code: "ACCOUNT_NOT_ALLOWED" };
       }
-      const subjectKey = String(line.lineNumber) + ":" + line.accountCode + ":" + line.sourceRecordType + ":" + line.sourceRecordId;
+      const subjectKey = accountCode;
       const proof = makeProof("ACCOUNT", subjectKey, ACCOUNT_CHART_REVISION);
       return await ensureGuardRevision(db, proof)
         ? { ok: true, proof }
@@ -194,7 +290,7 @@ function createGuards(
       ) {
         return { ok: false, code: "OUTBOX_EVENT_NOT_ALLOWED" };
       }
-      const proof = makeProof("OUTBOX_EVENT", event.eventKey, OUTBOX_REGISTRY_REVISION);
+      const proof = makeProof("OUTBOX_EVENT", event.eventType + ":v" + event.eventSchemaVersion, OUTBOX_REGISTRY_REVISION);
       return await ensureGuardRevision(db, proof)
         ? { ok: true, proof }
         : { ok: false, code: "OUTBOX_EVENT_NOT_ALLOWED" };
@@ -273,6 +369,122 @@ async function makeEnvelope(
   return { envelope, guards: createGuards(db, sourceSnapshot, envelope) };
 }
 
+async function loadInvoiceFinancialSource(db: PrismaClient, invoiceId: string) {
+  const invoice = await db.invoice.findUnique({
+    where: { id: invoiceId },
+    include: { billingCase: true },
+  });
+  const billingCase = invoice?.billingCase;
+  const financial = invoiceFinancialSnapshot(invoice);
+  if (!invoice || !billingCase || !financial || !["SENT", "APPROVED", "OVERDUE", "PAID"].includes(invoice.status)) return null;
+  return { invoice, billingCase, financial };
+}
+
+async function buildInvoiceIssuedSource(db: PrismaClient, invoiceId: string) {
+  const loaded = await loadInvoiceFinancialSource(db, invoiceId);
+  if (!loaded) return null;
+  const { invoice, billingCase, financial } = loaded;
+  const snapshot = {
+    kind: "INVOICE_ISSUED_GROSS",
+    ...financial.snapshot,
+    accountingBoundary: "CUSTOMER_RECEIVABLES_TO_INVOICE_GROSS_CONTROL",
+  };
+  return {
+    eventType: "INVOICE_ISSUED_GROSS" as const,
+    sourceType: "Invoice" as const,
+    sourceId: invoice.id,
+    sourceEventKey: "mekanix:invoice-issued:" + invoice.id + ":v1",
+    billingCaseId: billingCase.id,
+    invoiceId: invoice.id,
+    customerId: billingCase.customerId,
+    amountIrr: financial.totalIrr,
+    debitAccountCode: "CUSTOMER_RECEIVABLES" as const,
+    creditAccountCode: "INVOICE_GROSS_CONTROL" as const,
+    sourceRecordType: "Invoice",
+    accountingEffect: "GROSS_INVOICE_RECEIVABLE_RECOGNIZED",
+    snapshot,
+  };
+}
+
+async function buildInvoiceGrossSettlementSource(db: PrismaClient, invoiceId: string) {
+  const loaded = await loadInvoiceFinancialSource(db, invoiceId);
+  if (!loaded) return null;
+  const { invoice, billingCase, financial } = loaded;
+  const dueSnapshot = await getInvoiceAmountDueSnapshot(db, invoice.id);
+  if (
+    dueSnapshot.invoiceId !== invoice.id ||
+    dueSnapshot.billingCaseId !== billingCase.id ||
+    dueSnapshot.customerId !== billingCase.customerId ||
+    dueSnapshot.grossAmountIrr !== Number(financial.totalIrr)
+  ) return null;
+
+  const issuanceKey = "mekanix:invoice-issued:" + invoice.id + ":v1";
+  const issuance = await db.ledgerJournal.findUnique({
+    where: { sourceEventKey: issuanceKey },
+    select: { id: true, status: true, eventType: true, sourceId: true, debitTotalIrr: true, creditTotalIrr: true, currency: true },
+  });
+  if (
+    !issuance ||
+    issuance.status !== "POSTED" ||
+    issuance.eventType !== "INVOICE_ISSUED_GROSS" ||
+    issuance.sourceId !== invoice.id ||
+    issuance.currency !== "IRR" ||
+    positiveSafeIrr(issuance.debitTotalIrr) !== financial.totalIrr ||
+    positiveSafeIrr(issuance.creditTotalIrr) !== financial.totalIrr
+  ) return null;
+  if (dueSnapshot.amountDueIrr !== 0) return null;
+
+  const snapshot = {
+    kind: "INVOICE_GROSS_SETTLED",
+    ...financial.snapshot,
+    invoiceIssuanceJournalId: issuance.id,
+    verifiedInvoicePaymentsAppliedIrr: dueSnapshot.verifiedInvoicePaymentsAppliedIrr,
+    advanceApplicationsAppliedIrr: dueSnapshot.advanceApplicationsAppliedIrr,
+    amountDueIrr: dueSnapshot.amountDueIrr,
+    unappliedAdvanceIrr: dueSnapshot.unappliedAdvanceIrr,
+    accountingBoundary: "INVOICE_GROSS_CONTROL_TO_INVOICE_SETTLEMENT_CLEARING",
+  };
+  return {
+    eventType: "INVOICE_GROSS_SETTLED" as const,
+    sourceType: "Invoice" as const,
+    sourceId: invoice.id,
+    sourceEventKey: "mekanix:invoice-gross-settled:" + invoice.id + ":v1",
+    billingCaseId: billingCase.id,
+    invoiceId: invoice.id,
+    customerId: billingCase.customerId,
+    amountIrr: financial.totalIrr,
+    debitAccountCode: "INVOICE_GROSS_CONTROL" as const,
+    creditAccountCode: "INVOICE_SETTLEMENT_CLEARING" as const,
+    sourceRecordType: "Invoice",
+    accountingEffect: "FULL_GROSS_INVOICE_MOVED_TO_SETTLEMENT_CLEARING",
+    snapshot,
+  };
+}
+
+async function hasPostedJournal(
+  db: PrismaClient,
+  sourceEventKey: string,
+  expectedEventType: string,
+  expectedSourceId: string,
+  expectedAmountIrr?: string,
+): Promise<boolean> {
+  const journal = await db.ledgerJournal.findUnique({
+    where: { sourceEventKey },
+    select: { id: true, status: true, eventType: true, sourceId: true, debitTotalIrr: true, creditTotalIrr: true, currency: true },
+  });
+  if (
+    !journal ||
+    journal.status !== "POSTED" ||
+    journal.eventType !== expectedEventType ||
+    journal.sourceId !== expectedSourceId ||
+    journal.currency !== "IRR"
+  ) return false;
+  return expectedAmountIrr === undefined || (
+    positiveSafeIrr(journal.debitTotalIrr) === expectedAmountIrr &&
+    positiveSafeIrr(journal.creditTotalIrr) === expectedAmountIrr
+  );
+}
+
 async function buildReceiptSource(db: PrismaClient, receiptId: string) {
   const receipt = await db.paymentReceipt.findUnique({
     where: { id: receiptId },
@@ -315,6 +527,19 @@ async function buildReceiptSource(db: PrismaClient, receiptId: string) {
       positiveSafeIrr(application.amountIrr) !== amountIrr
     ) return null;
 
+    const invoiceSource = await db.invoice.findUnique({
+      where: { id: receipt.invoiceId },
+      select: { total: true },
+    });
+    const invoiceGrossIrr = positiveSafeIrr(invoiceSource?.total);
+    if (!invoiceGrossIrr || !await hasPostedJournal(
+      db,
+      "mekanix:invoice-issued:" + receipt.invoiceId + ":v1",
+      "INVOICE_ISSUED_GROSS",
+      receipt.invoiceId,
+      invoiceGrossIrr,
+    )) return null;
+
     const snapshot = {
       kind: "ZARINPAL_INVOICE_RECEIPT",
       receiptId: receipt.id,
@@ -341,9 +566,9 @@ async function buildReceiptSource(db: PrismaClient, receiptId: string) {
       customerId: receipt.customerId,
       amountIrr,
       debitAccountCode: "PAYMENT_GATEWAY_CLEARING" as const,
-      creditAccountCode: "INVOICE_SETTLEMENT_CLEARING" as const,
+      creditAccountCode: "CUSTOMER_RECEIVABLES" as const,
       sourceRecordType: "PaymentReceipt",
-      accountingEffect: "SETTLEMENT_CLEARING_CREDIT" as const,
+      accountingEffect: "INVOICE_RECEIVABLE_REDUCED_BY_VERIFIED_PAYMENT",
       snapshot,
     };
   }
@@ -450,6 +675,14 @@ async function buildAdvanceApplicationSource(db: PrismaClient, applicationId: st
     dueSnapshot.advanceApplicationsAppliedIrr < Number(amountIrr)
   ) return null;
 
+  if (!await hasPostedJournal(
+    db,
+    "mekanix:verified-receipt:" + receipt.id + ":v1",
+    "ZARINPAL_CUSTOMER_ADVANCE_RECEIPT",
+    receipt.id,
+    receiptAmountIrr,
+  )) return null;
+
   const snapshot = {
     kind: "CUSTOMER_ADVANCE_APPLIED",
     advanceApplicationId: application.id,
@@ -475,16 +708,20 @@ async function buildAdvanceApplicationSource(db: PrismaClient, applicationId: st
     customerId: billingCase.customerId,
     amountIrr,
     debitAccountCode: "CUSTOMER_ADVANCE_LIABILITY" as const,
-    creditAccountCode: "INVOICE_SETTLEMENT_CLEARING" as const,
+    creditAccountCode: "CUSTOMER_RECEIVABLES" as const,
     sourceRecordType: "AdvanceApplication",
-    accountingEffect: "SETTLEMENT_CLEARING_CREDIT" as const,
+    accountingEffect: "INVOICE_RECEIVABLE_REDUCED_BY_SAME_CASE_ADVANCE",
     snapshot,
   };
 }
 
 async function postSource(
   db: PrismaClient,
-  source: Awaited<ReturnType<typeof buildReceiptSource>> | Awaited<ReturnType<typeof buildAdvanceApplicationSource>>,
+  source:
+    | Awaited<ReturnType<typeof buildReceiptSource>>
+    | Awaited<ReturnType<typeof buildAdvanceApplicationSource>>
+    | Awaited<ReturnType<typeof buildInvoiceIssuedSource>>
+    | Awaited<ReturnType<typeof buildInvoiceGrossSettlementSource>>,
   adapter?: PostingEnvelopeV2Adapter,
 ): Promise<PostingEnvelopeV2ServiceResult> {
   if (!source) return { ok: false, code: "SOURCE_SNAPSHOT_MISMATCH" };
@@ -494,9 +731,10 @@ async function postSource(
 }
 
 /**
- * Posts only the verified receipt leg. Invoice-payment receipts credit the
- * settlement clearing account; customer advances credit the customer-liability
- * account. No tax, commission, technician share or payout is allocated here.
+ * Posts only the verified receipt leg. Invoice-payment receipts reduce
+ * customer receivables; customer advances credit the customer-liability
+ * account. Gross invoice value reaches settlement clearing only after the
+ * receivable is fully covered. No allocation is generated here.
  */
 export async function postVerifiedZarinpalReceiptToLedger(
   db: PrismaClient,
@@ -508,8 +746,9 @@ export async function postVerifiedZarinpalReceiptToLedger(
 
 /**
  * Moves only the applied portion of a same-BillingCase customer advance from
- * customer-advance liability into invoice settlement clearing. Any unapplied
- * remainder stays a customer liability.
+ * customer-advance liability into customer receivables. A separate one-time
+ * gross-settlement event later moves the complete invoice total into settlement
+ * clearing. Any unapplied remainder stays a customer liability.
  */
 export async function postCustomerAdvanceApplicationToLedger(
   db: PrismaClient,
@@ -517,4 +756,125 @@ export async function postCustomerAdvanceApplicationToLedger(
   adapter?: PostingEnvelopeV2Adapter,
 ): Promise<PostingEnvelopeV2ServiceResult> {
   return postSource(db, await buildAdvanceApplicationSource(db, applicationId), adapter);
+}
+
+
+/**
+ * Recognizes the immutable invoice gross once at issuance:
+ * debit customer receivables / credit invoice gross control.
+ */
+export async function postInvoiceIssuedToLedger(
+  db: PrismaClient,
+  invoiceId: string,
+  adapter?: PostingEnvelopeV2Adapter,
+): Promise<PostingEnvelopeV2ServiceResult> {
+  return postSource(db, await buildInvoiceIssuedSource(db, invoiceId), adapter);
+}
+
+export type InvoiceGrossSettlementResult =
+  | { ok: true; status: "NOT_READY" }
+  | { ok: true; status: "POSTED" | "REPLAYED"; journalId: string }
+  | { ok: false; code: string };
+
+async function areInvoiceSourceJournalsPosted(db: PrismaClient, invoiceId: string): Promise<boolean> {
+  const paymentApplications = await db.invoicePaymentApplication.findMany({
+    where: { invoiceId },
+    select: { receiptId: true, receipt: { select: { amountIrr: true } } },
+  });
+  for (const application of paymentApplications) {
+    const receiptAmountIrr = positiveSafeIrr(application.receipt?.amountIrr);
+    if (
+      !receiptAmountIrr ||
+      !await hasPostedJournal(
+        db,
+        "mekanix:verified-receipt:" + application.receiptId + ":v1",
+        "ZARINPAL_INVOICE_RECEIPT",
+        application.receiptId,
+        receiptAmountIrr,
+      )
+    ) return false;
+  }
+
+  const advanceApplications = await db.advanceApplication.findMany({
+    where: { invoiceId },
+    select: {
+      id: true,
+      amountIrr: true,
+      advance: { select: { receiptId: true, receipt: { select: { amountIrr: true } } } },
+    },
+  });
+  for (const application of advanceApplications) {
+    const advanceReceiptId = application.advance?.receiptId;
+    const advanceReceiptAmountIrr = positiveSafeIrr(application.advance?.receipt?.amountIrr);
+    const applicationAmountIrr = positiveSafeIrr(application.amountIrr);
+    if (
+      !advanceReceiptId ||
+      !advanceReceiptAmountIrr ||
+      !applicationAmountIrr ||
+      !await hasPostedJournal(
+        db,
+        "mekanix:verified-receipt:" + advanceReceiptId + ":v1",
+        "ZARINPAL_CUSTOMER_ADVANCE_RECEIPT",
+        advanceReceiptId,
+        advanceReceiptAmountIrr,
+      ) ||
+      !await hasPostedJournal(
+        db,
+        "mekanix:advance-application:" + application.id + ":v1",
+        "CUSTOMER_ADVANCE_APPLIED",
+        application.id,
+        applicationAmountIrr,
+      )
+    ) return false;
+  }
+  return true;
+}
+
+/**
+ * Moves the full invoice gross into settlement clearing exactly once, and only
+ * after verified invoice payments plus same-case advance applications fully
+ * discharge the invoice receivable. Unapplied advance remains a liability.
+ */
+export async function postInvoiceGrossSettlementToLedger(
+  db: PrismaClient,
+  invoiceId: string,
+  adapter?: PostingEnvelopeV2Adapter,
+): Promise<InvoiceGrossSettlementResult> {
+  const loaded = await loadInvoiceFinancialSource(db, invoiceId);
+  if (!loaded) return { ok: false, code: "INVOICE_FINANCIAL_SNAPSHOT_INVALID" };
+  const dueSnapshot = await getInvoiceAmountDueSnapshot(db, invoiceId);
+  if (
+    dueSnapshot.invoiceId !== invoiceId ||
+    dueSnapshot.billingCaseId !== loaded.billingCase.id ||
+    dueSnapshot.customerId !== loaded.billingCase.customerId ||
+    dueSnapshot.grossAmountIrr !== Number(loaded.financial.totalIrr)
+  ) return { ok: false, code: "INVOICE_FINANCIAL_SNAPSHOT_INVALID" };
+  if (dueSnapshot.amountDueIrr !== 0) return { ok: true, status: "NOT_READY" };
+  const issuance = await db.ledgerJournal.findUnique({
+    where: { sourceEventKey: "mekanix:invoice-issued:" + invoiceId + ":v1" },
+    select: { id: true, status: true, eventType: true, sourceId: true, debitTotalIrr: true, creditTotalIrr: true, currency: true },
+  });
+  if (
+    !issuance ||
+    issuance.status !== "POSTED" ||
+    issuance.eventType !== "INVOICE_ISSUED_GROSS" ||
+    issuance.sourceId !== invoiceId ||
+    issuance.currency !== "IRR" ||
+    positiveSafeIrr(issuance.debitTotalIrr) !== loaded.financial.totalIrr ||
+    positiveSafeIrr(issuance.creditTotalIrr) !== loaded.financial.totalIrr
+  ) {
+    return { ok: false, code: "INVOICE_ISSUANCE_POSTING_PENDING" };
+  }
+  if (!await areInvoiceSourceJournalsPosted(db, invoiceId)) {
+    return { ok: false, code: "INVOICE_SOURCE_POSTINGS_PENDING" };
+  }
+  const source = await buildInvoiceGrossSettlementSource(db, invoiceId);
+  if (!source) return { ok: false, code: "INVOICE_FINANCIAL_SNAPSHOT_INVALID" };
+  const result = await postSource(db, source, adapter);
+  if (!result.ok) return { ok: false, code: result.code };
+  return {
+    ok: true,
+    status: result.status === "REPLAYED" ? "REPLAYED" : "POSTED",
+    journalId: result.journalId,
+  };
 }

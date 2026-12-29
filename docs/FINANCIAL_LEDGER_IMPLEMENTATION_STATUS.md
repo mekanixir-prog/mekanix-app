@@ -93,3 +93,45 @@ PR #305 connects the verified-source builders to the Zarinpal callback and same-
 The advance route revisits all immutable applications for the invoice on each request and posts each same-BillingCase application. This makes retries safe after a transient posting failure: previously posted entries replay, and the application itself is not created twice. A failed journal returns `LEDGER_POSTING_PENDING` with HTTP 503 and the committed IRR balance evidence.
 
 The posting adapter still requires active system ledger accounts and valid guards. PR #305 does not seed accounts, add allocation policy, dispatch provider payouts, or create any external money movement. The ledger journal and its `LEDGER_JOURNAL_POSTED` outbox row are committed atomically by the adapter, but a separate downstream consumer remains unimplemented. The invoice-issuance route is not yet connected to ledger posting, so the full gross-first invoice settlement rule is not complete. Retry currently depends on another callback/request; there is no independent durable retry worker.
+
+## 9. Gross-first invoice accounting — implementation candidate 2026-12-29
+
+The next implementation is isolated on `feat/financial-gross-first-settlement`, based on the reviewed #305 route bridge. It supersedes the earlier assumption that invoice receipts and advance applications should directly credit `INVOICE_SETTLEMENT_CLEARING`.
+
+### Correct double-entry sequence
+
+| Business event | Debit | Credit | Meaning |
+|---|---|---|---|
+| Invoice issued | `CUSTOMER_RECEIVABLES` | `INVOICE_GROSS_CONTROL` | Recognize the immutable gross invoice and the customer receivable |
+| Verified invoice receipt | `PAYMENT_GATEWAY_CLEARING` | `CUSTOMER_RECEIVABLES` | Reduce the receivable by the exact verified receipt |
+| Verified advance receipt | `PAYMENT_GATEWAY_CLEARING` | `CUSTOMER_ADVANCE_LIABILITY` | Hold the advance as a customer liability |
+| Same-BillingCase advance application | `CUSTOMER_ADVANCE_LIABILITY` | `CUSTOMER_RECEIVABLES` | Reduce the invoice receivable; never create a second collection |
+| Fully covered gross invoice | `INVOICE_GROSS_CONTROL` | `INVOICE_SETTLEMENT_CLEARING` | Move the complete gross invoice to settlement clearing exactly once |
+
+This makes the control-account balances reconcile: invoice issuance creates the receivable/gross-control pair; receipts and same-case applications clear the receivable; only when the canonical amount-due projection is exactly zero does the full invoice gross move into settlement clearing. Partial receipts do not enter settlement clearing prematurely. An unapplied excess advance remains in customer liability.
+
+### Implemented in the candidate branch
+
+- Added `CUSTOMER_RECEIVABLES` and `INVOICE_GROSS_CONTROL` to the policy-neutral control chart.
+- Added invoice-issuance and full-gross-settlement source builders with deterministic source-event keys and exact integer-IRR snapshots.
+- Invoice payment receipts now credit customer receivables, not settlement clearing.
+- Advance applications now credit customer receivables, not settlement clearing.
+- The gross-settlement builder requires the invoice-issuance journal to be POSTED and the canonical amount due to equal zero.
+- Zarinpal invoice initiation is blocked until the invoice-issuance journal is POSTED.
+- Invoice callback and advance-application flows retry the gross-settlement event idempotently once the invoice is fully covered.
+- Advance application first ensures the original verified advance-receipt liability journal is posted.
+- Issued invoice financial fields are protected by additive SQLite/D1 and PostgreSQL triggers; draft invoices remain editable and operational status/notes remain mutable.
+- Static event, policy, account and outbox registry proofs must now exist and match their approved revisions. Runtime posting cannot create, update or reactivate those registry rows. A per-source snapshot proof may be created only after the trusted source builder validates the source.
+- Added `scripts/provision-financial-ledger-registry.ts`. Default execution creates SUSPENDED accounts/registry rows only. Activation requires both `--activate` and `MEKANIX_FINANCIAL_REGISTRY_APPROVED=true`. The script has not been run.
+
+### Not yet certified
+
+- Exact-head CI, PostgreSQL, D1 migration and concurrency validation for this branch.
+- Full Outbox dispatcher/consumer with leases, bounded retry, dead-letter and crash recovery.
+- Controlled finance admin UI for registry review/approval and chart-of-account lifecycle.
+- Allocation journals and approved tax/commission/technician-beneficiary policies.
+- Cancellation, invoice void/reissue, refund attempts/confirmations, compensating journals and customer-credit disposition.
+- Historical payment, prepayment, parts, invoice, insurance, discount-code and referral reconciliation.
+- External Zarinpal Sandbox round-trip and independent financial sign-off.
+
+No account activation, production migration, provider Live activation, payout, refund, merge, deployment or money movement has occurred.

@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   transition: vi.fn(),
   walletTransactionFindUnique: vi.fn(),
   walletLedgerFindUnique: vi.fn(),
+  postInvoiceIssuedToLedger: vi.fn(),
 }));
 vi.mock("@/lib/api-helpers", () => ({ requireAuth: mocks.auth }));
 vi.mock("@/lib/auth", () => ({
@@ -31,6 +32,9 @@ vi.mock("@/lib/db-access", () => ({
     notification: { create: mocks.notificationCreate },
     message: { create: mocks.messageCreate },
   })),
+}));
+vi.mock("@/lib/finance/financial-source-posting", () => ({
+  postInvoiceIssuedToLedger: mocks.postInvoiceIssuedToLedger,
 }));
 vi.mock("@/lib/pricing", () => ({ calculatePrice: mocks.calculatePrice }));
 vi.mock("@/lib/money/provenance", () => ({
@@ -120,9 +124,22 @@ beforeEach(() => {
   mocks.transition.mockResolvedValue(undefined);
   mocks.walletTransactionFindUnique.mockResolvedValue(null);
   mocks.walletLedgerFindUnique.mockResolvedValue(null);
+  mocks.postInvoiceIssuedToLedger.mockResolvedValue({ ok: true, status: "POSTED", journalId: "invoice-journal" });
 });
 
 describe("job status approval estimate uses the fixed rate card", () => {
+  it("posts the immutable invoice gross receivable after the job-status invoice commit", async () => {
+    const committedJob = { ...updatedJob, invoice: { id: "invoice-1" } };
+    mocks.jobFindUnique.mockReset().mockResolvedValueOnce(beforeJob).mockResolvedValueOnce(committedJob);
+
+    const response = await PATCH(request({ status: "WAITING_APPROVAL" }), {
+      params: Promise.resolve({ id: "job-1" }),
+    });
+
+    expect(response.status).toBe(200);
+    expect(mocks.postInvoiceIssuedToLedger).toHaveBeenCalledWith(expect.any(Object), "invoice-1");
+  });
+
   it("blocks the approval estimate when a legacy prepayment marker exists", async () => {
     mocks.jobFindUnique.mockReset().mockResolvedValueOnce({
       ...beforeJob,

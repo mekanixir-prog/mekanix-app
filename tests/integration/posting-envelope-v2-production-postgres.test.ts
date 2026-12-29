@@ -27,6 +27,7 @@ async function makeFixture() {
   const sourceId = "source:" + suffix;
   const sourceVersion = "snapshot:" + suffix + ":v1";
   const eventType = "TEST_LEDGER_POSTING_" + suffix.slice(0, 8);
+  const outboxEventType = "TEST_POSTED_" + suffix.slice(0, 8);
   const debitCode = "TEST_DEBIT_" + suffix.slice(0, 20);
   const creditCode = "TEST_CREDIT_" + suffix.slice(0, 20);
   await prisma.ledgerAccount.createMany({
@@ -56,8 +57,8 @@ async function makeFixture() {
     },
     outbox: [
       {
-        eventKey: deriveOutboxEventKeyV2(derivePostingKeyV2(sourceEventKey), 0, "TEST_POSTED", 1),
-        eventType: "TEST_POSTED",
+        eventKey: deriveOutboxEventKeyV2(derivePostingKeyV2(sourceEventKey), 0, outboxEventType, 1),
+        eventType: outboxEventType,
         eventSchemaVersion: 1,
         aggregateType: "TestSource",
         aggregateId: sourceId,
@@ -72,13 +73,16 @@ async function makeFixture() {
     { kind: "SOURCE_SNAPSHOT", subjectKey: sourceType + ":" + sourceId + ":" + sourceVersion + ":" + sourceEventKey, revision: "r1" },
     ...envelope.journal.lines.map((line) => ({
       kind: "ACCOUNT" as const,
-      subjectKey: line.lineNumber + ":" + line.accountCode + ":" + line.sourceRecordType + ":" + line.sourceRecordId,
+      subjectKey: line.accountCode,
       revision: "r1",
     })),
-    ...envelope.outbox.map((event) => ({ kind: "OUTBOX_EVENT" as const, subjectKey: event.eventKey, revision: "r1" })),
+    ...envelope.outbox.map((event) => ({ kind: "OUTBOX_EVENT" as const, subjectKey: event.eventType + ":v" + event.eventSchemaVersion, revision: "r1" })),
   ];
+  const uniqueProofs = [...new Map(
+    proofs.map((proof) => [proof.kind + ":" + proof.subjectKey, proof] as const),
+  ).values()];
   await prisma.financialPostingGuardRevision.createMany({
-    data: proofs.map((proof) => ({
+    data: uniqueProofs.map((proof) => ({
       id: randomUUID(),
       kind: proof.kind,
       subjectKey: proof.subjectKey,

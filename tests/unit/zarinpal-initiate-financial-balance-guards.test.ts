@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   billingCaseFindUnique: vi.fn(),
   paymentFindUnique: vi.fn(),
   paymentAttemptUpdate: vi.fn(),
+  ledgerJournalFindUnique: vi.fn(),
   readIdempotencyKey: vi.fn(),
   inspectLegacyPrepayEvidence: vi.fn(),
   reserveZarinpalInvoicePaymentAttempt: vi.fn(),
@@ -24,6 +25,7 @@ vi.mock("@/lib/db-access", () => ({
     billingCase: { findUnique: mocks.billingCaseFindUnique },
     payment: { findUnique: mocks.paymentFindUnique },
     paymentAttempt: { update: mocks.paymentAttemptUpdate },
+    ledgerJournal: { findUnique: mocks.ledgerJournalFindUnique },
   })),
 }));
 
@@ -117,6 +119,10 @@ describe("Zarinpal initiation financial-balance guards", () => {
     });
     mocks.paymentFindUnique.mockResolvedValue(null);
     mocks.paymentAttemptUpdate.mockResolvedValue({ id: "attempt-1" });
+    mocks.ledgerJournalFindUnique.mockResolvedValue({
+      id: "invoice-journal-1", status: "POSTED", eventType: "INVOICE_ISSUED_GROSS", sourceId: "invoice-1",
+      currency: "IRR", debitTotalIrr: 125_000, creditTotalIrr: 125_000,
+    });
     mocks.readIdempotencyKey.mockReturnValue("idem-1");
     mocks.inspectLegacyPrepayEvidence.mockResolvedValue({ required: false });
     mocks.reserveZarinpalInvoicePaymentAttempt.mockResolvedValue(reserved);
@@ -129,6 +135,18 @@ describe("Zarinpal initiation financial-balance guards", () => {
 
   afterEach(() => {
     vi.unstubAllEnvs();
+  });
+
+  it("blocks gateway reservation until the invoice-issuance journal is posted", async () => {
+    mocks.ledgerJournalFindUnique.mockResolvedValue(null);
+
+    const response = await POST(request());
+    const body = await response.json();
+
+    expect(response.status).toBe(503);
+    expect(body.code).toBe("INVOICE_LEDGER_POSTING_PENDING");
+    expect(mocks.reserveZarinpalInvoicePaymentAttempt).not.toHaveBeenCalled();
+    expect(mocks.providerCreate).not.toHaveBeenCalled();
   });
 
   it("blocks any legacy invoice Payment row before reservation", async () => {

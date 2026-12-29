@@ -52,6 +52,7 @@ jobs:
           test -f /tmp/mekanix-build/prisma/migrations/20261129010000_commercial_policy_invoice_snapshot/migration.sql
           test -f /tmp/mekanix-build/prisma/migrations/20261215000000_financial_receipts_advances/migration.sql
           test -f /tmp/mekanix-build/prisma/migrations/20261216000000_financial_billing_cases/migration.sql
+          test -f /tmp/mekanix-build/prisma/migrations/20261229100000_invoice_financial_snapshot_immutable/migration.sql
           test -f /tmp/mekanix-build/prisma/migrations/migration_lock.toml
           
           sed -i 's/provider = "sqlite"/provider = "postgresql"/' \
@@ -127,6 +128,13 @@ jobs:
           fi
           echo "✅ Wallet, VIP, CARE, service-request, and insurance-claim migration objects exist"
       
+      - name: Provision isolated policy-neutral financial ledger registry
+        run: |
+          docker compose -f /tmp/mekanix-build/docker-compose.yml run --rm --no-deps \
+            -e MEKANIX_FINANCIAL_REGISTRY_APPROVED=true \
+            --entrypoint bun migrate run scripts/provision-financial-ledger-registry.ts --activate
+          echo "✅ Test-only ledger accounts and guard registry are active; no payout/allocation/provider action is enabled"
+
       - name: Verify Redis password authentication
         run: |
           REDIS_CONTAINER=$(docker compose -f /tmp/mekanix-build/docker-compose.yml ps -q redis)

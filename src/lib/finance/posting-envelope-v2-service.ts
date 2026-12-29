@@ -279,7 +279,7 @@ export async function postPostingEnvelopeV2(
     const accountProof = acceptGuardProof(
       accountResult,
       "ACCOUNT",
-      `${line.lineNumber}:${line.accountCode}:${line.sourceRecordType}:${line.sourceRecordId}`,
+      line.accountCode,
     );
     if (!accountProof.ok) return { ok: false, code: accountProof.code };
     proofs.push(accountProof.proof);
@@ -290,7 +290,11 @@ export async function postPostingEnvelopeV2(
       event,
       eventOrdinal,
     });
-    const outboxProof = acceptGuardProof(outboxResult, "OUTBOX_EVENT", event.eventKey);
+    const outboxProof = acceptGuardProof(
+      outboxResult,
+      "OUTBOX_EVENT",
+      `${event.eventType}:v${event.eventSchemaVersion}`,
+    );
     if (!outboxProof.ok) return { ok: false, code: outboxProof.code };
     proofs.push(outboxProof.proof);
   }
