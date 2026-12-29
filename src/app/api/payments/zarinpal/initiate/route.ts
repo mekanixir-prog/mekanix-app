@@ -65,6 +65,25 @@ export async function POST(req: Request) {
     return json({ error: "پرونده مالی فاکتور با مالک آن تطبیق ندارد", code: "BILLING_CASE_MISMATCH" }, 409);
   }
 
+  // A payment attempt may be reserved only after the immutable invoice gross
+  // receivable has a committed journal. This prevents a verified receipt from
+  // preceding its invoice recognition entry.
+  const invoiceIssuanceJournal = await db.ledgerJournal.findUnique({
+    where: { sourceEventKey: "mekanix:invoice-issued:" + invoice.id + ":v1" },
+    select: { id: true, status: true, eventType: true, sourceId: true },
+  });
+  if (
+    !invoiceIssuanceJournal ||
+    invoiceIssuanceJournal.status !== "POSTED" ||
+    invoiceIssuanceJournal.eventType !== "INVOICE_ISSUED_GROSS" ||
+    invoiceIssuanceJournal.sourceId !== invoice.id
+  ) {
+    return json({
+      error: "سند ناخالص فاکتور هنوز در دفتر کل ثبت نشده است؛ پرداخت تا تکمیل ثبت مالی مسدود است",
+      code: "INVOICE_LEDGER_POSTING_PENDING",
+    }, 503);
+  }
+
   const legacyPrepayEvidence = await inspectLegacyPrepayEvidence(
     db,
     invoice.jobId,
