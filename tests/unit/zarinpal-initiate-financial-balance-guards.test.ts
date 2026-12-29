@@ -25,6 +25,7 @@ vi.mock("@/lib/db-access", () => ({
     billingCase: { findUnique: mocks.billingCaseFindUnique },
     payment: { findUnique: mocks.paymentFindUnique },
     paymentAttempt: { update: mocks.paymentAttemptUpdate },
+    ledgerJournal: { findUnique: mocks.ledgerJournalFindUnique },
   })),
 }));
 
