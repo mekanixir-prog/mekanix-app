@@ -308,7 +308,7 @@ async function postEnvelope(
     for (const [ordinal, event] of envelope.outbox.entries()) {
       await tx.$executeRawUnsafe(
         'INSERT INTO "PostingV2TestOutbox" ("id","journalId","eventOrdinal","eventKey","eventType","eventSchemaVersion","aggregateType","aggregateId","payloadJson","deliveryStatus") VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,\'PENDING\')',
-        journalId + ":outbox:" + ordinal, journalId, ordinal, event.eventKey,
+        journalId + ":outbox:" + ordinal, journalId, ordinal, event.eventType + ":v" + event.eventSchemaVersion,
         event.eventType, event.eventSchemaVersion, event.aggregateType,
         event.aggregateId, JSON.stringify(event.payload),
       );
@@ -365,10 +365,10 @@ function makeDatabaseGuards(
     validateAccountCode: async ({ line }) =>
       persistProof(
         "ACCOUNT",
-        `${line.lineNumber}:${line.accountCode}:${line.sourceRecordType}:${line.sourceRecordId}`,
+        `${line.accountCode}`,
       ),
     validateOutboxEvent: async ({ event }) =>
-      persistProof("OUTBOX_EVENT", event.eventKey),
+      persistProof("OUTBOX_EVENT", event.eventType + ":v" + event.eventSchemaVersion),
     validateReversalTarget: async ({ reversalOfJournalId }) =>
       persistProof("REVERSAL_TARGET", reversalOfJournalId),
   };
