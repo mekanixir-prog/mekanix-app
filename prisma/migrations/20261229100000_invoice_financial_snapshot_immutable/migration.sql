@@ -9,7 +9,7 @@ BEFORE UPDATE OF
   "commercialPolicyVersion", "commercialPolicySnapshot", "financialUnitStatus",
   "createdAt"
 ON "Invoice"
-WHEN
+WHEN OLD."status" <> 'DRAFT' AND (
   NEW."code" IS NOT OLD."code" OR
   NEW."jobId" IS NOT OLD."jobId" OR
   NEW."laborHours" IS NOT OLD."laborHours" OR
@@ -30,6 +30,7 @@ WHEN
   NEW."commercialPolicySnapshot" IS NOT OLD."commercialPolicySnapshot" OR
   NEW."financialUnitStatus" IS NOT OLD."financialUnitStatus" OR
   NEW."createdAt" IS NOT OLD."createdAt"
+)
 BEGIN
   SELECT RAISE(ABORT, 'INVOICE_FINANCIAL_SNAPSHOT_IMMUTABLE');
 END;
