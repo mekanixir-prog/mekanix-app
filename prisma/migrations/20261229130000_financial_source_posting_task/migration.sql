@@ -12,7 +12,7 @@ CREATE TABLE "FinancialPostingTask" (
   )),
   "billingCaseId" TEXT NOT NULL,
   "invoiceId" TEXT,
-  "amountIrr" INTEGER NOT NULL CHECK ("amountIrr" > 0),
+  "amountIrr" INTEGER NOT NULL CHECK ("amountIrr" > 0 AND "amountIrr" <= 9007199254740991),
   "state" TEXT NOT NULL DEFAULT 'PENDING' CHECK ("state" IN ('PENDING', 'LEASED', 'POSTED', 'DEAD')),
   "attemptCount" INTEGER NOT NULL DEFAULT 0 CHECK ("attemptCount" >= 0),
   "nextAttemptAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
