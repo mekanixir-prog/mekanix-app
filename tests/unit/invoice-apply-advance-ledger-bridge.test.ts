@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   applyAdvances: vi.fn(),
   postApplication: vi.fn(),
   postGrossSettlement: vi.fn(),
+  postReceipt: vi.fn(),
 }));
 
 vi.mock("@/lib/api-helpers", () => ({ requireAuth: mocks.requireAuth }));
@@ -33,6 +34,7 @@ vi.mock("@/lib/finance/advance-application-service", () => ({
 vi.mock("@/lib/finance/financial-source-posting", () => ({
   postCustomerAdvanceApplicationToLedger: mocks.postApplication,
   postInvoiceGrossSettlementToLedger: mocks.postGrossSettlement,
+  postVerifiedZarinpalReceiptToLedger: mocks.postReceipt,
 }));
 
 const snapshot = {
@@ -85,6 +87,7 @@ describe("invoice advance route ledger bridge", () => {
     });
     mocks.postApplication.mockResolvedValue({ ok: true, status: "POSTED", journalId: "journal-1" });
     mocks.postGrossSettlement.mockResolvedValue({ ok: true, status: "NOT_READY" });
+    mocks.postReceipt.mockResolvedValue({ ok: true, status: "POSTED", journalId: "receipt-journal-1" });
   });
 
   it("posts every same-BillingCase application before reporting success", async () => {
