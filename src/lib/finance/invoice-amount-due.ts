@@ -82,6 +82,8 @@ function assertVerifiedReceipt(
   const receiptAmount = amount(receipt.amountIrr, true);
   if (
     !attempt ||
+    receipt.paymentAttemptId !== attempt.id ||
+    receipt.sourceEventKey !== "zarinpal:" + receipt.providerReceiptId ||
     attempt.status !== "VERIFIED" ||
     attempt.provider !== receipt.provider ||
     attempt.provider !== "ZARINPAL" ||
