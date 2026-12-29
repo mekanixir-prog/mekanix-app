@@ -76,7 +76,11 @@ async function ensureVerifiedReceiptClassification(
   }
 
   if (attempt.purpose === "INVOICE_PAYMENT") {
-    if (!attempt.invoiceId || receipt.invoiceId !== attempt.invoiceId) {
+    if (
+      !attempt.invoiceId ||
+      attempt.billingCase.invoiceId !== attempt.invoiceId ||
+      receipt.invoiceId !== attempt.invoiceId
+    ) {
       throw new Error("An invoice-payment receipt must reference the invoice in its BillingCase");
     }
     const idempotencyKey = `zarinpal:${providerReferenceId}:invoice-payment:v1`;
@@ -161,6 +165,7 @@ export async function recordZarinpalVerifiedReceiptAtomically(
       'AND a."providerReferenceId" = ? AND a."amountIrr" = ? AND r."provider" = \'ZARINPAL\' AND r."providerReceiptId" = ? ' +
       'AND r."paymentAttemptId" = a."id" AND r."purpose" = a."purpose" AND r."invoiceId" IS a."invoiceId" ' +
       'AND r."billingCaseId" = a."billingCaseId" AND r."customerId" = bc."customerId" ' +
+      'AND (a."purpose" <> \'INVOICE_PAYMENT\' OR bc."invoiceId" = a."invoiceId") ' +
       'AND r."sourceEventKey" = \'zarinpal:\' || r."providerReceiptId" ' +
       'AND r."amountIrr" = a."amountIrr" AND r."currency" = \'IRR\' AND r."verificationEvidenceHash" = ? ' +
       'AND a."verificationEvidenceHash" = ? AND r."verifiedAt" = a."verifiedAt' +
@@ -185,6 +190,7 @@ export async function recordZarinpalVerifiedReceiptAtomically(
       'JOIN "PaymentAttempt" a ON a."id" = r."paymentAttemptId" ' +
       'WHERE a."orderId" = ? AND a."purpose" = \'INVOICE_PAYMENT\' AND r."purpose" = \'INVOICE_PAYMENT\' ' +
       'AND r."invoiceId" IS NOT NULL AND r."invoiceId" = a."invoiceId" ' +
+      'AND EXISTS (SELECT 1 FROM "BillingCase" bc WHERE bc."id" = a."billingCaseId" AND bc."invoiceId" = a."invoiceId") ' +
       'ON CONFLICT("idempotencyKey") DO NOTHING'
     ).bind(crypto.randomUUID(), invoiceApplicationKey, now, input.orderId);
     const assertClassification = d1.prepare(
@@ -193,7 +199,8 @@ export async function recordZarinpalVerifiedReceiptAtomically(
       'WHERE a."orderId" = ? AND (' +
       '(a."purpose" = \'CUSTOMER_ADVANCE\' AND a."invoiceId" IS NULL AND r."invoiceId" IS NULL AND r."purpose" = \'CUSTOMER_ADVANCE\' AND EXISTS (' +
       'SELECT 1 FROM "CustomerAdvance" ca WHERE ca."receiptId" = r."id" AND ca."customerId" = r."customerId" AND ca."billingCaseId" = r."billingCaseId")) ' +
-      'OR (a."purpose" = \'INVOICE_PAYMENT\' AND r."purpose" = \'INVOICE_PAYMENT\' AND r."invoiceId" IS NOT NULL AND r."invoiceId" = a."invoiceId" AND EXISTS (' +
+      'OR (a."purpose" = \'INVOICE_PAYMENT\' AND r."purpose" = \'INVOICE_PAYMENT\' AND r."invoiceId" IS NOT NULL AND r."invoiceId" = a."invoiceId" ' +
+      'AND EXISTS (SELECT 1 FROM "BillingCase" bc WHERE bc."id" = a."billingCaseId" AND bc."invoiceId" = a."invoiceId") AND EXISTS (' +
       'SELECT 1 FROM "InvoicePaymentApplication" ipa WHERE ipa."receiptId" = r."id" AND ipa."invoiceId" = r."invoiceId" ' +
       'AND ipa."amountIrr" = r."amountIrr" AND ipa."idempotencyKey" = ?)))' +
       ') THEN 1 ELSE json_extract(\'not-json\', \'$\') END'
