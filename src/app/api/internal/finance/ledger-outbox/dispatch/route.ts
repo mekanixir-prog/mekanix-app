@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { getDbForLib } from "@/lib/db-access";
 import { dispatchLedgerOutboxBatch } from "@/lib/finance/ledger-outbox-dispatcher";
+import { dispatchFinancialPostingTasks } from "@/lib/finance/financial-posting-task-dispatcher";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -37,10 +38,11 @@ export async function POST(request: NextRequest) {
 
   try {
     const db = await getDbForLib();
-    const summary = await dispatchLedgerOutboxBatch(db, { limit });
-    return NextResponse.json(summary, { status: 200 });
+    const sourcePostingTasks = await dispatchFinancialPostingTasks(db, { limit });
+    const ledgerOutbox = await dispatchLedgerOutboxBatch(db, { limit });
+    return NextResponse.json({ sourcePostingTasks, ledgerOutbox }, { status: 200 });
   } catch {
-    return NextResponse.json({ error: "FINANCIAL_OUTBOX_DISPATCH_UNAVAILABLE" }, {
+    return NextResponse.json({ error: "FINANCIAL_LEDGER_DISPATCH_UNAVAILABLE" }, {
       status: 503,
       headers: { "Retry-After": "30" },
     });
