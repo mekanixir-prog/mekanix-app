@@ -21,10 +21,15 @@ RUN bun run build
 # ─── Stage 3: Migration runner ───
 FROM node:20-slim AS migrator
 WORKDIR /app
-# Install OpenSSL for Prisma
+# Install OpenSSL for Prisma and Bun for controlled one-off registry provisioning.
 RUN apt-get update -y && apt-get install -y openssl && rm -rf /var/lib/apt/lists/*
+RUN npm install -g bun@1.4.4
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/prisma ./prisma
+COPY --from=builder /app/scripts ./scripts
+COPY --from=builder /app/src ./src
+COPY --from=builder /app/package.json ./package.json
+COPY --from=builder /app/tsconfig.json ./tsconfig.json
 CMD ["node", "node_modules/prisma/build/index.js", "migrate", "deploy"]
 
 # ─── Stage 4: Production runner ───
