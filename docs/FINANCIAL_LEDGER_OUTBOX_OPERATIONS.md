@@ -27,7 +27,7 @@ The scheduled Worker calls one protected application endpoint. That endpoint fir
 - Invoice issuance creates both an `INVOICE_ISSUED_GROSS` task and an `INVOICE_GROSS_SETTLED` task atomically with the Invoice/BillingCase transaction.
 - Verified Zarinpal receipt ingestion creates an invoice-receipt or customer-advance-receipt task atomically with the verified receipt and its classification/application records.
 - Same-BillingCase advance application creates its task atomically with the immutable application.
-- The task dispatcher invokes the existing source builders and acknowledges a task only after it finds a matching POSTED journal with the exact source identity, event type, IRR currency and equal debit/credit totals matching the task's integer-IRR amount.
+- The task dispatcher invokes the existing source builders and acknowledges a task only after it finds a matching POSTED journal with the exact source identity, event type, IRR currency and equal debit/credit totals matching the task's positive safe-integer IRR amount. The database rejects values above `9007199254740991`.
 - Invoice gross settlement tasks wait until the canonical amount due is exactly zero and all required source journals are posted. A not-ready task is deferred for 15 minutes without consuming a failed-attempt count.
 - Tasks use five-minute compare-and-set leases and bounded exponential retry. Invalid task identity is dead-lettered; exhausted retries become DEAD. Task source identity is immutable, deletion is prohibited, and a POSTED task cannot be reopened or reassigned.
 - If the process crashes after a journal commits but before the task is acknowledged, the next worker call replays the same deterministic source key and then acknowledges the task.
