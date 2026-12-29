@@ -135,3 +135,17 @@ This makes the control-account balances reconcile: invoice issuance creates the 
 - External Zarinpal Sandbox round-trip and independent financial sign-off.
 
 No account activation, production migration, provider Live activation, payout, refund, merge, deployment or money movement has occurred.
+
+
+## 10. Durable ledger Outbox delivery — implementation candidate 2026-12-29
+
+A separate child branch `feat/financial-ledger-outbox-dispatcher` adds a durable delivery path for the existing atomic `LEDGER_JOURNAL_POSTED` Outbox event.
+
+- Added immutable `FinancialOutboxConsumerReceipt` records keyed by `eventKey + consumerName`, with a payload digest and SQLite/D1 + PostgreSQL migrations.
+- Added a Prisma dispatcher shared by D1 and PostgreSQL. It claims events using compare-and-set leases, verifies the canonical payload SHA-256, verifies the posted journal identity/currency/IRR debit-credit totals and BillingCase aggregate, and records an idempotent audit-consumer receipt.
+- Delivery is at-least-once with a five-minute lease, bounded exponential retry, maximum eight attempts, permanent-error dead-lettering and crash-safe replay after consumer receipt creation.
+- Added a secret-protected internal dispatch endpoint and a scheduled Cloudflare Worker configured for a one-minute cron. It calls the application endpoint, so the same Prisma dispatcher works with D1 or PostgreSQL.
+- The consumer is intentionally audit-only: it acknowledges that the committed journal event was verified. It does not pay technicians, transfer funds, call Zarinpal, or allocate tax/commission.
+- Runtime deployment has not occurred. Before staging deployment, apply both migration histories, set the same 32+ character secret as application env `MEKANIX_FINANCIAL_OUTBOX_DISPATCH_SECRET` and Worker secret `DISPATCH_SECRET`, replace the `.invalid` staging origin in `wrangler.financial-ledger-outbox.toml`, and verify `GET /health` reports `configured: true`.
+
+The Worker and dispatcher remain a Draft candidate until exact-head CI, D1/PostgreSQL migration tests, security checks and operational review pass. No Worker deployment or real money movement has occurred.

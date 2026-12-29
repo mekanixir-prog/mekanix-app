@@ -1,0 +1,13 @@
+name = "mekanix-financial-ledger-outbox-staging"
+main = "workers/financial-ledger-outbox/index.ts"
+compatibility_date = "2026-12-29"
+
+[vars]
+# Replace with the deployed staging app origin before deployment.
+APP_BASE_URL = "https://replace-with-staging-host.invalid"
+
+[triggers]
+crons = ["*/1 * * * *"]
+
+[observability]
+enabled = true

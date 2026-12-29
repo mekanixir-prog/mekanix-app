@@ -258,3 +258,10 @@ This prevents partial receipts or advance applications from being credited to se
 - Zarinpal Sandbox external round-trip and independent financial sign-off.
 
 No Production account chart has been activated and no real money movement has occurred.
+
+
+## 9. Durable Outbox delivery and release controls — 2026-12-29
+
+The child candidate `feat/financial-ledger-outbox-dispatcher` implements a shared Prisma Outbox dispatcher for D1 and PostgreSQL. It claims `LEDGER_JOURNAL_POSTED` events with compare-and-set leases, verifies payload digest and journal identity, records an immutable idempotent consumer receipt, retries transient failures with bounded exponential backoff and moves permanent/max-attempt failures to DEAD. A one-minute Cloudflare Cron Worker calls a secret-protected internal endpoint.
+
+This consumer is audit-only. It does not perform payout, refund, provider settlement, tax or commission allocation. Worker deployment is still pending app/Worker secrets, a real staging origin, migration validation and exact-head checks. Cross-boundary source posting recovery still relies on idempotent route/callback retries; a dedicated source-task reconciler is a separate release gate.
