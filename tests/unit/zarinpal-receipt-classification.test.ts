@@ -155,6 +155,16 @@ describe("verified Zarinpal receipt classification", () => {
     });
   });
 
+  it("rejects a receipt row that is not marked as verified IRR", async () => {
+    const { db, receipt, tx } = makePrismaDb("CUSTOMER_ADVANCE", null);
+    receipt.financialUnitStatus = "UNVERIFIED";
+
+    await expect(recordZarinpalVerifiedReceiptAtomically(db as never, verifiedInput))
+      .rejects.toThrow("Verified receipt classification identity does not match its source attempt");
+    expect(tx.customerAdvance.upsert).not.toHaveBeenCalled();
+    expect(tx.financialPostingTask.upsert).not.toHaveBeenCalled();
+  });
+
   it("rejects a customer-advance attempt that was incorrectly linked to an invoice", async () => {
     const { db, tx } = makePrismaDb("CUSTOMER_ADVANCE", "invoice-1");
 
