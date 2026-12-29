@@ -352,6 +352,26 @@ export default {
         'VALUES (?, ?, \'Invoice\', ?, \'INVOICE_ISSUED_GROSS\', ?, ?, 12345, \'PENDING\', 0, ?, ?, ?)'
       ).bind(taskId, sourceEventKey, sourceId, "billing-case-d1-task-guard", sourceId, now, now, now).run();
 
+      let amountBoundEnforced = false;
+      try {
+        const overflowId = crypto.randomUUID();
+        await env.DB.prepare(
+          'INSERT INTO "FinancialPostingTask" ("id","sourceEventKey","sourceType","sourceId","eventType","billingCaseId","invoiceId","amountIrr","state","attemptCount","nextAttemptAt","createdAt","updatedAt") ' +
+          'VALUES (?, ?, \'Invoice\', ?, \'INVOICE_ISSUED_GROSS\', ?, ?, 9007199254740992, \'PENDING\', 0, ?, ?, ?)'
+        ).bind(
+          overflowId,
+          "mekanix:invoice-issued:invoice-task-overflow-" + overflowId + ":v1",
+          "invoice-task-overflow-" + overflowId,
+          "billing-case-d1-task-overflow",
+          "invoice-task-overflow-" + overflowId,
+          now,
+          now,
+          now,
+        ).run();
+      } catch {
+        amountBoundEnforced = true;
+      }
+
       let identityImmutable = false;
       try {
         await env.DB.prepare(
@@ -384,6 +404,7 @@ export default {
       }>();
 
       if (
+        !amountBoundEnforced ||
         !identityImmutable ||
         !deleteImmutable ||
         !persisted ||
@@ -394,7 +415,7 @@ export default {
       ) {
         return json({ error: "FINANCIAL_POSTING_TASK_D1_GUARD_INVARIANT_FAILED" }, 500);
       }
-      return json({ ok: true, identityImmutable, deleteImmutable, mutableLeaseAllowed: true, state: persisted.state });
+      return json({ ok: true, amountBoundEnforced, identityImmutable, deleteImmutable, mutableLeaseAllowed: true, state: persisted.state });
     }
 
     if (url.pathname === "/seed-incomplete" && request.method === "POST") {
