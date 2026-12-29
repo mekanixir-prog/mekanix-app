@@ -138,7 +138,7 @@ describe.skipIf(!isPostgres)("production BillingCase services on PostgreSQL", ()
     await expect(
       prisma.invoice.update({
         where: { id: owned.invoice },
-        data: { total: BigInt(100_001) },
+        data: { total: 100_001 },
       }),
     ).rejects.toThrow("INVOICE_FINANCIAL_SNAPSHOT_IMMUTABLE");
 
