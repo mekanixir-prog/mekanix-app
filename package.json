@@ -23,7 +23,8 @@
     "deploy:wallet-release:staging": "bunx wrangler deploy --config wrangler.wallet-release.toml",
     "deploy:wallet-release:production": "bash scripts/deploy-wallet-release-production.sh",
     "deploy:payment-outbox:staging": "bunx wrangler deploy --config wrangler.payment-outbox.toml",
-    "finance:provision-ledger-registry": "bunx tsx scripts/provision-financial-ledger-registry.ts"
+    "finance:provision-ledger-registry": "bunx tsx scripts/provision-financial-ledger-registry.ts",
+    "deploy:financial-ledger-outbox:staging": "bunx wrangler deploy --config wrangler.financial-ledger-outbox.toml"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

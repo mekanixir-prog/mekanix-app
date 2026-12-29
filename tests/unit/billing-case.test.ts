@@ -1,6 +1,12 @@
+// @vitest-environment node
 import { describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({ getD1Binding: vi.fn() }));
+vi.mock("@/lib/idempotency", () => ({ getD1Binding: mocks.getD1Binding }));
+
 import {
   BillingCaseConflictError,
+  createInvoiceAndLinkBillingCaseAtomically,
   ensureBillingCaseForJob,
   linkBillingCaseToInvoice,
 } from "@/lib/finance/billing-case";
@@ -84,6 +90,110 @@ describe("BillingCase identity", () => {
     await expect(linkBillingCaseToInvoice(db, "job-1", "invoice-1"))
       .rejects.toBeInstanceOf(BillingCaseConflictError);
     expect(db.billingCase.update).not.toHaveBeenCalled();
+  });
+
+  it("creates invoice issuance and gross-settlement posting tasks in the same Prisma transaction", async () => {
+    mocks.getD1Binding.mockResolvedValue(null);
+    const updatedAt = new Date("2026-12-28T08:00:00.000Z");
+    const requestUpdatedAt = new Date("2026-12-28T07:00:00.000Z");
+    const tx = {
+      job: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: "job-1",
+          status: "COMPLETED",
+          technicianId: "tech-1",
+          updatedAt,
+          request: {
+            customerId: "customer-1",
+            updatedAt: requestUpdatedAt,
+            vehicle: { type: "PASSENGER" },
+          },
+          tracking: [],
+        }),
+      },
+      billingCase: {
+        findUnique: vi.fn().mockResolvedValue(null),
+        upsert: vi.fn().mockResolvedValue({ id: "billing-case-1" }),
+      },
+      invoice: { create: vi.fn().mockResolvedValue({ id: "invoice-1" }) },
+      financialPostingTask: { upsert: vi.fn().mockResolvedValue({}) },
+    };
+    const db = {
+      $transaction: vi.fn(async (callback: (client: typeof tx) => Promise<void>) => callback(tx)),
+    };
+    const invoice = { id: "invoice-1", jobId: "job-1", total: 210_000 };
+    const expectedJob = {
+      technicianId: "tech-1",
+      updatedAt,
+      requestUpdatedAt,
+      vehicleType: "PASSENGER",
+      trackingOriginId: null,
+    };
+
+    await createInvoiceAndLinkBillingCaseAtomically(db as never, invoice as never, expectedJob);
+
+    expect(tx.financialPostingTask.upsert).toHaveBeenNthCalledWith(1, {
+      where: { sourceEventKey: "mekanix:invoice-issued:invoice-1:v1" },
+      create: expect.objectContaining({
+        sourceType: "Invoice",
+        sourceId: "invoice-1",
+        eventType: "INVOICE_ISSUED_GROSS",
+        billingCaseId: "billing-case-1",
+        invoiceId: "invoice-1",
+        amountIrr: BigInt(210_000),
+        state: "PENDING",
+      }),
+      update: { updatedAt: expect.any(Date) },
+    });
+    expect(tx.financialPostingTask.upsert).toHaveBeenNthCalledWith(2, {
+      where: { sourceEventKey: "mekanix:invoice-gross-settled:invoice-1:v1" },
+      create: expect.objectContaining({
+        sourceType: "Invoice",
+        sourceId: "invoice-1",
+        eventType: "INVOICE_GROSS_SETTLED",
+        billingCaseId: "billing-case-1",
+        invoiceId: "invoice-1",
+        amountIrr: BigInt(210_000),
+        state: "PENDING",
+      }),
+      update: { updatedAt: expect.any(Date) },
+    });
+    expect(db.$transaction).toHaveBeenCalledTimes(1);
+  });
+
+  it("writes both invoice posting tasks inside the D1 atomic batch", async () => {
+    const statements: Array<{ sql: string; values: unknown[] }> = [];
+    const d1 = {
+      prepare: (sql: string) => ({
+        bind: (...values: unknown[]) => {
+          statements.push({ sql, values });
+          return { sql, values };
+        },
+      }),
+      batch: vi.fn(async (items: Array<{ sql: string }>) => {
+        expect(items).toHaveLength(10);
+        return [];
+      }),
+    };
+    mocks.getD1Binding.mockResolvedValue(d1);
+    const updatedAt = new Date("2026-12-28T08:00:00.000Z");
+    const requestUpdatedAt = new Date("2026-12-28T07:00:00.000Z");
+    const invoice = { id: "invoice-1", jobId: "job-1", total: 210_000 };
+    const expectedJob = {
+      technicianId: "tech-1",
+      updatedAt,
+      requestUpdatedAt,
+      vehicleType: "PASSENGER",
+      trackingOriginId: null,
+    };
+
+    await createInvoiceAndLinkBillingCaseAtomically({} as never, invoice as never, expectedJob);
+
+    const sql = statements.map((statement) => statement.sql).join("\\n");
+    expect(sql).toContain('INSERT INTO "FinancialPostingTask"');
+    expect(sql).toContain("INVOICE_ISSUED_GROSS");
+    expect(sql).toContain("INVOICE_GROSS_SETTLED");
+    expect(d1.batch).toHaveBeenCalledTimes(1);
   });
 
   it("links the final invoice without changing the BillingCase identity", async () => {

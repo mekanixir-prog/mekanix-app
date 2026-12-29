@@ -1128,8 +1128,9 @@ model LedgerJournal {
   createdAt                DateTime @default(now())
   postedAt                 DateTime?
 
-  lines  LedgerJournalLine[]
-  outbox LedgerOutboxEvent[]
+  lines               LedgerJournalLine[]
+  outbox              LedgerOutboxEvent[]
+  sourcePostingTasks  FinancialPostingTask[]
 
   @@index([sourceType, sourceId, createdAt])
   @@index([status, createdAt])
@@ -1175,6 +1176,7 @@ model LedgerOutboxEvent {
   lastError          String?
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
+  consumerReceipts   FinancialOutboxConsumerReceipt[]
 
   @@unique([journalId, eventOrdinal])
   @@index([state, nextAttemptAt, createdAt])
@@ -1720,4 +1722,43 @@ model WalletReleaseGuard {
   id        String   @id
   passed    Boolean
   createdAt DateTime @default(now())
+}
+
+
+model FinancialOutboxConsumerReceipt {
+  id            String   @id @default(cuid())
+  eventKey      String
+  outboxEvent   LedgerOutboxEvent @relation(fields: [eventKey], references: [eventKey], onDelete: Restrict)
+  consumerName  String
+  payloadDigest String
+  processedAt   DateTime @default(now())
+
+  @@unique([eventKey, consumerName])
+  @@index([consumerName, processedAt])
+}
+
+model FinancialPostingTask {
+  id              String   @id @default(cuid())
+  sourceEventKey  String   @unique
+  sourceType      String
+  sourceId        String
+  eventType       String
+  billingCaseId   String
+  invoiceId       String?
+  amountIrr       BigInt
+  state           String   @default("PENDING")
+  attemptCount    Int      @default(0)
+  nextAttemptAt   DateTime @default(now())
+  leaseToken      String?
+  leaseUntil      DateTime?
+  postedJournalId String?
+  postedJournal   LedgerJournal? @relation(fields: [postedJournalId], references: [id], onDelete: Restrict)
+  lastError       String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([sourceType, sourceId, eventType])
+  @@index([state, nextAttemptAt, createdAt])
+  @@index([billingCaseId, createdAt])
+  @@index([invoiceId, createdAt])
 }

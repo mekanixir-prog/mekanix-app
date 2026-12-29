@@ -185,10 +185,36 @@ export async function recordZarinpalVerifiedReceiptAtomically(
       ') THEN 1 ELSE json_extract(\'not-json\', \'$\') END'
     ).bind(input.orderId, invoiceApplicationKey);
 
+    const insertPostingTask = d1.prepare(
+      'INSERT INTO "FinancialPostingTask" ("id", "sourceEventKey", "sourceType", "sourceId", "eventType", "billingCaseId", "invoiceId", "amountIrr", "state", "attemptCount", "nextAttemptAt", "createdAt", "updatedAt") ' +
+      'SELECT ?, \'mekanix:verified-receipt:\' || r."id" || \':v1\', \'PaymentReceipt\', r."id", ' +
+      'CASE WHEN r."purpose" = \'INVOICE_PAYMENT\' THEN \'ZARINPAL_INVOICE_RECEIPT\' ELSE \'ZARINPAL_CUSTOMER_ADVANCE_RECEIPT\' END, ' +
+      'r."billingCaseId", r."invoiceId", r."amountIrr", \'PENDING\', 0, ?, ?, ? ' +
+      'FROM "PaymentReceipt" r JOIN "PaymentAttempt" a ON a."id" = r."paymentAttemptId" ' +
+      'WHERE a."orderId" = ? AND a."provider" = \'ZARINPAL\' AND a."status" = \'VERIFIED\' ' +
+      'AND a."providerAuthority" = ? AND a."providerReferenceId" = ? AND a."amountIrr" = ? ' +
+      'ON CONFLICT("sourceEventKey") DO UPDATE SET "updatedAt" = excluded."updatedAt"'
+    ).bind(
+      crypto.randomUUID(), now, now, now, input.orderId, input.authority,
+      input.providerReferenceId, input.amountIrr,
+    );
+    const assertPostingTask = d1.prepare(
+      'SELECT CASE WHEN EXISTS (' +
+      'SELECT 1 FROM "FinancialPostingTask" t JOIN "PaymentReceipt" r ON t."sourceId" = r."id" ' +
+      'JOIN "PaymentAttempt" a ON a."id" = r."paymentAttemptId" ' +
+      'WHERE a."orderId" = ? AND a."providerAuthority" = ? AND a."providerReferenceId" = ? ' +
+      'AND t."sourceEventKey" = \'mekanix:verified-receipt:\' || r."id" || \':v1\' ' +
+      'AND t."sourceType" = \'PaymentReceipt\' AND t."sourceId" = r."id" ' +
+      'AND t."eventType" = CASE WHEN r."purpose" = \'INVOICE_PAYMENT\' THEN \'ZARINPAL_INVOICE_RECEIPT\' ELSE \'ZARINPAL_CUSTOMER_ADVANCE_RECEIPT\' END ' +
+      'AND t."billingCaseId" = r."billingCaseId" AND t."invoiceId" IS r."invoiceId" ' +
+      'AND t."amountIrr" = r."amountIrr") THEN 1 ELSE json_extract(\'not-json\', \'$\') END'
+    ).bind(input.orderId, input.authority, input.providerReferenceId);
+
     const batchResults = await d1.batch([
       lockBillingCase, assertBillingCaseLock,
       updateAttempt, insertReceipt, assertReceipt,
       insertCustomerAdvance, insertInvoicePaymentApplication, assertClassification,
+      insertPostingTask, assertPostingTask,
     ]);
     const receiptInsertChanges = batchResults[3]?.meta?.changes;
     if (typeof receiptInsertChanges !== "number") {
@@ -240,6 +266,25 @@ export async function recordZarinpalVerifiedReceiptAtomically(
         throw new Error("Duplicate Zarinpal callback conflicts with the recorded receipt");
       }
       await ensureVerifiedReceiptClassification(tx, attempt, existing, input.providerReferenceId, input.amountIrr, input.verifiedAt);
+      const eventType = attempt.purpose === "INVOICE_PAYMENT"
+        ? "ZARINPAL_INVOICE_RECEIPT"
+        : "ZARINPAL_CUSTOMER_ADVANCE_RECEIPT";
+      const sourceEventKey = "mekanix:verified-receipt:" + existing.id + ":v1";
+      await tx.financialPostingTask.upsert({
+        where: { sourceEventKey },
+        create: {
+          sourceEventKey,
+          sourceType: "PaymentReceipt",
+          sourceId: existing.id,
+          eventType,
+          billingCaseId: attempt.billingCaseId,
+          invoiceId: attempt.invoiceId,
+          amountIrr: BigInt(input.amountIrr),
+          state: "PENDING",
+          nextAttemptAt: input.verifiedAt,
+        },
+        update: { updatedAt: input.verifiedAt },
+      });
       return { receiptId: existing.id, alreadyRecorded: true };
     }
 
@@ -283,6 +328,25 @@ export async function recordZarinpalVerifiedReceiptAtomically(
       },
     });
     await ensureVerifiedReceiptClassification(tx, attempt, receipt, input.providerReferenceId, input.amountIrr, input.verifiedAt);
+    const eventType = attempt.purpose === "INVOICE_PAYMENT"
+      ? "ZARINPAL_INVOICE_RECEIPT"
+      : "ZARINPAL_CUSTOMER_ADVANCE_RECEIPT";
+    const sourceEventKey = "mekanix:verified-receipt:" + receipt.id + ":v1";
+    await tx.financialPostingTask.upsert({
+      where: { sourceEventKey },
+      create: {
+        sourceEventKey,
+        sourceType: "PaymentReceipt",
+        sourceId: receipt.id,
+        eventType,
+        billingCaseId: attempt.billingCaseId,
+        invoiceId: attempt.invoiceId,
+        amountIrr: BigInt(input.amountIrr),
+        state: "PENDING",
+        nextAttemptAt: input.verifiedAt,
+      },
+      update: { updatedAt: input.verifiedAt },
+    });
     return { receiptId: receipt.id, alreadyRecorded: false };
   }, { isolationLevel: "Serializable" });
 }
