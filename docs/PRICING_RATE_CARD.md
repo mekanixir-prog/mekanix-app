@@ -29,8 +29,8 @@ Emergency surcharge is 30% of fixed labor only. Parts are separately quoted and 
 ## Commercial guardrails
 - Passenger rates apply only to supported foreign vehicles; Iran Khodro and Saipa remain excluded.
 - Heavy equipment has a separate rate card (truck, bus, excavator, loader, bulldozer, grader, agricultural and industrial machinery). The customer-facing heavy-machine selector omits generic OTHER; registration, update, CARE booking, service requests, and pricing reject OTHER/unknown classes until a supported class and rate are explicitly added.
-- Tax is disabled at 0% until tax treatment and taxable base are confirmed.
-- Platform commission is disabled at 0%; it is separate from technician wages and must not be deducted before settlement policy approval.
+- Tax execution is disabled. CommercialPolicy carries a 10% draft preview default only; it is not an approved tax rate and must not be applied until tax treatment, taxable base and invoice issuer are confirmed.
+- Platform commission execution is disabled. CommercialPolicy carries draft preview defaults of 12% passenger / 10% heavy; these are not approved commission rates and must not be deducted before beneficiaries and settlement policy are approved.
 - Approved annual VIP baseline: 18,000,000 IRR passenger / 60,000,000 IRR heavy, four periodic visits per year. It covers dispatch and inspection only; repairs, parts, and extra-distance travel are excluded. VIP remains disabled until the payment/subscription lifecycle is ready.
 - Manual discount cap: 10%, subject to admin authorization and audit.
 - No ambiguous legacy seed values are reused or re-labelled. Existing historical financial records remain unverified.

@@ -20,29 +20,35 @@ const verifiedInput = {
 function makePrismaDb(purpose: "CUSTOMER_ADVANCE" | "INVOICE_PAYMENT", invoiceId: string | null) {
   const receipt = {
     id: "receipt-1",
+    paymentAttemptId: "attempt-1",
+    purpose,
     provider: "ZARINPAL",
     providerReceiptId: verifiedInput.providerReferenceId,
+    sourceEventKey: "zarinpal:" + verifiedInput.providerReferenceId,
     verificationEvidenceHash: verifiedInput.verificationEvidenceHash,
     amountIrr: BigInt(verifiedInput.amountIrr),
     currency: "IRR",
     customerId: "customer-1",
     billingCaseId: "billing-case-1",
     invoiceId,
+    verifiedAt: verifiedInput.verifiedAt,
   };
   const attempt = {
     id: "attempt-1",
     orderId: verifiedInput.orderId,
     provider: "ZARINPAL",
     providerAuthority: verifiedInput.authority,
+    payerUserId: "user-1",
     providerReferenceId: null,
     amountIrr: BigInt(verifiedInput.amountIrr),
     currency: "IRR",
     financialUnitStatus: "VERIFIED_IRR",
     status: "VERIFYING",
+    verifiedAt: null,
     purpose,
     invoiceId,
     billingCaseId: "billing-case-1",
-    billingCase: { customerId: "customer-1", invoiceId },
+    billingCase: { customerId: "customer-1", invoiceId, customer: { userId: "user-1" } },
     receipt: null,
     callbackReceivedAt: verifiedInput.verifiedAt,
   };
@@ -62,6 +68,9 @@ function makePrismaDb(purpose: "CUSTOMER_ADVANCE" | "INVOICE_PAYMENT", invoiceId
     },
     invoicePaymentApplication: {
       upsert: vi.fn().mockImplementation(async ({ create }) => ({ id: "application-1", ...create })),
+    },
+    financialPostingTask: {
+      upsert: vi.fn().mockResolvedValue({ id: "posting-task-1" }),
     },
   };
   const db = {
@@ -103,6 +112,19 @@ describe("verified Zarinpal receipt classification", () => {
       update: {},
     });
     expect(tx.invoicePaymentApplication.upsert).not.toHaveBeenCalled();
+    expect(tx.financialPostingTask.upsert).toHaveBeenCalledWith({
+      where: { sourceEventKey: "mekanix:verified-receipt:receipt-1:v1" },
+      create: expect.objectContaining({
+        sourceType: "PaymentReceipt",
+        sourceId: "receipt-1",
+        eventType: "ZARINPAL_CUSTOMER_ADVANCE_RECEIPT",
+        billingCaseId: "billing-case-1",
+        invoiceId: null,
+        amountIrr: BigInt(125_000),
+        state: "PENDING",
+      }),
+      update: { updatedAt: verifiedInput.verifiedAt },
+    });
   });
 
   it("applies an invoice-payment receipt to its exact invoice in the same transaction", async () => {
@@ -123,6 +145,19 @@ describe("verified Zarinpal receipt classification", () => {
       update: {},
     });
     expect(tx.customerAdvance.upsert).not.toHaveBeenCalled();
+    expect(tx.financialPostingTask.upsert).toHaveBeenCalledWith({
+      where: { sourceEventKey: "mekanix:verified-receipt:receipt-1:v1" },
+      create: expect.objectContaining({
+        sourceType: "PaymentReceipt",
+        sourceId: "receipt-1",
+        eventType: "ZARINPAL_INVOICE_RECEIPT",
+        billingCaseId: "billing-case-1",
+        invoiceId: "invoice-1",
+        amountIrr: BigInt(125_000),
+        state: "PENDING",
+      }),
+      update: { updatedAt: verifiedInput.verifiedAt },
+    });
   });
 
   it("rejects a customer-advance attempt that was incorrectly linked to an invoice", async () => {
@@ -132,6 +167,26 @@ describe("verified Zarinpal receipt classification", () => {
       .rejects.toThrow("A customer advance receipt must remain pre-invoice");
     expect(tx.customerAdvance.upsert).not.toHaveBeenCalled();
     expect(tx.invoicePaymentApplication.upsert).not.toHaveBeenCalled();
+  });
+
+  it("rejects a callback attempt whose payer is not the BillingCase customer", async () => {
+    const { db, tx, attempt } = makePrismaDb("CUSTOMER_ADVANCE", null);
+    attempt.payerUserId = "other-user";
+
+    await expect(recordZarinpalVerifiedReceiptAtomically(db as never, verifiedInput))
+      .rejects.toThrow("Persisted payment attempt does not match verified Zarinpal response");
+    expect(tx.paymentReceipt.create).not.toHaveBeenCalled();
+    expect(tx.financialPostingTask.upsert).not.toHaveBeenCalled();
+  });
+
+  it("rejects an invoice-payment attempt whose BillingCase points to a different invoice", async () => {
+    const { db, tx, attempt } = makePrismaDb("INVOICE_PAYMENT", "invoice-1");
+    attempt.billingCase.invoiceId = "invoice-2";
+
+    await expect(recordZarinpalVerifiedReceiptAtomically(db as never, verifiedInput))
+      .rejects.toThrow("An invoice-payment receipt must reference the invoice in its BillingCase");
+    expect(tx.invoicePaymentApplication.upsert).not.toHaveBeenCalled();
+    expect(tx.financialPostingTask.upsert).not.toHaveBeenCalled();
   });
 
   it("rejects an invoice-payment attempt without its invoice identity", async () => {
@@ -151,6 +206,7 @@ describe("verified Zarinpal receipt classification", () => {
       .rejects.toThrow("Unable to acquire the BillingCase financial fence");
     expect(tx.paymentAttempt.updateMany).not.toHaveBeenCalled();
     expect(tx.paymentReceipt.create).not.toHaveBeenCalled();
+    expect(tx.financialPostingTask.upsert).not.toHaveBeenCalled();
   });
 
   it("replays an existing verified receipt under the same BillingCase fence", async () => {
@@ -159,6 +215,8 @@ describe("verified Zarinpal receipt classification", () => {
       ...attempt,
       status: "VERIFIED",
       providerReferenceId: verifiedInput.providerReferenceId,
+      verificationEvidenceHash: verifiedInput.verificationEvidenceHash,
+      verifiedAt: verifiedInput.verifiedAt,
       receipt,
     });
 
@@ -168,6 +226,19 @@ describe("verified Zarinpal receipt classification", () => {
     expect(tx.billingCase.updateMany).toHaveBeenCalledTimes(1);
     expect(tx.paymentAttempt.updateMany).not.toHaveBeenCalled();
     expect(tx.paymentReceipt.create).not.toHaveBeenCalled();
+    expect(tx.financialPostingTask.upsert).toHaveBeenCalledWith({
+      where: { sourceEventKey: "mekanix:verified-receipt:receipt-1:v1" },
+      create: expect.objectContaining({
+        sourceType: "PaymentReceipt",
+        sourceId: "receipt-1",
+        eventType: "ZARINPAL_INVOICE_RECEIPT",
+        billingCaseId: "billing-case-1",
+        invoiceId: "invoice-1",
+        amountIrr: BigInt(125_000),
+        state: "PENDING",
+      }),
+      update: { updatedAt: verifiedInput.verifiedAt },
+    });
   });
 
   it("uses the D1 atomic batch for both classification paths and their assertion", async () => {
@@ -182,7 +253,7 @@ describe("verified Zarinpal receipt classification", () => {
         };
       },
       batch: vi.fn(async (items: Array<{ sql: string }>) => {
-        expect(items).toHaveLength(8);
+        expect(items).toHaveLength(10);
         return [
           { meta: { changes: 1 } },
           { meta: { changes: 0 } },
@@ -191,6 +262,8 @@ describe("verified Zarinpal receipt classification", () => {
           { meta: { changes: 0 } },
           { meta: { changes: 1 } },
           { meta: { changes: 0 } },
+          { meta: { changes: 0 } },
+          { meta: { changes: 1 } },
           { meta: { changes: 0 } },
         ];
       }),
@@ -209,5 +282,8 @@ describe("verified Zarinpal receipt classification", () => {
     expect(sql).toContain('INSERT INTO "InvoicePaymentApplication"');
     expect(sql).toContain('FROM "CustomerAdvance" ca');
     expect(sql).toContain('FROM "InvoicePaymentApplication" ipa');
+    expect(sql).toContain('INSERT INTO "FinancialPostingTask"');
+    expect(sql).toContain('ZARINPAL_INVOICE_RECEIPT');
+    expect(sql).toContain('ZARINPAL_CUSTOMER_ADVANCE_RECEIPT');
   });
 });

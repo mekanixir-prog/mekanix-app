@@ -1,8 +1,10 @@
 # Financial PR Overlap Reconciliation
 
-**Working branch:** `feat/financial-billing-case-phase-c`  
-**Review PR:** #292 (Draft, targets `main`; financial/security integration candidate)  
-**Purpose:** Record which previously overlapping PR changes coexist in the current integrated tree, distinguish file overlap from semantic conflict, and track the actual correction.
+**Current financial working branch:** `feat/financial-source-posting-task-queue-rebased`  
+**Current review candidate:** PR #309 (Draft; stacked on gross-first PR #306)  
+**Baseline integration PR:** #292 (Draft; targets `main`)  
+**Last reviewed:** 2026-12-29  
+**Purpose:** Record the financial PR stack, overlap resolution and superseded candidates. For current implementation/release status, see `docs/FINANCIAL_LEDGER_IMPLEMENTATION_STATUS.md`.
 
 ## 1. PR topology
 
@@ -187,3 +189,14 @@ This avoids the duplicate-credit risk of sending each receipt/application direct
 Invoice financial snapshot fields are locked after issue by separate SQLite/D1 and PostgreSQL triggers. The account/event/policy/outbox registries are now explicit prerequisites; runtime code no longer self-approves missing or changed registry rows. The new provisioning script defaults to SUSPENDED and cannot activate without an explicit environment gate.
 
 The branch remains a Draft candidate until all exact-head workflows, migration parity and integration tests pass. No merge or Production operation is authorized.
+
+
+## 11. Atomic source-posting task queue — 2026-12-29
+
+- PR #309 (`feat/financial-source-posting-task-queue-rebased`) is the conflict-free stacked candidate based directly on #306. It includes the #307 Outbox dispatcher work plus the source-posting task queue. The earlier overlapping candidate #308 and subset PR #307 were closed as superseded; no code was merged from either.
+- It adds `FinancialPostingTask` and separate D1/SQLite + PostgreSQL migrations. The task source identity is immutable, deletion is prohibited, and a POSTED task cannot be reopened or reassigned.
+- Invoice issuance, verified Zarinpal receipt ingestion and same-BillingCase advance application enqueue their source tasks in the same source transaction/batch.
+- The task dispatcher invokes the existing source builders, verifies the resulting exact balanced IRR journal and acknowledges only after that journal is POSTED. Gross settlement tasks wait until the canonical amount due is zero and all source journals are posted.
+- The scheduled endpoint runs source tasks before Outbox delivery, providing automatic background recovery for newly created source rows.
+- Legacy source rows pre-dating task insertion still require a separately reviewed backfill. Refund/cancellation tasks and owner-approved allocation policies remain outside this candidate.
+- PR #309 remains Draft. At the 2026-12-29 review, CI, Production Readiness, PostgreSQL CI, Cloudflare Build, CodeQL and Secret Scan were green; Docker E2E was still running. D1 task immutability harness and PostgreSQL migration/tests passed. Staging dispatch/recovery and independent financial sign-off remain required. No merge or deployment has occurred.

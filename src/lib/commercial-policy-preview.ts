@@ -79,6 +79,12 @@ export function calculateCommercialPolicyPreview(
   if (input.laborDiscountIrr > input.laborIrr) {
     throw new RangeError("laborDiscountIrr cannot exceed laborIrr");
   }
+  const maximumLaborDiscountIrr = Number(
+    (BigInt(input.laborIrr) * BigInt(policy.discounts.maxManualDiscountBps)) / BigInt(10_000),
+  );
+  if (input.laborDiscountIrr > maximumLaborDiscountIrr) {
+    throw new RangeError("laborDiscountIrr exceeds the configured manual discount ceiling");
+  }
   if (typeof input.serviceCode !== "string" || !/^[a-z][a-z0-9_]{1,39}$/.test(input.serviceCode)) {
     throw new TypeError("serviceCode must be a valid service-code identifier");
   }

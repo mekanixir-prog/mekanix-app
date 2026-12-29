@@ -53,6 +53,7 @@ function assertVerifiedReceipt(
     invoiceId: string | null;
     billingCaseId: string;
     customerId: string;
+    payerUserId: string;
   },
 ): bigint {
   if (
@@ -61,19 +62,49 @@ function assertVerifiedReceipt(
     receipt.invoiceId !== expected.invoiceId ||
     receipt.billingCaseId !== expected.billingCaseId ||
     receipt.customerId !== expected.customerId ||
+    receipt.provider !== "ZARINPAL" ||
     receipt.currency !== "IRR" ||
     typeof receipt.provider !== "string" ||
     !receipt.provider.trim() ||
     typeof receipt.providerReceiptId !== "string" ||
     !receipt.providerReceiptId.trim() ||
     typeof receipt.verificationEvidenceHash !== "string" ||
-    !receipt.verificationEvidenceHash.trim() ||
+    !/^sha256:[a-f0-9]{64}$/i.test(receipt.verificationEvidenceHash) ||
     !(receipt.verifiedAt instanceof Date) ||
     Number.isNaN(receipt.verifiedAt.getTime())
   ) {
     throw new InvoiceAmountDueError("FINANCIAL_EVIDENCE_MISMATCH");
   }
-  return amount(receipt.amountIrr, true);
+
+  // A receipt row alone is not proof of provider verification. Bind every
+  // amount-due calculation to the exact server-verified payment attempt.
+  const attempt = receipt.paymentAttempt;
+  const receiptAmount = amount(receipt.amountIrr, true);
+  if (
+    !attempt ||
+    receipt.paymentAttemptId !== attempt.id ||
+    receipt.sourceEventKey !== "zarinpal:" + receipt.providerReceiptId ||
+    attempt.status !== "VERIFIED" ||
+    attempt.provider !== receipt.provider ||
+    attempt.provider !== "ZARINPAL" ||
+    attempt.payerUserId !== expected.payerUserId ||
+    typeof attempt.orderId !== "string" ||
+    !attempt.orderId.trim() ||
+    attempt.purpose !== expected.purpose ||
+    attempt.billingCaseId !== expected.billingCaseId ||
+    attempt.invoiceId !== expected.invoiceId ||
+    attempt.providerReferenceId !== receipt.providerReceiptId ||
+    attempt.currency !== "IRR" ||
+    attempt.financialUnitStatus !== "VERIFIED_IRR" ||
+    amount(attempt.amountIrr, true) !== receiptAmount ||
+    attempt.verificationEvidenceHash !== receipt.verificationEvidenceHash ||
+    !(attempt.verifiedAt instanceof Date) ||
+    Number.isNaN(attempt.verifiedAt.getTime()) ||
+    attempt.verifiedAt.getTime() !== receipt.verifiedAt.getTime()
+  ) {
+    throw new InvoiceAmountDueError("FINANCIAL_EVIDENCE_MISMATCH");
+  }
+  return receiptAmount;
 }
 
 /**
@@ -93,9 +124,10 @@ export async function getInvoiceAmountDueSnapshot(
     include: {
       billingCase: {
         include: {
+          customer: { select: { userId: true } },
           customerAdvances: {
             include: {
-              receipt: true,
+              receipt: { include: { paymentAttempt: true } },
               applications: true,
               refunds: true,
             },
@@ -103,13 +135,13 @@ export async function getInvoiceAmountDueSnapshot(
           },
         },
       },
-      paymentReceipts: true,
-      invoicePaymentApplications: { include: { receipt: true } },
+      paymentReceipts: { include: { paymentAttempt: true } },
+      invoicePaymentApplications: { include: { receipt: { include: { paymentAttempt: true } } } },
       advanceApplications: {
         include: {
           advance: {
             include: {
-              receipt: true,
+              receipt: { include: { paymentAttempt: true } },
               applications: true,
               refunds: true,
             },
@@ -124,7 +156,8 @@ export async function getInvoiceAmountDueSnapshot(
     !invoice.billingCase ||
     invoice.billingCase.invoiceId !== invoice.id ||
     !invoice.billingCase.id ||
-    !invoice.billingCase.customerId
+    !invoice.billingCase.customerId ||
+    !invoice.billingCase.customer?.userId
   ) {
     throw new InvoiceAmountDueError("INVOICE_BILLING_CASE_MISSING");
   }
@@ -135,6 +168,7 @@ export async function getInvoiceAmountDueSnapshot(
   const gross = amount(invoice.total, true);
   const billingCaseId = invoice.billingCase.id as string;
   const customerId = invoice.billingCase.customerId as string;
+  const payerUserId = invoice.billingCase.customer.userId as string;
 
   const applicationsByReceipt = new Map<string, bigint>();
   let paymentApplicationsTotal = BigInt(0);
@@ -144,6 +178,7 @@ export async function getInvoiceAmountDueSnapshot(
       invoiceId: invoice.id,
       billingCaseId,
       customerId,
+      payerUserId,
     });
     const applied = amount(application.amountIrr, true);
     const previous = applicationsByReceipt.get(application.receiptId) ?? BigInt(0);
@@ -165,6 +200,7 @@ export async function getInvoiceAmountDueSnapshot(
       invoiceId: invoice.id,
       billingCaseId,
       customerId,
+      payerUserId,
     });
     if (applicationsByReceipt.get(receipt.id) !== verifiedAmount) {
       throw new InvoiceAmountDueError("FINANCIAL_EVIDENCE_MISMATCH");
@@ -191,6 +227,7 @@ export async function getInvoiceAmountDueSnapshot(
       invoiceId: null,
       billingCaseId,
       customerId,
+      payerUserId,
     });
     if (application.invoiceId !== invoice.id) {
       throw new InvoiceAmountDueError("FINANCIAL_EVIDENCE_MISMATCH");
@@ -215,6 +252,7 @@ export async function getInvoiceAmountDueSnapshot(
       invoiceId: null,
       billingCaseId,
       customerId,
+      payerUserId,
     });
     if (advance.billingCaseId !== billingCaseId || advance.customerId !== customerId) {
       throw new InvoiceAmountDueError("FINANCIAL_EVIDENCE_MISMATCH");
@@ -227,7 +265,23 @@ export async function getInvoiceAmountDueSnapshot(
     ) {
       throw new InvoiceAmountDueError("FINANCIAL_EVIDENCE_MISMATCH");
     }
-    const confirmedRefunds = sum((advance.refunds ?? []).map((row: any) => row.amountIrr));
+    const confirmedRefunds = sum((advance.refunds ?? []).map((refund: any) => {
+      if (
+        refund.advanceId !== advance.id ||
+        refund.provider !== "ZARINPAL" ||
+        typeof refund.providerRefundId !== "string" ||
+        !refund.providerRefundId.trim() ||
+        typeof refund.idempotencyKey !== "string" ||
+        !refund.idempotencyKey.trim() ||
+        typeof refund.confirmationEvidenceHash !== "string" ||
+        !/^sha256:[a-f0-9]{64}$/i.test(refund.confirmationEvidenceHash) ||
+        !(refund.confirmedAt instanceof Date) ||
+        Number.isNaN(refund.confirmedAt.getTime())
+      ) {
+        throw new InvoiceAmountDueError("FINANCIAL_EVIDENCE_MISMATCH");
+      }
+      return refund.amountIrr;
+    }));
     if (priorApplications + confirmedRefunds > receiptAmount) {
       throw new InvoiceAmountDueError("FINANCIAL_EVIDENCE_MISMATCH");
     }

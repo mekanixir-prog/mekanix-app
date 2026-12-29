@@ -20,6 +20,7 @@ function makeReceipt(purpose: "INVOICE_PAYMENT" | "CUSTOMER_ADVANCE") {
   const providerReceiptId = "provider-ref-" + purpose.toLowerCase();
   const receipt = {
     id: receiptId,
+    paymentAttemptId: "attempt-" + purpose.toLowerCase(),
     customerId,
     billingCaseId,
     invoiceId,
@@ -35,6 +36,10 @@ function makeReceipt(purpose: "INVOICE_PAYMENT" | "CUSTOMER_ADVANCE") {
       id: "attempt-" + purpose.toLowerCase(),
       status: "VERIFIED",
       provider: "ZARINPAL",
+      orderId: "order-" + receiptId,
+      payerUserId: "user-1",
+      verifiedAt: new Date("2026-12-28T05:00:00.000Z"),
+      invoiceId,
       purpose,
       billingCaseId,
       providerReferenceId: providerReceiptId,
@@ -43,7 +48,7 @@ function makeReceipt(purpose: "INVOICE_PAYMENT" | "CUSTOMER_ADVANCE") {
       financialUnitStatus: "VERIFIED_IRR",
       verificationEvidenceHash: "sha256:" + "a".repeat(64),
     },
-    billingCase: { id: billingCaseId, customerId, invoiceId },
+    billingCase: { id: billingCaseId, customerId, invoiceId, customer: { userId: "user-1" } },
     customerAdvance: purpose === "CUSTOMER_ADVANCE"
       ? { id: "advance-1", receiptId: receiptId, customerId, billingCaseId }
       : null,
@@ -237,6 +242,32 @@ describe("financial source posting builders", () => {
       expect.objectContaining({ accountCode: "CUSTOMER_RECEIVABLES", side: "CREDIT", amountIrr: "250000" }),
     ]);
     expect(input.envelope.journal.lines.some((line: any) => /TECHNICIAN|COMMISSION|TAX/.test(line.accountCode))).toBe(false);
+  });
+
+  it("rejects a receipt attempt initiated by a different BillingCase customer", async () => {
+    const receipt = makeReceipt("INVOICE_PAYMENT");
+    receipt.paymentAttempt.payerUserId = "other-user";
+    const { db } = makeDb();
+    db.paymentReceipt.findUnique.mockResolvedValue(receipt);
+    const adapter = makeAdapter();
+
+    const result = await postVerifiedZarinpalReceiptToLedger(db, receipt.id, adapter);
+
+    expect(result).toEqual({ ok: false, code: "SOURCE_SNAPSHOT_MISMATCH" });
+    expect(adapter.post).not.toHaveBeenCalled();
+  });
+
+  it("rejects a receipt attempt bound to a different invoice", async () => {
+    const receipt = makeReceipt("INVOICE_PAYMENT");
+    receipt.paymentAttempt.invoiceId = "different-invoice";
+    const { db } = makeDb();
+    db.paymentReceipt.findUnique.mockResolvedValue(receipt);
+    const adapter = makeAdapter();
+
+    const result = await postVerifiedZarinpalReceiptToLedger(db, receipt.id, adapter);
+
+    expect(result).toEqual({ ok: false, code: "SOURCE_SNAPSHOT_MISMATCH" });
+    expect(adapter.post).not.toHaveBeenCalled();
   });
 
   it("keeps a verified customer advance in customer-advance liability until application", async () => {

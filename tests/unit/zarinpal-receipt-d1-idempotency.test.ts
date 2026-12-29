@@ -34,6 +34,8 @@ function makeD1(insertChanges: number) {
       { meta: { changes: 1 } },
       { meta: { changes: 0 } },
       { meta: { changes: 0 } },
+      { meta: { changes: 1 } },
+      { meta: { changes: 0 } },
     ]),
   };
   return d1;

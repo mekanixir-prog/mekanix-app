@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 import { getDbForLib } from "@/lib/db-access";
 
 const REGISTRY_REVISION = {
@@ -44,7 +45,8 @@ const registry = [
  * Creates the minimal policy-neutral chart and registry proofs required by the
  * gross-first invoice lifecycle. Default mode creates SUSPENDED rows only.
  * Activation requires both --activate and an explicit owner-controlled env gate.
- * This script never posts journals, moves funds, enables allocations or calls a provider.
+ * All account and proof writes are committed atomically; a partial registry
+ * activation must never be visible to the posting runtime.
  */
 async function main() {
   const activate = process.argv.includes("--activate");
@@ -56,61 +58,61 @@ async function main() {
   const status = activate ? "ACTIVE" : "SUSPENDED";
   const now = new Date();
 
-  for (const account of accounts) {
-    const existing = await db.ledgerAccount.findUnique({ where: { code: account.code } });
-    if (existing) {
-      if (existing.normalSide !== account.normalSide) {
-        throw new Error("Ledger account normal side mismatch: " + account.code);
-      }
-      if (existing.status === "CLOSED") {
-        throw new Error("Closed ledger account cannot be provisioned: " + account.code);
-      }
-      if (activate && existing.status !== "ACTIVE") {
-        await db.ledgerAccount.update({
-          where: { id: existing.id },
-          data: { status: "ACTIVE", updatedAt: now },
+  const summary = await db.$transaction(async (tx) => {
+    for (const account of accounts) {
+      const existing = await tx.ledgerAccount.findUnique({ where: { code: account.code } });
+      if (existing) {
+        if (existing.normalSide !== account.normalSide) {
+          throw new Error("Ledger account normal side mismatch: " + account.code);
+        }
+        if (existing.status === "CLOSED") {
+          throw new Error("Closed ledger account cannot be provisioned: " + account.code);
+        }
+        if (activate && existing.status !== "ACTIVE") {
+          await tx.ledgerAccount.update({
+            where: { id: existing.id },
+            data: { status: "ACTIVE", updatedAt: now },
+          });
+        }
+      } else {
+        await tx.ledgerAccount.create({
+          data: {
+            id: crypto.randomUUID(),
+            ...account,
+            status,
+            createdAt: now,
+            updatedAt: now,
+          },
         });
       }
-    } else {
-      await db.ledgerAccount.create({
-        data: {
-          id: crypto.randomUUID(),
-          ...account,
-          status,
-          createdAt: now,
-          updatedAt: now,
-        },
-      });
     }
-  }
 
-  for (const proof of registry) {
-    const where = { kind_subjectKey: { kind: proof.kind, subjectKey: proof.subjectKey } };
-    const existing = await db.financialPostingGuardRevision.findUnique({ where });
-    if (existing) {
-      if (existing.revision !== proof.revision) {
-        throw new Error("Registry revision mismatch; explicit migration/review required: " + proof.kind + ":" + proof.subjectKey);
-      }
-      if (activate && existing.status !== "ACTIVE") {
-        await db.financialPostingGuardRevision.update({
-          where: { id: existing.id },
-          data: { status: "ACTIVE", updatedAt: now },
+    for (const proof of registry) {
+      const where = { kind_subjectKey: { kind: proof.kind, subjectKey: proof.subjectKey } };
+      const existing = await tx.financialPostingGuardRevision.findUnique({ where });
+      if (existing) {
+        if (existing.revision !== proof.revision) {
+          throw new Error("Registry revision mismatch; explicit migration/review required: " + proof.kind + ":" + proof.subjectKey);
+        }
+        if (activate && existing.status !== "ACTIVE") {
+          await tx.financialPostingGuardRevision.update({
+            where: { id: existing.id },
+            data: { status: "ACTIVE", updatedAt: now },
+          });
+        }
+      } else {
+        await tx.financialPostingGuardRevision.create({
+          data: {
+            id: crypto.randomUUID(),
+            ...proof,
+            status,
+            updatedAt: now,
+          },
         });
       }
-    } else {
-      await db.financialPostingGuardRevision.create({
-        data: {
-          id: crypto.randomUUID(),
-          ...proof,
-          status,
-          updatedAt: now,
-        },
-      });
     }
-  }
 
-  process.stdout.write(
-    JSON.stringify({
+    return {
       accounts: accounts.length,
       registryProofs: registry.length,
       status,
@@ -118,8 +120,10 @@ async function main() {
       moneyMovement: false,
       allocationsEnabled: false,
       providerCalls: false,
-    }, null, 2) + "\n",
-  );
+    };
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+
+  process.stdout.write(JSON.stringify(summary, null, 2) + "\n");
 }
 
 main().catch((error) => {

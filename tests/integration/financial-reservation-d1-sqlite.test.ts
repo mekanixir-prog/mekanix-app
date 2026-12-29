@@ -146,6 +146,26 @@ function makeDatabase(options: { beforeBatch?: () => void } = {}) {
       "createdAt" TEXT NOT NULL,
       "updatedAt" TEXT NOT NULL
     );
+    CREATE TABLE "FinancialPostingTask" (
+      "id" TEXT PRIMARY KEY NOT NULL,
+      "sourceEventKey" TEXT NOT NULL UNIQUE,
+      "sourceType" TEXT NOT NULL,
+      "sourceId" TEXT NOT NULL,
+      "eventType" TEXT NOT NULL,
+      "billingCaseId" TEXT NOT NULL,
+      "invoiceId" TEXT,
+      "amountIrr" INTEGER NOT NULL,
+      "state" TEXT NOT NULL DEFAULT 'PENDING',
+      "attemptCount" INTEGER NOT NULL DEFAULT 0,
+      "nextAttemptAt" TEXT NOT NULL,
+      "leaseToken" TEXT,
+      "leaseUntil" TEXT,
+      "postedJournalId" TEXT,
+      "lastError" TEXT,
+      "createdAt" TEXT NOT NULL,
+      "updatedAt" TEXT NOT NULL,
+      UNIQUE ("sourceType", "sourceId", "eventType")
+    );
   `);
   sqlite.prepare('INSERT INTO "BillingCase" VALUES (?,?,?,?)').run(
     "billing-case-1", "customer-1", "invoice-1", "2026-12-27T08:00:00.000Z",

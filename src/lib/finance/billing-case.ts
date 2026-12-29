@@ -92,6 +92,17 @@ export async function createInvoiceAndLinkBillingCaseAtomically(
     trackingOriginId: string | null;
   },
 ): Promise<void> {
+  const invoiceTotal = new Prisma.Decimal(invoice.total);
+  if (
+    !invoiceTotal.isInteger() ||
+    !invoiceTotal.isPositive() ||
+    invoiceTotal.greaterThan(Number.MAX_SAFE_INTEGER)
+  ) {
+    throw new BillingCaseConflictError("Invoice total must be a positive safe integer in IRR");
+  }
+  const invoiceAmountIrr = BigInt(invoiceTotal.toFixed(0));
+  const issuedTaskKey = "mekanix:invoice-issued:" + invoice.id + ":v1";
+  const grossSettlementTaskKey = "mekanix:invoice-gross-settled:" + invoice.id + ":v1";
   const d1 = await (await import("@/lib/idempotency")).getD1Binding();
   if (d1) {
     const now = new Date().toISOString();
@@ -149,6 +160,22 @@ export async function createInvoiceAndLinkBillingCaseAtomically(
         ' AND EXISTS (SELECT 1 FROM "Invoice" i WHERE i."id" = ? AND i."jobId" = ?)'
       ).bind(invoice.id, now, invoice.jobId, invoice.id, invoice.id, invoice.jobId),
       assertOneChange(),
+      d1.prepare(
+        'INSERT INTO "FinancialPostingTask" ("id", "sourceEventKey", "sourceType", "sourceId", "eventType", "billingCaseId", "invoiceId", "amountIrr", "state", "attemptCount", "nextAttemptAt", "createdAt", "updatedAt")' +
+        ' SELECT ?, ?, \'Invoice\', i."id", \'INVOICE_ISSUED_GROSS\', bc."id", i."id", ?, \'PENDING\', 0, ?, ?, ?' +
+        ' FROM "Invoice" i JOIN "BillingCase" bc ON bc."invoiceId" = i."id"' +
+        ' WHERE i."id" = ? AND bc."jobId" = ?' +
+        ' ON CONFLICT("sourceEventKey") DO UPDATE SET "updatedAt" = excluded."updatedAt"'
+      ).bind(crypto.randomUUID(), issuedTaskKey, invoiceAmountIrr.toString(), now, now, now, invoice.id, invoice.jobId),
+      assertOneChange(),
+      d1.prepare(
+        'INSERT INTO "FinancialPostingTask" ("id", "sourceEventKey", "sourceType", "sourceId", "eventType", "billingCaseId", "invoiceId", "amountIrr", "state", "attemptCount", "nextAttemptAt", "createdAt", "updatedAt")' +
+        ' SELECT ?, ?, \'Invoice\', i."id", \'INVOICE_GROSS_SETTLED\', bc."id", i."id", ?, \'PENDING\', 0, ?, ?, ?' +
+        ' FROM "Invoice" i JOIN "BillingCase" bc ON bc."invoiceId" = i."id"' +
+        ' WHERE i."id" = ? AND bc."jobId" = ?' +
+        ' ON CONFLICT("sourceEventKey") DO UPDATE SET "updatedAt" = excluded."updatedAt"'
+      ).bind(crypto.randomUUID(), grossSettlementTaskKey, invoiceAmountIrr.toString(), now, now, now, invoice.id, invoice.jobId),
+      assertOneChange(),
     ];
 
     try {
@@ -201,7 +228,7 @@ export async function createInvoiceAndLinkBillingCaseAtomically(
     }
 
     await tx.invoice.create({ data: invoice });
-    await tx.billingCase.upsert({
+    const billingCase = await tx.billingCase.upsert({
       where: { jobId: invoice.jobId },
       create: {
         jobId: invoice.jobId,
@@ -210,6 +237,37 @@ export async function createInvoiceAndLinkBillingCaseAtomically(
         status: "INVOICED",
       },
       update: { invoiceId: invoice.id, status: "INVOICED" },
+    });
+    const now = new Date();
+    await tx.financialPostingTask.upsert({
+      where: { sourceEventKey: issuedTaskKey },
+      create: {
+        sourceEventKey: issuedTaskKey,
+        sourceType: "Invoice",
+        sourceId: invoice.id,
+        eventType: "INVOICE_ISSUED_GROSS",
+        billingCaseId: billingCase.id,
+        invoiceId: invoice.id,
+        amountIrr: invoiceAmountIrr,
+        state: "PENDING",
+        nextAttemptAt: now,
+      },
+      update: { updatedAt: now },
+    });
+    await tx.financialPostingTask.upsert({
+      where: { sourceEventKey: grossSettlementTaskKey },
+      create: {
+        sourceEventKey: grossSettlementTaskKey,
+        sourceType: "Invoice",
+        sourceId: invoice.id,
+        eventType: "INVOICE_GROSS_SETTLED",
+        billingCaseId: billingCase.id,
+        invoiceId: invoice.id,
+        amountIrr: invoiceAmountIrr,
+        state: "PENDING",
+        nextAttemptAt: now,
+      },
+      update: { updatedAt: now },
     });
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 }

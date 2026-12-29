@@ -7,19 +7,40 @@ import {
 const verifiedAt = new Date("2026-12-27T09:00:00.000Z");
 
 function receipt(overrides: Record<string, unknown> = {}) {
-  return {
+  const value = {
     id: "receipt-1",
+    paymentAttemptId: "attempt-" + String(overrides.id ?? "receipt-1"),
     purpose: "INVOICE_PAYMENT",
     invoiceId: "invoice-1",
     billingCaseId: "billing-case-1",
     customerId: "customer-1",
     provider: "ZARINPAL",
     providerReceiptId: "provider-ref-1",
+    sourceEventKey: "zarinpal:" + String(overrides.providerReceiptId ?? "provider-ref-1"),
     amountIrr: BigInt(25000),
     currency: "IRR",
     verificationEvidenceHash: "sha256:" + "a".repeat(64),
     verifiedAt,
     ...overrides,
+  };
+  return {
+    ...value,
+    paymentAttempt: {
+      id: "attempt-" + String(value.id),
+      status: "VERIFIED",
+      orderId: "order-" + String(value.id),
+      payerUserId: "user-1",
+      provider: value.provider,
+      purpose: value.purpose,
+      billingCaseId: value.billingCaseId,
+      invoiceId: value.invoiceId,
+      providerReferenceId: value.providerReceiptId,
+      amountIrr: value.amountIrr,
+      currency: value.currency,
+      financialUnitStatus: "VERIFIED_IRR",
+      verificationEvidenceHash: value.verificationEvidenceHash,
+      verifiedAt,
+    },
   };
 }
 
@@ -49,6 +70,7 @@ function invoice(overrides: Record<string, unknown> = {}) {
       id: "billing-case-1",
       invoiceId: "invoice-1",
       customerId: "customer-1",
+      customer: { userId: "user-1" },
       customerAdvances: [advance],
     },
     paymentReceipts: [paymentReceipt],
@@ -126,9 +148,85 @@ describe("getInvoiceAmountDueSnapshot", () => {
     });
   });
 
+  it("subtracts only provider-confirmed advance refunds with immutable evidence", async () => {
+    const source = invoice() as any;
+    source.invoicePaymentApplications = [];
+    source.paymentReceipts = [];
+    source.billingCase.customerAdvances[0].refunds = [{
+      id: "advance-refund-1",
+      advanceId: "advance-1",
+      amountIrr: BigInt(5000),
+      provider: "ZARINPAL",
+      providerRefundId: "refund-provider-1",
+      idempotencyKey: "refund-idempotency-1",
+      confirmationEvidenceHash: "sha256:" + "b".repeat(64),
+      confirmedAt: verifiedAt,
+    }];
+
+    await expect(getInvoiceAmountDueSnapshot(dbWith(source) as never, "invoice-1")).resolves.toMatchObject({
+      amountDueIrr: 100_000,
+      unappliedAdvanceIrr: 25_000,
+    });
+  });
+
+  it("rejects an advance refund without provider confirmation evidence", async () => {
+    const source = invoice() as any;
+    source.invoicePaymentApplications = [];
+    source.paymentReceipts = [];
+    source.billingCase.customerAdvances[0].refunds = [{
+      id: "advance-refund-invalid",
+      advanceId: "advance-1",
+      amountIrr: BigInt(5000),
+      provider: "ZARINPAL",
+      providerRefundId: "",
+      idempotencyKey: "refund-idempotency-invalid",
+      confirmationEvidenceHash: "sha256:" + "b".repeat(64),
+      confirmedAt: verifiedAt,
+    }];
+
+    await expect(getInvoiceAmountDueSnapshot(dbWith(source) as never, "invoice-1"))
+      .rejects.toMatchObject({ code: "FINANCIAL_EVIDENCE_MISMATCH" });
+  });
+
   it("rejects an advance owned by another BillingCase", async () => {
     const source = invoice() as any;
     source.billingCase.customerAdvances[0].billingCaseId = "billing-case-other";
+
+    await expect(getInvoiceAmountDueSnapshot(dbWith(source) as never, "invoice-1"))
+      .rejects.toMatchObject({ code: "FINANCIAL_EVIDENCE_MISMATCH" });
+  });
+
+  it("rejects receipt evidence without a matching server-verified payment attempt", async () => {
+    const source = invoice() as any;
+    source.paymentReceipts[0].paymentAttempt = null;
+    source.invoicePaymentApplications[0].receipt.paymentAttempt = null;
+
+    await expect(getInvoiceAmountDueSnapshot(dbWith(source) as never, "invoice-1"))
+      .rejects.toMatchObject({ code: "FINANCIAL_EVIDENCE_MISMATCH" });
+  });
+
+  it("rejects a verified attempt paid by a user other than the BillingCase owner", async () => {
+    const source = invoice() as any;
+    source.paymentReceipts[0].paymentAttempt.payerUserId = "other-user";
+    source.invoicePaymentApplications[0].receipt.paymentAttempt.payerUserId = "other-user";
+
+    await expect(getInvoiceAmountDueSnapshot(dbWith(source) as never, "invoice-1"))
+      .rejects.toMatchObject({ code: "FINANCIAL_EVIDENCE_MISMATCH" });
+  });
+
+  it("rejects a receipt whose immutable source key or attempt link differs", async () => {
+    const source = invoice() as any;
+    source.paymentReceipts[0].sourceEventKey = "zarinpal:other-reference";
+    source.invoicePaymentApplications[0].receipt.sourceEventKey = "zarinpal:other-reference";
+
+    await expect(getInvoiceAmountDueSnapshot(dbWith(source) as never, "invoice-1"))
+      .rejects.toMatchObject({ code: "FINANCIAL_EVIDENCE_MISMATCH" });
+  });
+
+  it("rejects a payment attempt whose provider reference or amount differs from the receipt", async () => {
+    const source = invoice() as any;
+    source.paymentReceipts[0].paymentAttempt.providerReferenceId = "different-provider-ref";
+    source.invoicePaymentApplications[0].receipt.paymentAttempt.providerReferenceId = "different-provider-ref";
 
     await expect(getInvoiceAmountDueSnapshot(dbWith(source) as never, "invoice-1"))
       .rejects.toMatchObject({ code: "FINANCIAL_EVIDENCE_MISMATCH" });
@@ -161,6 +259,7 @@ describe("getInvoiceAmountDueSnapshot", () => {
     const source = invoice() as any;
     source.invoicePaymentApplications[0].amountIrr = BigInt(100001);
     source.paymentReceipts[0].amountIrr = BigInt(100001);
+    source.paymentReceipts[0].paymentAttempt.amountIrr = BigInt(100001);
 
     await expect(getInvoiceAmountDueSnapshot(dbWith(source) as never, "invoice-1"))
       .rejects.toMatchObject({ code: "INVOICE_ALREADY_OVERPAID" });

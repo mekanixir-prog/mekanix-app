@@ -1,5 +1,7 @@
 DROP TRIGGER IF EXISTS "LedgerOutboxEvent_production_failure_probe";
 DROP TABLE IF EXISTS "PostingProductionFailureProbe";
+DROP TABLE IF EXISTS "FinancialPostingTask";
+DROP TABLE IF EXISTS "FinancialOutboxConsumerReceipt";
 DROP TABLE IF EXISTS "LedgerOutboxEvent";
 DROP TABLE IF EXISTS "LedgerJournalLine";
 DROP TABLE IF EXISTS "LedgerJournal";

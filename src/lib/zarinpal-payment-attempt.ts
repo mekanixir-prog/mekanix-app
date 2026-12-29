@@ -29,15 +29,24 @@ async function ensureVerifiedReceiptClassification(
   receipt: any,
   providerReferenceId: string,
   amountIrr: number,
+  verificationEvidenceHash: string,
   createdAt: Date,
 ): Promise<void> {
+  const expectedVerifiedAt = attempt.verifiedAt ?? createdAt;
   if (
+    receipt.paymentAttemptId !== attempt.id ||
+    receipt.purpose !== attempt.purpose ||
     receipt.provider !== "ZARINPAL" ||
     receipt.providerReceiptId !== providerReferenceId ||
+    receipt.sourceEventKey !== "zarinpal:" + providerReferenceId ||
+    receipt.verificationEvidenceHash !== verificationEvidenceHash ||
     Number(receipt.amountIrr) !== amountIrr ||
     receipt.currency !== "IRR" ||
     receipt.customerId !== attempt.billingCase.customerId ||
-    receipt.billingCaseId !== attempt.billingCaseId
+    receipt.billingCaseId !== attempt.billingCaseId ||
+    receipt.invoiceId !== attempt.invoiceId ||
+    !(receipt.verifiedAt instanceof Date) ||
+    receipt.verifiedAt.getTime() !== expectedVerifiedAt.getTime()
   ) {
     throw new Error("Verified receipt classification identity does not match its source attempt");
   }
@@ -67,7 +76,11 @@ async function ensureVerifiedReceiptClassification(
   }
 
   if (attempt.purpose === "INVOICE_PAYMENT") {
-    if (!attempt.invoiceId || receipt.invoiceId !== attempt.invoiceId) {
+    if (
+      !attempt.invoiceId ||
+      attempt.billingCase.invoiceId !== attempt.invoiceId ||
+      receipt.invoiceId !== attempt.invoiceId
+    ) {
       throw new Error("An invoice-payment receipt must reference the invoice in its BillingCase");
     }
     const idempotencyKey = `zarinpal:${providerReferenceId}:invoice-payment:v1`;
@@ -146,14 +159,22 @@ export async function recordZarinpalVerifiedReceiptAtomically(
 
     const assertReceipt = d1.prepare(
       'SELECT CASE WHEN EXISTS (' +
-      'SELECT 1 FROM "PaymentAttempt" a JOIN "PaymentReceipt" r ON r."paymentAttemptId" = a."id" ' +
+      'SELECT 1 FROM "PaymentAttempt" a JOIN "BillingCase" bc ON bc."id" = a."billingCaseId" ' +
+      'JOIN "Customer" c ON c."id" = bc."customerId" ' +
+      'JOIN "PaymentReceipt" r ON r."paymentAttemptId" = a."id" ' +
       'WHERE a."orderId" = ? AND a."provider" = \'ZARINPAL\' AND a."providerAuthority" = ? AND a."status" = \'VERIFIED\' ' +
       'AND a."providerReferenceId" = ? AND a."amountIrr" = ? AND r."provider" = \'ZARINPAL\' AND r."providerReceiptId" = ? ' +
-      'AND r."amountIrr" = a."amountIrr" AND r."currency" = \'IRR\' AND r."verificationEvidenceHash" = ?' +
+      'AND r."paymentAttemptId" = a."id" AND r."purpose" = a."purpose" AND r."invoiceId" IS a."invoiceId" ' +
+      'AND r."billingCaseId" = a."billingCaseId" AND r."customerId" = bc."customerId" ' +
+      'AND a."payerUserId" = c."userId" ' +
+      'AND (a."purpose" <> \'INVOICE_PAYMENT\' OR bc."invoiceId" = a."invoiceId") ' +
+      'AND r."sourceEventKey" = \'zarinpal:\' || r."providerReceiptId" ' +
+      'AND r."amountIrr" = a."amountIrr" AND r."currency" = \'IRR\' AND r."verificationEvidenceHash" = ? ' +
+      'AND a."verificationEvidenceHash" = ? AND r."verifiedAt" = a."verifiedAt"' +
       ') THEN 1 ELSE json_extract(\'not-json\', \'$\') END'
     ).bind(
       input.orderId, input.authority, input.providerReferenceId, input.amountIrr,
-      input.providerReferenceId, input.verificationEvidenceHash,
+      input.providerReferenceId, input.verificationEvidenceHash, input.verificationEvidenceHash,
     );
 
     const invoiceApplicationKey = `zarinpal:${input.providerReferenceId}:invoice-payment:v1`;
@@ -171,6 +192,7 @@ export async function recordZarinpalVerifiedReceiptAtomically(
       'JOIN "PaymentAttempt" a ON a."id" = r."paymentAttemptId" ' +
       'WHERE a."orderId" = ? AND a."purpose" = \'INVOICE_PAYMENT\' AND r."purpose" = \'INVOICE_PAYMENT\' ' +
       'AND r."invoiceId" IS NOT NULL AND r."invoiceId" = a."invoiceId" ' +
+      'AND EXISTS (SELECT 1 FROM "BillingCase" bc WHERE bc."id" = a."billingCaseId" AND bc."invoiceId" = a."invoiceId") ' +
       'ON CONFLICT("idempotencyKey") DO NOTHING'
     ).bind(crypto.randomUUID(), invoiceApplicationKey, now, input.orderId);
     const assertClassification = d1.prepare(
@@ -179,16 +201,43 @@ export async function recordZarinpalVerifiedReceiptAtomically(
       'WHERE a."orderId" = ? AND (' +
       '(a."purpose" = \'CUSTOMER_ADVANCE\' AND a."invoiceId" IS NULL AND r."invoiceId" IS NULL AND r."purpose" = \'CUSTOMER_ADVANCE\' AND EXISTS (' +
       'SELECT 1 FROM "CustomerAdvance" ca WHERE ca."receiptId" = r."id" AND ca."customerId" = r."customerId" AND ca."billingCaseId" = r."billingCaseId")) ' +
-      'OR (a."purpose" = \'INVOICE_PAYMENT\' AND r."purpose" = \'INVOICE_PAYMENT\' AND r."invoiceId" IS NOT NULL AND r."invoiceId" = a."invoiceId" AND EXISTS (' +
+      'OR (a."purpose" = \'INVOICE_PAYMENT\' AND r."purpose" = \'INVOICE_PAYMENT\' AND r."invoiceId" IS NOT NULL AND r."invoiceId" = a."invoiceId" ' +
+      'AND EXISTS (SELECT 1 FROM "BillingCase" bc WHERE bc."id" = a."billingCaseId" AND bc."invoiceId" = a."invoiceId") AND EXISTS (' +
       'SELECT 1 FROM "InvoicePaymentApplication" ipa WHERE ipa."receiptId" = r."id" AND ipa."invoiceId" = r."invoiceId" ' +
       'AND ipa."amountIrr" = r."amountIrr" AND ipa."idempotencyKey" = ?)))' +
       ') THEN 1 ELSE json_extract(\'not-json\', \'$\') END'
     ).bind(input.orderId, invoiceApplicationKey);
 
+    const insertPostingTask = d1.prepare(
+      'INSERT INTO "FinancialPostingTask" ("id", "sourceEventKey", "sourceType", "sourceId", "eventType", "billingCaseId", "invoiceId", "amountIrr", "state", "attemptCount", "nextAttemptAt", "createdAt", "updatedAt") ' +
+      'SELECT ?, \'mekanix:verified-receipt:\' || r."id" || \':v1\', \'PaymentReceipt\', r."id", ' +
+      'CASE WHEN r."purpose" = \'INVOICE_PAYMENT\' THEN \'ZARINPAL_INVOICE_RECEIPT\' ELSE \'ZARINPAL_CUSTOMER_ADVANCE_RECEIPT\' END, ' +
+      'r."billingCaseId", r."invoiceId", r."amountIrr", \'PENDING\', 0, ?, ?, ? ' +
+      'FROM "PaymentReceipt" r JOIN "PaymentAttempt" a ON a."id" = r."paymentAttemptId" ' +
+      'WHERE a."orderId" = ? AND a."provider" = \'ZARINPAL\' AND a."status" = \'VERIFIED\' ' +
+      'AND a."providerAuthority" = ? AND a."providerReferenceId" = ? AND a."amountIrr" = ? ' +
+      'ON CONFLICT("sourceEventKey") DO UPDATE SET "updatedAt" = excluded."updatedAt"'
+    ).bind(
+      crypto.randomUUID(), now, now, now, input.orderId, input.authority,
+      input.providerReferenceId, input.amountIrr,
+    );
+    const assertPostingTask = d1.prepare(
+      'SELECT CASE WHEN EXISTS (' +
+      'SELECT 1 FROM "FinancialPostingTask" t JOIN "PaymentReceipt" r ON t."sourceId" = r."id" ' +
+      'JOIN "PaymentAttempt" a ON a."id" = r."paymentAttemptId" ' +
+      'WHERE a."orderId" = ? AND a."providerAuthority" = ? AND a."providerReferenceId" = ? ' +
+      'AND t."sourceEventKey" = \'mekanix:verified-receipt:\' || r."id" || \':v1\' ' +
+      'AND t."sourceType" = \'PaymentReceipt\' AND t."sourceId" = r."id" ' +
+      'AND t."eventType" = CASE WHEN r."purpose" = \'INVOICE_PAYMENT\' THEN \'ZARINPAL_INVOICE_RECEIPT\' ELSE \'ZARINPAL_CUSTOMER_ADVANCE_RECEIPT\' END ' +
+      'AND t."billingCaseId" = r."billingCaseId" AND t."invoiceId" IS r."invoiceId" ' +
+      'AND t."amountIrr" = r."amountIrr") THEN 1 ELSE json_extract(\'not-json\', \'$\') END'
+    ).bind(input.orderId, input.authority, input.providerReferenceId);
+
     const batchResults = await d1.batch([
       lockBillingCase, assertBillingCaseLock,
       updateAttempt, insertReceipt, assertReceipt,
       insertCustomerAdvance, insertInvoicePaymentApplication, assertClassification,
+      insertPostingTask, assertPostingTask,
     ]);
     const receiptInsertChanges = batchResults[3]?.meta?.changes;
     if (typeof receiptInsertChanges !== "number") {
@@ -204,7 +253,12 @@ export async function recordZarinpalVerifiedReceiptAtomically(
   return db.$transaction(async (tx) => {
     const attempt = await tx.paymentAttempt.findUnique({
       where: { orderId: input.orderId },
-      include: { billingCase: { select: { customerId: true, invoiceId: true } }, receipt: true },
+      include: {
+        billingCase: {
+          select: { customerId: true, invoiceId: true, customer: { select: { userId: true } } },
+        },
+        receipt: true,
+      },
     });
     if (
       !attempt ||
@@ -212,7 +266,9 @@ export async function recordZarinpalVerifiedReceiptAtomically(
       attempt.providerAuthority !== input.authority ||
       Number(attempt.amountIrr) !== input.amountIrr ||
       attempt.currency !== "IRR" ||
-      attempt.financialUnitStatus !== "VERIFIED_IRR"
+      attempt.financialUnitStatus !== "VERIFIED_IRR" ||
+      attempt.payerUserId !== attempt.billingCase.customer.userId ||
+      (attempt.status === "VERIFIED" && attempt.verificationEvidenceHash !== input.verificationEvidenceHash)
     ) {
       throw new Error("Persisted payment attempt does not match verified Zarinpal response");
     }
@@ -239,7 +295,26 @@ export async function recordZarinpalVerifiedReceiptAtomically(
       ) {
         throw new Error("Duplicate Zarinpal callback conflicts with the recorded receipt");
       }
-      await ensureVerifiedReceiptClassification(tx, attempt, existing, input.providerReferenceId, input.amountIrr, input.verifiedAt);
+      await ensureVerifiedReceiptClassification(tx, attempt, existing, input.providerReferenceId, input.amountIrr, input.verificationEvidenceHash, input.verifiedAt);
+      const eventType = attempt.purpose === "INVOICE_PAYMENT"
+        ? "ZARINPAL_INVOICE_RECEIPT"
+        : "ZARINPAL_CUSTOMER_ADVANCE_RECEIPT";
+      const sourceEventKey = "mekanix:verified-receipt:" + existing.id + ":v1";
+      await tx.financialPostingTask.upsert({
+        where: { sourceEventKey },
+        create: {
+          sourceEventKey,
+          sourceType: "PaymentReceipt",
+          sourceId: existing.id,
+          eventType,
+          billingCaseId: attempt.billingCaseId,
+          invoiceId: attempt.invoiceId,
+          amountIrr: BigInt(input.amountIrr),
+          state: "PENDING",
+          nextAttemptAt: input.verifiedAt,
+        },
+        update: { updatedAt: input.verifiedAt },
+      });
       return { receiptId: existing.id, alreadyRecorded: true };
     }
 
@@ -282,7 +357,26 @@ export async function recordZarinpalVerifiedReceiptAtomically(
         verifiedAt: input.verifiedAt,
       },
     });
-    await ensureVerifiedReceiptClassification(tx, attempt, receipt, input.providerReferenceId, input.amountIrr, input.verifiedAt);
+    await ensureVerifiedReceiptClassification(tx, attempt, receipt, input.providerReferenceId, input.amountIrr, input.verificationEvidenceHash, input.verifiedAt);
+    const eventType = attempt.purpose === "INVOICE_PAYMENT"
+      ? "ZARINPAL_INVOICE_RECEIPT"
+      : "ZARINPAL_CUSTOMER_ADVANCE_RECEIPT";
+    const sourceEventKey = "mekanix:verified-receipt:" + receipt.id + ":v1";
+    await tx.financialPostingTask.upsert({
+      where: { sourceEventKey },
+      create: {
+        sourceEventKey,
+        sourceType: "PaymentReceipt",
+        sourceId: receipt.id,
+        eventType,
+        billingCaseId: attempt.billingCaseId,
+        invoiceId: attempt.invoiceId,
+        amountIrr: BigInt(input.amountIrr),
+        state: "PENDING",
+        nextAttemptAt: input.verifiedAt,
+      },
+      update: { updatedAt: input.verifiedAt },
+    });
     return { receiptId: receipt.id, alreadyRecorded: false };
   }, { isolationLevel: "Serializable" });
 }
