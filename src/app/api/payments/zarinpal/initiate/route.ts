@@ -68,10 +68,19 @@ export async function POST(req: Request) {
   // A payment attempt may be reserved only after the immutable invoice gross
   // receivable has a committed journal. This prevents a verified receipt from
   // preceding its invoice recognition entry.
-  const invoiceIssuanceJournal = await db.ledgerJournal.findUnique({
-    where: { sourceEventKey: "mekanix:invoice-issued:" + invoice.id + ":v1" },
-    select: { id: true, status: true, eventType: true, sourceId: true },
-  });
+  let invoiceIssuanceJournal = null;
+  try {
+    invoiceIssuanceJournal = await db.ledgerJournal.findUnique({
+      where: { sourceEventKey: "mekanix:invoice-issued:" + invoice.id + ":v1" },
+      select: { id: true, status: true, eventType: true, sourceId: true },
+    });
+  } catch {
+    // Missing migration/table or transient database failure is fail-closed.
+    return json({
+      error: "دفتر کل برای تأیید سند صدور فاکتور در دسترس نیست؛ پرداخت مسدود است",
+      code: "INVOICE_LEDGER_POSTING_PENDING",
+    }, 503);
+  }
   if (
     !invoiceIssuanceJournal ||
     invoiceIssuanceJournal.status !== "POSTED" ||
