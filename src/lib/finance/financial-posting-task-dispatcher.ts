@@ -155,6 +155,7 @@ async function deferNotReady(
   db: PrismaClient,
   task: TaskRecord,
   now: Date,
+  reason = "INVOICE_GROSS_SETTLEMENT_NOT_READY",
 ): Promise<TaskOutcome> {
   const updated = await updateLeasedTask(db, task, {
     state: "PENDING",
@@ -162,7 +163,7 @@ async function deferNotReady(
     nextAttemptAt: new Date(now.getTime() + NOT_READY_DELAY_MS),
     leaseToken: null,
     leaseUntil: null,
-    lastError: "INVOICE_GROSS_SETTLEMENT_NOT_READY",
+    lastError: reason.slice(0, 120),
   });
   return updated ? "waiting" : "lease_lost";
 }
@@ -213,7 +214,7 @@ async function processTask(
       (result.code === "INVOICE_ISSUANCE_POSTING_PENDING" ||
         result.code === "INVOICE_SOURCE_POSTINGS_PENDING")
     ) {
-      return deferNotReady(db, task, now);
+      return deferNotReady(db, task, now, result.code);
     }
     return recordFailure(db, task, now, result.code);
   }
