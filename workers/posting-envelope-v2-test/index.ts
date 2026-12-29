@@ -342,6 +342,61 @@ export default {
       });
     }
 
+    if (url.pathname === "/test-financial-posting-task-guards" && request.method === "POST") {
+      const taskId = crypto.randomUUID();
+      const sourceId = "invoice-task-guard-" + taskId;
+      const sourceEventKey = "mekanix:invoice-issued:" + sourceId + ":v1";
+      const now = new Date().toISOString();
+      await env.DB.prepare(
+        'INSERT INTO "FinancialPostingTask" ("id","sourceEventKey","sourceType","sourceId","eventType","billingCaseId","invoiceId","amountIrr","state","attemptCount","nextAttemptAt","createdAt","updatedAt") ' +
+        'VALUES (?, ?, \'Invoice\', ?, \'INVOICE_ISSUED_GROSS\', ?, ?, 12345, \'PENDING\', 0, ?, ?, ?)'
+      ).bind(taskId, sourceEventKey, sourceId, "billing-case-d1-task-guard", sourceId, now, now, now).run();
+
+      let identityImmutable = false;
+      try {
+        await env.DB.prepare(
+          'UPDATE "FinancialPostingTask" SET "amountIrr"=12346 WHERE "id"=?'
+        ).bind(taskId).run();
+      } catch {
+        identityImmutable = true;
+      }
+
+      let deleteImmutable = false;
+      try {
+        await env.DB.prepare(
+          'DELETE FROM "FinancialPostingTask" WHERE "id"=?'
+        ).bind(taskId).run();
+      } catch {
+        deleteImmutable = true;
+      }
+
+      await env.DB.prepare(
+        'UPDATE "FinancialPostingTask" SET "state"=\'LEASED\',"leaseToken"=?,"leaseUntil"=?,"updatedAt"=? WHERE "id"=?'
+      ).bind("test-lease-" + taskId, new Date(Date.now() + 60_000).toISOString(), now, taskId).run();
+
+      const persisted = await env.DB.prepare(
+        'SELECT "sourceEventKey","amountIrr","state","leaseToken" FROM "FinancialPostingTask" WHERE "id"=?'
+      ).bind(taskId).first<{
+        sourceEventKey: string;
+        amountIrr: number;
+        state: string;
+        leaseToken: string | null;
+      }>();
+
+      if (
+        !identityImmutable ||
+        !deleteImmutable ||
+        !persisted ||
+        persisted.sourceEventKey !== sourceEventKey ||
+        Number(persisted.amountIrr) !== 12345 ||
+        persisted.state !== "LEASED" ||
+        !persisted.leaseToken
+      ) {
+        return json({ error: "FINANCIAL_POSTING_TASK_D1_GUARD_INVARIANT_FAILED" }, 500);
+      }
+      return json({ ok: true, identityImmutable, deleteImmutable, mutableLeaseAllowed: true, state: persisted.state });
+    }
+
     if (url.pathname === "/seed-incomplete" && request.method === "POST") {
       let body: RequestBody;
       try {
