@@ -53,7 +53,7 @@ function expectedTaskIdentity(task: TaskRecord): boolean {
     !task.sourceEventKey ||
     !task.sourceId ||
     !task.billingCaseId ||
-    task.amountIrr <= 0n ||
+    task.amountIrr <= BigInt(0) ||
     !Number.isSafeInteger(task.attemptCount) ||
     task.attemptCount < 1
   ) return false;
@@ -122,7 +122,7 @@ async function claimOne(
 async function updateLeasedTask(
   db: PrismaClient,
   task: TaskRecord,
-  data: Prisma.FinancialPostingTaskUpdateManyMutationInput,
+  data: Prisma.FinancialPostingTaskUncheckedUpdateManyInput,
 ): Promise<boolean> {
   if (!task.leaseToken) return false;
   const result = await db.financialPostingTask.updateMany({
