@@ -133,15 +133,15 @@ function invoiceFinancialSnapshot(invoice: any): {
       invoiceId: invoice.id,
       invoiceCode: invoice.code,
       jobId: invoice.jobId,
-      billingCaseId: invoice.billingCase.id,
-      customerId: invoice.billingCase.customerId,
+      billingCaseId: billingCase.id,
+      customerId: billingCase.customerId,
       currency: invoice.currency,
       financialUnitStatus: invoice.financialUnitStatus,
       ...componentValues,
       taxRate: String(invoice.taxRate),
       pricingVersion: invoice.pricingVersion,
       commercialPolicyVersion: invoice.commercialPolicyVersion ?? null,
-      commercialPolicySnapshot,
+      commercialPolicySnapshot: policySnapshot,
       createdAt: invoice.createdAt instanceof Date ? invoice.createdAt.toISOString() : String(invoice.createdAt),
     },
   };
@@ -363,15 +363,16 @@ async function loadInvoiceFinancialSource(db: PrismaClient, invoiceId: string) {
     where: { id: invoiceId },
     include: { billingCase: true },
   });
+  const billingCase = invoice?.billingCase;
   const financial = invoiceFinancialSnapshot(invoice);
-  if (!invoice || !financial || !["SENT", "APPROVED", "OVERDUE", "PAID"].includes(invoice.status)) return null;
-  return { invoice, financial };
+  if (!invoice || !billingCase || !financial || !["SENT", "APPROVED", "OVERDUE", "PAID"].includes(invoice.status)) return null;
+  return { invoice, billingCase, financial };
 }
 
 async function buildInvoiceIssuedSource(db: PrismaClient, invoiceId: string) {
   const loaded = await loadInvoiceFinancialSource(db, invoiceId);
   if (!loaded) return null;
-  const { invoice, financial } = loaded;
+  const { invoice, billingCase, financial } = loaded;
   const snapshot = {
     kind: "INVOICE_ISSUED_GROSS",
     ...financial.snapshot,
@@ -833,8 +834,8 @@ export async function postInvoiceGrossSettlementToLedger(
   const dueSnapshot = await getInvoiceAmountDueSnapshot(db, invoiceId);
   if (
     dueSnapshot.invoiceId !== invoiceId ||
-    dueSnapshot.billingCaseId !== loaded.invoice.billingCase.id ||
-    dueSnapshot.customerId !== loaded.invoice.billingCase.customerId ||
+    dueSnapshot.billingCaseId !== loaded.billingCase.id ||
+    dueSnapshot.customerId !== loaded.billingCase.customerId ||
     dueSnapshot.grossAmountIrr !== Number(loaded.financial.totalIrr)
   ) return { ok: false, code: "INVOICE_FINANCIAL_SNAPSHOT_INVALID" };
   if (dueSnapshot.amountDueIrr !== 0) return { ok: true, status: "NOT_READY" };
