@@ -44,7 +44,9 @@ BEGIN
     OR OLD."eventType" IS DISTINCT FROM NEW."eventType"
     OR OLD."billingCaseId" IS DISTINCT FROM NEW."billingCaseId"
     OR OLD."invoiceId" IS DISTINCT FROM NEW."invoiceId"
-    OR OLD."amountIrr" IS DISTINCT FROM NEW."amountIrr" THEN
+    OR OLD."amountIrr" IS DISTINCT FROM NEW."amountIrr"
+    OR (OLD."state" = 'POSTED' AND NEW."state" <> 'POSTED')
+    OR (OLD."postedJournalId" IS NOT NULL AND OLD."postedJournalId" IS DISTINCT FROM NEW."postedJournalId") THEN
     RAISE EXCEPTION 'FINANCIAL_POSTING_TASK_IDENTITY_IMMUTABLE';
   END IF;
   RETURN NEW;
