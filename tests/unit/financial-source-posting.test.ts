@@ -103,9 +103,15 @@ function makeDb(overrides: Record<string, unknown> = {}) {
   const db: any = {
     invoice: { findUnique: vi.fn(async () => invoice) },
     ledgerJournal: {
-      findUnique: vi.fn(async ({ where }: any) => where.sourceEventKey === "mekanix:invoice-issued:invoice-1:v1"
-        ? { id: "journal-invoice-issued", status: "POSTED", eventType: "INVOICE_ISSUED_GROSS", sourceId: "invoice-1" }
-        : null),
+      findUnique: vi.fn(async ({ where }: any) => {
+        if (where.sourceEventKey === "mekanix:invoice-issued:invoice-1:v1") {
+          return { id: "journal-invoice-issued", status: "POSTED", eventType: "INVOICE_ISSUED_GROSS", sourceId: "invoice-1" };
+        }
+        if (where.sourceEventKey === "mekanix:verified-receipt:receipt-customer_advance:v1") {
+          return { id: "journal-advance-receipt", status: "POSTED", eventType: "ZARINPAL_CUSTOMER_ADVANCE_RECEIPT", sourceId: "receipt-customer_advance" };
+        }
+        return null;
+      }),
     },
     paymentReceipt: { findUnique: vi.fn(async () => null) },
     advanceApplication: { findUnique: vi.fn(async () => null) },
