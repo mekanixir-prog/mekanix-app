@@ -168,6 +168,16 @@ describe("verified Zarinpal receipt classification", () => {
     expect(tx.invoicePaymentApplication.upsert).not.toHaveBeenCalled();
   });
 
+  it("rejects an invoice-payment attempt whose BillingCase points to a different invoice", async () => {
+    const { db, tx, attempt } = makePrismaDb("INVOICE_PAYMENT", "invoice-1");
+    attempt.billingCase.invoiceId = "invoice-2";
+
+    await expect(recordZarinpalVerifiedReceiptAtomically(db as never, verifiedInput))
+      .rejects.toThrow("An invoice-payment receipt must reference the invoice in its BillingCase");
+    expect(tx.invoicePaymentApplication.upsert).not.toHaveBeenCalled();
+    expect(tx.financialPostingTask.upsert).not.toHaveBeenCalled();
+  });
+
   it("rejects an invoice-payment attempt without its invoice identity", async () => {
     const { db, tx } = makePrismaDb("INVOICE_PAYMENT", null);
 
