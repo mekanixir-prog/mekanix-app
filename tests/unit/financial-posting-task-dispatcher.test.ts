@@ -169,6 +169,29 @@ describe("financial posting task dispatcher", () => {
     expect(getTask().nextAttemptAt.getTime()).toBe(now.getTime() + 15 * 60_000);
   });
 
+  it.each([
+    "INVOICE_ISSUANCE_POSTING_PENDING",
+    "INVOICE_SOURCE_POSTINGS_PENDING",
+  ])("defers gross settlement while prerequisite source journals are pending (%s)", async (code) => {
+    vi.mocked(postInvoiceGrossSettlementToLedger).mockResolvedValue({
+      ok: false,
+      code,
+    });
+    const task = makeTask({
+      sourceEventKey: "mekanix:invoice-gross-settled:invoice-1:v1",
+      eventType: "INVOICE_GROSS_SETTLED",
+    });
+    const { db, getTask } = makeDb({ task });
+
+    const summary = await dispatchFinancialPostingTasks(db, { now, limit: 1 });
+
+    expect(summary.waiting).toBe(1);
+    expect(getTask().state).toBe("PENDING");
+    expect(getTask().attemptCount).toBe(0);
+    expect(getTask().lastError).toBe(code);
+    expect(getTask().nextAttemptAt.getTime()).toBe(now.getTime() + 15 * 60_000);
+  });
+
   it("retries a source builder failure with a bounded delay", async () => {
     vi.mocked(postInvoiceIssuedToLedger).mockResolvedValue({
       ok: false,
