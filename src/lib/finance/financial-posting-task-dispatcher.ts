@@ -54,6 +54,7 @@ function expectedTaskIdentity(task: TaskRecord): boolean {
     !task.sourceId ||
     !task.billingCaseId ||
     task.amountIrr <= BigInt(0) ||
+    task.amountIrr > BigInt(Number.MAX_SAFE_INTEGER) ||
     !Number.isSafeInteger(task.attemptCount) ||
     task.attemptCount < 1
   ) return false;
