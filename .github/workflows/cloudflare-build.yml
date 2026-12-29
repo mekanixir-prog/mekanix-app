@@ -47,6 +47,10 @@ on:
       - 'tests/fixtures/posting-envelope-v2-d1-*.sql'
       - 'workers/posting-envelope-v2-test/**'
       - 'wrangler.posting-envelope-v2-test.toml'
+      - 'workers/financial-ledger-outbox/**'
+      - 'wrangler.financial-ledger-outbox.toml'
+      - 'docs/FINANCIAL_LEDGER_OUTBOX_OPERATIONS.md'
+      - 'tests/unit/financial-ledger-outbox-dispatcher.test.ts'
       - 'tests/types/node-sqlite.d.ts'
       - 'scripts/wallet-release-staging-fixture.sh'
       - 'scripts/test-wallet-release-local-d1.sh'
@@ -143,6 +147,9 @@ jobs:
         run: bash scripts/build-cloudflare.sh
         # build-cloudflare.sh handles: schema engineType swap, next.config.worker swap,
         # db.worker.ts swap, prisma generate, OpenNext build, and trap-based restore.
+
+      - name: Build financial ledger outbox Worker (dry run only)
+        run: bunx wrangler deploy --dry-run --config wrangler.financial-ledger-outbox.toml
 
       - name: Reject private archives and environment files from public assets
         shell: bash
