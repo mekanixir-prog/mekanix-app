@@ -163,7 +163,6 @@ function isVerifiedReceipt(receipt: any): boolean {
     receipt &&
     receipt.provider === "ZARINPAL" &&
     receipt.currency === "IRR" &&
-    receipt.financialUnitStatus === "VERIFIED_IRR" &&
     positiveSafeIrr(receipt.amountIrr) &&
     typeof receipt.providerReceiptId === "string" &&
     receipt.providerReceiptId.trim() &&
