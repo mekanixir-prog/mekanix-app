@@ -15,6 +15,13 @@ CREATE TABLE "FinancialPostingTask" (
   "amountIrr" BIGINT NOT NULL CHECK ("amountIrr" > 0 AND "amountIrr" <= 9007199254740991),
   "state" TEXT NOT NULL DEFAULT 'PENDING' CHECK ("state" IN ('PENDING', 'LEASED', 'POSTED', 'DEAD')),
   "attemptCount" INTEGER NOT NULL DEFAULT 0 CHECK ("attemptCount" >= 0),
+  "nextAttemptAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "leaseToken" TEXT,
+  "leaseUntil" TIMESTAMP(3),
+  "postedJournalId" TEXT,
+  "lastError" TEXT,
+  "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CHECK (
     ("state" = 'LEASED' AND "leaseToken" IS NOT NULL AND "leaseUntil" IS NOT NULL)
     OR ("state" <> 'LEASED' AND "leaseToken" IS NULL AND "leaseUntil" IS NULL)
@@ -23,13 +30,6 @@ CREATE TABLE "FinancialPostingTask" (
     ("state" = 'POSTED' AND "postedJournalId" IS NOT NULL)
     OR ("state" <> 'POSTED' AND "postedJournalId" IS NULL)
   ),
-  "nextAttemptAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "leaseToken" TEXT,
-  "leaseUntil" TIMESTAMP(3),
-  "postedJournalId" TEXT,
-  "lastError" TEXT,
-  "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT "FinancialPostingTask_pkey" PRIMARY KEY ("id"),
   CONSTRAINT "FinancialPostingTask_sourceEventKey_key" UNIQUE ("sourceEventKey"),
   CONSTRAINT "FinancialPostingTask_sourceType_sourceId_eventType_key" UNIQUE ("sourceType", "sourceId", "eventType"),
