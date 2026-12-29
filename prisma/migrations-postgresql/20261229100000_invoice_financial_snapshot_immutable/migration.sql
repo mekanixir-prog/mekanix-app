@@ -3,7 +3,8 @@
 -- Operational status/notes may still change; priced facts may not.
 CREATE OR REPLACE FUNCTION protect_invoice_financial_snapshot() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
-  IF NEW."code" IS DISTINCT FROM OLD."code"
+  IF OLD."status" <> 'DRAFT' AND (
+    NEW."code" IS DISTINCT FROM OLD."code"
     OR NEW."jobId" IS DISTINCT FROM OLD."jobId"
     OR NEW."laborHours" IS DISTINCT FROM OLD."laborHours"
     OR NEW."laborRate" IS DISTINCT FROM OLD."laborRate"
@@ -23,6 +24,7 @@ BEGIN
     OR NEW."commercialPolicySnapshot" IS DISTINCT FROM OLD."commercialPolicySnapshot"
     OR NEW."financialUnitStatus" IS DISTINCT FROM OLD."financialUnitStatus"
     OR NEW."createdAt" IS DISTINCT FROM OLD."createdAt"
+  )
   THEN
     RAISE EXCEPTION 'INVOICE_FINANCIAL_SNAPSHOT_IMMUTABLE';
   END IF;
