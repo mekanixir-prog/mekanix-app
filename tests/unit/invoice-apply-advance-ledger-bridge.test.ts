@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   inspectLegacyPrepayEvidence: vi.fn(),
   applyAdvances: vi.fn(),
   postApplication: vi.fn(),
+  postGrossSettlement: vi.fn(),
 }));
 
 vi.mock("@/lib/api-helpers", () => ({ requireAuth: mocks.requireAuth }));
@@ -31,6 +32,7 @@ vi.mock("@/lib/finance/advance-application-service", () => ({
 }));
 vi.mock("@/lib/finance/financial-source-posting", () => ({
   postCustomerAdvanceApplicationToLedger: mocks.postApplication,
+  postInvoiceGrossSettlementToLedger: mocks.postGrossSettlement,
 }));
 
 const snapshot = {
@@ -82,6 +84,7 @@ describe("invoice advance route ledger bridge", () => {
       snapshot,
     });
     mocks.postApplication.mockResolvedValue({ ok: true, status: "POSTED", journalId: "journal-1" });
+    mocks.postGrossSettlement.mockResolvedValue({ ok: true, status: "NOT_READY" });
   });
 
   it("posts every same-BillingCase application before reporting success", async () => {
@@ -111,6 +114,29 @@ describe("invoice advance route ledger bridge", () => {
       applicationsCreated: 1,
       amountAppliedIrr: 80_000,
       settlementStatus: "NOT_SETTLED",
+    });
+  });
+
+  it("posts the gross invoice settlement once all verified payments and same-case advances cover it", async () => {
+    const db = makeDb();
+    mocks.getDbForLib.mockResolvedValue(db);
+    mocks.applyAdvances.mockResolvedValue({
+      status: "ALREADY_APPLIED",
+      applicationsCreated: 0,
+      appliedAmountIrr: 0,
+      snapshot: { ...snapshot, amountDueIrr: 0, advanceApplicationsAppliedIrr: 80_000 },
+    });
+    mocks.postGrossSettlement.mockResolvedValue({ ok: true, status: "POSTED", journalId: "gross-journal-1" });
+
+    const response = await (POST as any)(request(), { params: Promise.resolve({ id: "invoice-1" }) });
+    const body = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(mocks.postGrossSettlement).toHaveBeenCalledWith(db, "invoice-1");
+    expect(body).toMatchObject({
+      settlementStatus: "SETTLED",
+      grossSettlementStatus: "POSTED",
+      ledgerPostingStatus: "POSTED",
     });
   });
 
