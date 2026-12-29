@@ -84,6 +84,8 @@ export function parseFinancialOutboxPayload(raw: string): FinancialOutboxPayload
   if (
     (sourceType === "Invoice" && value.invoiceId !== value.sourceId) ||
     (sourceType === "AdvanceApplication" && !value.invoiceId) ||
+    (sourceType === "PaymentReceipt" && accountingEffect === "INVOICE_RECEIVABLE_REDUCED_BY_VERIFIED_PAYMENT" && !value.invoiceId) ||
+    (sourceType === "PaymentReceipt" && accountingEffect === "CUSTOMER_ADVANCE_LIABILITY_CREDIT" && value.invoiceId !== null) ||
     (sourceType === "PaymentReceipt" && accountingEffect === "INVOICE_RECEIVABLE_REDUCED_BY_SAME_CASE_ADVANCE")
   ) {
     throw new OutboxDispatchError("FINANCIAL_OUTBOX_SOURCE_BINDING_MISMATCH", true);
@@ -212,6 +214,10 @@ async function consumeLedgerJournalPosted(
         },
       });
     } catch (error) {
+      const code = error && typeof error === "object" && "code" in error
+        ? String((error as { code?: unknown }).code)
+        : "";
+      if (code !== "P2002" && code !== "SQLITE_CONSTRAINT_UNIQUE") throw error;
       const raced = await db.financialOutboxConsumerReceipt.findUnique({
         where: {
           eventKey_consumerName: {
