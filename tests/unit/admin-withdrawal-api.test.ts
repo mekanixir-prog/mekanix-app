@@ -182,7 +182,7 @@ describe("admin withdrawal API", () => {
     mocks.find.mockReset().mockResolvedValueOnce({
       ...before, status: "APPROVED", shebaNumber: "IR062960000000100324200001",
     });
-    const response = await PATCH(request({ status: "PAID", transactionReference: "BANK-TRX-2026-0001" }), {
+    const response = await PATCH(request({ status: "APPROVED" }), {
       params: Promise.resolve({ resource: "withdrawals", id: "wd-1" }),
     });
     expect(response.status).toBe(409);
