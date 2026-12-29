@@ -66,6 +66,18 @@ describe("financial ledger outbox scheduled Worker", () => {
     await expect(schedule()).rejects.toThrow("FINANCIAL_OUTBOX_DISPATCH_HTTP_503");
   });
 
+  it("rejects an application URL containing a path instead of a bare HTTPS origin", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+
+    await expect(schedule({
+      ...env,
+      APP_BASE_URL: "https://staging.mekanix.example/unexpected-path",
+    })).rejects.toThrow("FINANCIAL_OUTBOX_WORKER_CONFIGURATION_INVALID");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("reports invalid or missing configuration without throwing from the health endpoint", async () => {
     const response = worker.fetch(
       new Request("https://worker.example/health"),
