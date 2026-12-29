@@ -214,6 +214,23 @@ describe("financial ledger outbox dispatcher", () => {
     );
   });
 
+  it("dead-letters a transient failure after the configured attempt ceiling", async () => {
+    const badJournal = {
+      ...makeEvent().journal,
+      debitTotalIrr: BigInt(210000),
+      creditTotalIrr: BigInt(209999),
+    };
+    const { db, getEvent } = makeDb({
+      event: makeEvent({ attemptCount: 7, journal: badJournal }),
+    });
+
+    const summary = await dispatchLedgerOutboxBatch(db, { now, limit: 1 });
+
+    expect(summary.dead).toBe(1);
+    expect(getEvent().attemptCount).toBe(8);
+    expect(getEvent().state).toBe("DEAD");
+  });
+
   it("releases a transiently failed delivery for bounded retry", async () => {
     const { db, getEvent } = makeDb({ failDeliveryUpdate: true });
 
