@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { PrismaClient } from "@prisma/client";
+import type { Prisma, PrismaClient } from "@prisma/client";
 import {
   postCustomerAdvanceApplicationToLedger,
   postInvoiceGrossSettlementToLedger,
@@ -114,15 +114,15 @@ async function claimOne(
   });
   if (claimed.count !== 1) return null;
 
-  return db.financialPostingTask.findUnique({
+  return await db.financialPostingTask.findUnique({
     where: { id: candidate.id },
-  }) as Promise<TaskRecord | null>;
+  }) as TaskRecord | null;
 }
 
 async function updateLeasedTask(
   db: PrismaClient,
   task: TaskRecord,
-  data: Record<string, unknown>,
+  data: Prisma.FinancialPostingTaskUpdateManyMutationInput,
 ): Promise<boolean> {
   if (!task.leaseToken) return false;
   const result = await db.financialPostingTask.updateMany({
