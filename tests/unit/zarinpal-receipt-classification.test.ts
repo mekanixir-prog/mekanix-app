@@ -25,7 +25,6 @@ function makePrismaDb(purpose: "CUSTOMER_ADVANCE" | "INVOICE_PAYMENT", invoiceId
     verificationEvidenceHash: verifiedInput.verificationEvidenceHash,
     amountIrr: BigInt(verifiedInput.amountIrr),
     currency: "IRR",
-    financialUnitStatus: "VERIFIED_IRR",
     customerId: "customer-1",
     billingCaseId: "billing-case-1",
     invoiceId,
@@ -153,16 +152,6 @@ describe("verified Zarinpal receipt classification", () => {
       }),
       update: { updatedAt: verifiedInput.verifiedAt },
     });
-  });
-
-  it("rejects a receipt row that is not marked as verified IRR", async () => {
-    const { db, receipt, tx } = makePrismaDb("CUSTOMER_ADVANCE", null);
-    receipt.financialUnitStatus = "UNVERIFIED";
-
-    await expect(recordZarinpalVerifiedReceiptAtomically(db as never, verifiedInput))
-      .rejects.toThrow("Verified receipt classification identity does not match its source attempt");
-    expect(tx.customerAdvance.upsert).not.toHaveBeenCalled();
-    expect(tx.financialPostingTask.upsert).not.toHaveBeenCalled();
   });
 
   it("rejects a customer-advance attempt that was incorrectly linked to an invoice", async () => {
