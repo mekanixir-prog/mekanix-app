@@ -187,3 +187,14 @@ This avoids the duplicate-credit risk of sending each receipt/application direct
 Invoice financial snapshot fields are locked after issue by separate SQLite/D1 and PostgreSQL triggers. The account/event/policy/outbox registries are now explicit prerequisites; runtime code no longer self-approves missing or changed registry rows. The new provisioning script defaults to SUSPENDED and cannot activate without an explicit environment gate.
 
 The branch remains a Draft candidate until all exact-head workflows, migration parity and integration tests pass. No merge or Production operation is authorized.
+
+
+## 11. Atomic source-posting task queue — 2026-12-29
+
+- The next stacked candidate `feat/financial-source-posting-task-queue` is based on the combined #306 gross-first branch and #307 Outbox dispatcher merge candidate.
+- It adds `FinancialPostingTask` and separate D1/SQLite + PostgreSQL migrations. The task source identity is immutable, deletion is prohibited, and a POSTED task cannot be reopened or reassigned.
+- Invoice issuance, verified Zarinpal receipt ingestion and same-BillingCase advance application enqueue their source tasks in the same source transaction/batch.
+- The task dispatcher invokes the existing source builders, verifies the resulting exact balanced IRR journal and acknowledges only after that journal is POSTED. Gross settlement tasks wait until the canonical amount due is zero and all source journals are posted.
+- The scheduled endpoint runs source tasks before Outbox delivery, providing automatic background recovery for newly created source rows.
+- Legacy source rows pre-dating task insertion still require a separately reviewed backfill. Refund/cancellation tasks and owner-approved allocation policies remain outside this candidate.
+- Draft only; exact-head CI, D1/PostgreSQL parity, staging dispatch/recovery and independent financial sign-off are required. No merge or deployment has occurred.
