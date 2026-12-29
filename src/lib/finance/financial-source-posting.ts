@@ -412,10 +412,8 @@ async function buildInvoiceGrossSettlementSource(db: PrismaClient, invoiceId: st
     where: { sourceEventKey: issuanceKey },
     select: { id: true, status: true, eventType: true, sourceId: true },
   });
-  if (!issuance || issuance.status !== "POSTED" || issuance.eventType !== "INVOICE_ISSUED_GROSS" || issuance.sourceId !== invoice.id) {
-    return { pendingIssuance: true as const };
-  }
-  if (dueSnapshot.amountDueIrr !== 0) return { notReady: true as const };
+  if (!issuance || issuance.status !== "POSTED" || issuance.eventType !== "INVOICE_ISSUED_GROSS" || issuance.sourceId !== invoice.id) return null;
+  if (dueSnapshot.amountDueIrr !== 0) return null;
 
   const snapshot = {
     kind: "INVOICE_GROSS_SETTLED",
@@ -722,10 +720,25 @@ export async function postInvoiceGrossSettlementToLedger(
   invoiceId: string,
   adapter?: PostingEnvelopeV2Adapter,
 ): Promise<InvoiceGrossSettlementResult> {
+  const loaded = await loadInvoiceFinancialSource(db, invoiceId);
+  if (!loaded) return { ok: false, code: "INVOICE_FINANCIAL_SNAPSHOT_INVALID" };
+  const dueSnapshot = await getInvoiceAmountDueSnapshot(db, invoiceId);
+  if (
+    dueSnapshot.invoiceId !== invoiceId ||
+    dueSnapshot.billingCaseId !== loaded.invoice.billingCase.id ||
+    dueSnapshot.customerId !== loaded.invoice.billingCase.customerId ||
+    dueSnapshot.grossAmountIrr !== Number(loaded.financial.totalIrr)
+  ) return { ok: false, code: "INVOICE_FINANCIAL_SNAPSHOT_INVALID" };
+  if (dueSnapshot.amountDueIrr !== 0) return { ok: true, status: "NOT_READY" };
+  const issuance = await db.ledgerJournal.findUnique({
+    where: { sourceEventKey: "mekanix:invoice-issued:" + invoiceId + ":v1" },
+    select: { id: true, status: true, eventType: true, sourceId: true },
+  });
+  if (!issuance || issuance.status !== "POSTED" || issuance.eventType !== "INVOICE_ISSUED_GROSS" || issuance.sourceId !== invoiceId) {
+    return { ok: false, code: "INVOICE_ISSUANCE_POSTING_PENDING" };
+  }
   const source = await buildInvoiceGrossSettlementSource(db, invoiceId);
   if (!source) return { ok: false, code: "INVOICE_FINANCIAL_SNAPSHOT_INVALID" };
-  if ("pendingIssuance" in source) return { ok: false, code: "INVOICE_ISSUANCE_POSTING_PENDING" };
-  if ("notReady" in source) return { ok: true, status: "NOT_READY" };
   const result = await postSource(db, source, adapter);
   if (!result.ok) return { ok: false, code: result.code };
   return {
