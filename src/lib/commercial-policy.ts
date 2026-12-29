@@ -236,7 +236,7 @@ export function validateCommercialPolicy(value: unknown): Omit<CommercialPolicy,
       refundMode: "PRORATED_UNUSED_FULL_MONTHS_LESS_USED_VISITS",
     },
     discounts: {
-      maxManualDiscountBps: integer(discounts.maxManualDiscountBps, "discounts.maxManualDiscountBps", 0, 5000),
+      maxManualDiscountBps: integer(discounts.maxManualDiscountBps, "discounts.maxManualDiscountBps", 0, 1000),
       commissionBase: "AFTER_DISCOUNT",
       requireReason: true,
       requireAudit: true,
