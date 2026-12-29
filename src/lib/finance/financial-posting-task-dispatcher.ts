@@ -274,7 +274,12 @@ export async function dispatchFinancialPostingTasks(
       break;
     }
     summary.claimed += 1;
-    const outcome = await processTask(db, task, now);
+    let outcome: TaskOutcome;
+    try {
+      outcome = await processTask(db, task, now);
+    } catch {
+      outcome = await recordFailure(db, task, now, "FINANCIAL_POSTING_TASK_DISPATCH_ERROR");
+    }
     if (outcome === "posted") summary.posted += 1;
     else if (outcome === "retried") summary.retried += 1;
     else if (outcome === "dead") summary.dead += 1;
