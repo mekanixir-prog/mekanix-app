@@ -215,3 +215,46 @@ The owner explicitly authorized additive Prisma schema and non-production SQLite
 - Zarinpal callback redirects to a customer result page and reopens the exact invoice on return. A verified receipt is explicitly not final settlement and does not mark the invoice paid. An active redirect can be resumed rather than duplicated.
 - PR #301 remains Draft pending exact-head CI, PostgreSQL, Cloudflare, security and Docker validation. No real Sandbox transaction has been executed; no Live credentials/provider activation, production migration, merge, deployment, payout, refund or money movement is authorized.
 - Next: PostgreSQL concurrency/failure-injection tests across advance application, reservation and callback; external Zarinpal Sandbox round-trip; gross-first clearing and balanced journal/outbox adapters; refund/cancellation and legacy reconciliation; independent financial review.
+
+
+## 8. Current financial finalization state — 2026-12-29
+
+This section supersedes earlier phase-status statements in this document where the branch/implementation state has since changed. It does not authorize merge, production migration, provider Live activation, payout, refund, deployment or money movement.
+
+### Canonical monetary and commercial ownership
+
+- Every new financial amount, calculation, API field and Persian display is integer IRR only. No Toman conversion or parallel Toman display is allowed.
+- Customer tariffs belong only to the versioned IRR PricingRateCard. Approved baseline values and their versioned history remain unchanged.
+- Tax, commission, settlement/withdrawal and VIP controls belong only to the versioned CommercialPolicy. Dormant overlapping fields in PricingRateCard are compatibility-only and must not become a second authority.
+- Tax is disabled (0 executable tax) pending legal classification, taxable base and invoice-scope approval. The draft 10% preview default is not an approved tax rate.
+- Commission is disabled. Draft 12% passenger / 10% heavy values are preview/configuration candidates, not an approved deduction or technician/platform entitlement.
+- Settlement and withdrawals remain disabled. Draft dispute/payout/minimum/maximum values are not authorization to release funds.
+- The owner-approved annual VIP reference baseline remains 18,000,000 IRR passenger / 60,000,000 IRR heavy, four periodic visits/year, visit/inspection only. VIP sales and entitlements remain disabled.
+- Manual discount cap is 10% with reason and audit requirements, but executable discounting remains disabled until its workflow is implemented and approved.
+- Extra-distance charges remain disabled until the owner approves the measurement method or a verified routing provider is integrated.
+- Technician compensation is separate from customer tariffs and from the technician wallet subledger. No technician earnings or payout may be inferred from gross invoice totals.
+
+### Gross-first accounting sequence
+
+The implementation candidate is `feat/financial-gross-first-settlement`, stacked after the #305 route bridge. Its balanced control-account sequence is:
+
+1. Invoice issue: Dr CUSTOMER_RECEIVABLES / Cr INVOICE_GROSS_CONTROL.
+2. Verified invoice receipt: Dr PAYMENT_GATEWAY_CLEARING / Cr CUSTOMER_RECEIVABLES.
+3. Verified customer advance receipt: Dr PAYMENT_GATEWAY_CLEARING / Cr CUSTOMER_ADVANCE_LIABILITY.
+4. Same-BillingCase advance application: Dr CUSTOMER_ADVANCE_LIABILITY / Cr CUSTOMER_RECEIVABLES.
+5. When canonical amount due reaches exactly zero: Dr INVOICE_GROSS_CONTROL / Cr INVOICE_SETTLEMENT_CLEARING for the full immutable invoice gross, once.
+6. Only after step 5 may separate allocation journals be created under an immutable, owner-approved policy version.
+
+This prevents partial receipts or advance applications from being credited to settlement clearing individually and then double-counted by a second gross posting. Unapplied advance remains customer liability. Gateway clearing remains a separate provider-receivable asset until independently confirmed provider/bank settlement.
+
+### Remaining release blockers
+
+- Exact-head tests and migration parity for the new gross-first branch.
+- Explicit registry/account provisioning approval and a tested controlled activation workflow.
+- Durable Outbox dispatcher/consumer with leases, bounded retry, dead-letter, idempotency and crash recovery.
+- Owner-approved tax, commission, beneficiary, parts reimbursement, rounding and settlement/withdrawal rules before any allocation/payout.
+- Cancellation, invoice void/reissue, refund attempt/confirmation, customer credit disposition and compensating journals.
+- Historical payment/prepayment/parts/invoice/insurance/discount/referral reconciliation and cutover.
+- Zarinpal Sandbox external round-trip and independent financial sign-off.
+
+No Production account chart has been activated and no real money movement has occurred.
