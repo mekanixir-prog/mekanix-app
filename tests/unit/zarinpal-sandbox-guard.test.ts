@@ -2,8 +2,16 @@ import { describe, expect, it } from "vitest";
 import { isZarinpalSandboxEnabled } from "@/lib/zarinpal-sandbox-guard";
 import { getZarinpalSandboxProvider } from "@/lib/payment-provider";
 
+const stagingSandbox = {
+  NODE_ENV: "production",
+  MEKANIX_DEPLOYMENT_ENV: "staging",
+  MEKANIX_ZARINPAL_SANDBOX_ENABLED: "true",
+  PAYMENT_PROVIDER: "zarinpal",
+  ZARINPAL_MERCHANT_ID: "staging-sandbox-merchant",
+};
+
 describe("Zarinpal sandbox gate", () => {
-  it("enables only an explicitly selected and credentialed non-production sandbox", () => {
+  it("enables explicitly selected and credentialed development/test sandboxes", () => {
     expect(isZarinpalSandboxEnabled({
       NODE_ENV: "development",
       PAYMENT_PROVIDER: "zarinpal",
@@ -16,17 +24,26 @@ describe("Zarinpal sandbox gate", () => {
     })).toBe(true);
   });
 
-  it("fails closed in production even when the merchant credential exists", () => {
+  it("allows a production build only when deployment is explicitly staging and sandbox opt-in is true", () => {
+    expect(isZarinpalSandboxEnabled(stagingSandbox)).toBe(true);
+    const provider = getZarinpalSandboxProvider(stagingSandbox);
+    expect(provider.create).toBeTypeOf("function");
+    expect(provider.verify).toBeTypeOf("function");
+  });
+
+  it("never enables sandbox for a production deployment, even if the sandbox flag is accidentally set", () => {
     expect(isZarinpalSandboxEnabled({
-      NODE_ENV: "production",
-      PAYMENT_PROVIDER: "zarinpal",
-      ZARINPAL_MERCHANT_ID: "merchant",
+      ...stagingSandbox,
+      MEKANIX_DEPLOYMENT_ENV: "production",
+    })).toBe(false);
+    expect(isZarinpalSandboxEnabled({
+      ...stagingSandbox,
+      MEKANIX_DEPLOYMENT_ENV: undefined,
     })).toBe(false);
     expect(() => getZarinpalSandboxProvider({
-      NODE_ENV: "production",
-      PAYMENT_PROVIDER: "zarinpal",
-      ZARINPAL_MERCHANT_ID: "merchant",
-    })).toThrow(/explicit development or test runtime/i);
+      ...stagingSandbox,
+      MEKANIX_DEPLOYMENT_ENV: "production",
+    })).toThrow(/MEKANIX_DEPLOYMENT_ENV=staging/i);
   });
 
   it("fails closed when NODE_ENV is missing or unknown", () => {
@@ -37,7 +54,7 @@ describe("Zarinpal sandbox gate", () => {
     expect(() => getZarinpalSandboxProvider({
       PAYMENT_PROVIDER: "zarinpal",
       ZARINPAL_MERCHANT_ID: "merchant",
-    })).toThrow(/explicit development or test runtime/i);
+    })).toThrow(/development\/test/i);
   });
 
   it("requires explicit provider selection and a merchant ID", () => {
@@ -54,15 +71,5 @@ describe("Zarinpal sandbox gate", () => {
       NODE_ENV: "development",
       PAYMENT_PROVIDER: "zarinpal",
     })).toThrow(/ZARINPAL_MERCHANT_ID is required/i);
-  });
-
-  it("returns a provider only after the non-production guard passes", () => {
-    const provider = getZarinpalSandboxProvider({
-      NODE_ENV: "development",
-      PAYMENT_PROVIDER: "zarinpal",
-      ZARINPAL_MERCHANT_ID: "sandbox-merchant",
-    });
-    expect(provider.create).toBeTypeOf("function");
-    expect(provider.verify).toBeTypeOf("function");
   });
 });
