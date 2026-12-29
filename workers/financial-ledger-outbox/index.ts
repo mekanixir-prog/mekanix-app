@@ -19,6 +19,7 @@ function configurationError(env: Env): string | null {
       url.protocol !== "https:" ||
       !url.hostname ||
       url.hostname.endsWith(".invalid") ||
+      url.pathname !== "/" ||
       url.username ||
       url.password ||
       url.search ||
@@ -46,7 +47,7 @@ async function dispatch(env: Env, now: Date): Promise<void> {
   const configError = configurationError(env);
   if (configError) throw new Error(configError);
 
-  const baseUrl = env.APP_BASE_URL!.replace(/\/$/, "");
+  const baseUrl = new URL(env.APP_BASE_URL!).origin;
   const response = await fetch(baseUrl + "/api/internal/finance/ledger-outbox/dispatch", {
     method: "POST",
     headers: {
