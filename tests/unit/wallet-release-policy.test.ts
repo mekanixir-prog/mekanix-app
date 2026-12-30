@@ -13,13 +13,17 @@ describe("wallet release trigger policy", () => {
     })).toBe(false);
   });
 
-  it("retains the legacy fallback only for non-production environments", () => {
+  it("keeps the legacy release fallback disabled in every environment", () => {
     expect(shouldUseLegacyWalletReleaseFallback({
       NODE_ENV: "development",
       WALLET_RELEASE_SCHEDULED: undefined,
-    })).toBe(true);
+    })).toBe(false);
     expect(shouldUseLegacyWalletReleaseFallback({
       NODE_ENV: "test",
+      WALLET_RELEASE_SCHEDULED: "false",
+    })).toBe(false);
+    expect(shouldUseLegacyWalletReleaseFallback({
+      NODE_ENV: "production",
       WALLET_RELEASE_SCHEDULED: "true",
     })).toBe(false);
   });
