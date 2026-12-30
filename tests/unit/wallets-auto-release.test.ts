@@ -55,30 +55,23 @@ beforeEach(() => {
   mockReleaseWalletTransaction.mockResolvedValue(true);
 });
 
-describe("GET /api/wallets — atomic escrow release orchestration", () => {
-  it("delegates each matured pending transaction to the atomic release service", async () => {
+describe("GET /api/wallets — legacy PREPAY release remains paused", () => {
+  it("leaves a matured historical PREPAY row unchanged on wallet read", async () => {
     const due = new Date(Date.now() - 60_000);
-    mockWalletUpsert.mockResolvedValueOnce(wallet([
+    const pending = wallet([
       { id: "txn-due", status: "PENDING", netAmount: 1000, holdUntil: due },
-    ]));
-    mockWalletFindUnique.mockResolvedValueOnce(wallet([
-      { id: "txn-due", status: "AVAILABLE", netAmount: 1000, holdUntil: due },
-    ]));
+    ]);
+    mockWalletUpsert.mockResolvedValueOnce(pending);
+    mockWalletFindUnique.mockResolvedValueOnce(pending);
 
     const response = await GET(makeRequest());
     expect(response.status).toBe(200);
     expect(mockWalletUpsert).toHaveBeenCalledTimes(1);
-    expect(mockWalletUpsert).toHaveBeenCalledWith(expect.objectContaining({
-      where: { technicianId: "tech-1" },
-      create: { technicianId: "tech-1", financialUnitStatus: "UNVERIFIED" },
-      update: {},
-    }));
-    expect(mockReleaseWalletTransaction).toHaveBeenCalledTimes(1);
-    const [db, walletId, transactionId, now] = mockReleaseWalletTransaction.mock.calls[0];
-    expect(walletId).toBe("wallet-1");
-    expect(transactionId).toBe("txn-due");
-    expect(now).toBeInstanceOf(Date);
-    expect(db.wallet.findUnique).toBeTypeOf("function");
+    expect(mockWalletFindUnique).toHaveBeenCalledTimes(1);
+    expect(mockReleaseWalletTransaction).not.toHaveBeenCalled();
+    await expect(response.json()).resolves.toMatchObject({
+      transactions: [expect.objectContaining({ id: "txn-due", status: "PENDING" })],
+    });
   });
 
   it("does not attempt release for future holds or non-pending transactions", async () => {
@@ -93,13 +86,14 @@ describe("GET /api/wallets — atomic escrow release orchestration", () => {
     expect(mockReleaseWalletTransaction).not.toHaveBeenCalled();
   });
 
-  it("propagates a failed atomic release rather than returning stale success", async () => {
+  it("does not call a release adapter even when a historical hold is due", async () => {
     mockWalletUpsert.mockResolvedValueOnce(wallet([
       { id: "txn-due", status: "PENDING", netAmount: 1000, holdUntil: new Date(Date.now() - 60_000) },
     ]));
-    mockReleaseWalletTransaction.mockRejectedValueOnce(new Error("atomic batch failed"));
 
-    await expect(GET(makeRequest())).rejects.toThrow("atomic batch failed");
+    const response = await GET(makeRequest());
+    expect(response.status).toBe(200);
+    expect(mockReleaseWalletTransaction).not.toHaveBeenCalled();
   });
 });
 
