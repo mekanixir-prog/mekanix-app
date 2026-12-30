@@ -25,8 +25,8 @@ const input = {
   timeWindow: "09:00-11:00",
   currentMileage: 12000,
   pricing: {
-    labor: 50000, travel: 15000, inspection: 0, emergency: 0, parts: 0, discount: 0,
-    taxRate: 0, taxTotal: 0, total: 65000,
+    labor: 18_000_000, travel: 5_000_000, inspection: 6_000_000, emergency: 0, parts: 0, discount: 0,
+    taxRate: 0, taxTotal: 0, total: 29_000_000,
     currency: "IRR", pricingVersion: "rate-card-1",
   },
 };
