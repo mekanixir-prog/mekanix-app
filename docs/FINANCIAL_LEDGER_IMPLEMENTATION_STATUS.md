@@ -42,10 +42,10 @@ Every journal must balance in integer IRR. Journal and Outbox event persistence 
 
 ### 3.1 Single ownership
 
-- `mekanix.pricing.rate-card.v1` is the customer-tariff authority: dispatch, inspection, distance allowance/rate, fixed labor and reference VIP prices.
-- `mekanix.commercial-policy.v1` is the separate commercial-policy authority: tax classification, commission, discount governance, settlement/withdrawal policy and VIP terms.
-- The pricing engine is server-side; CARE quote, booking and invoice pricing must use the same versioned rate card and immutable snapshot.
-- Dormant tax/commission/VIP/discount fields still overlap between the two legacy schemas. They are not two authorities: do not activate or independently edit duplicate fields. A compatibility-aware cleanup must trace all readers/writers and preserve historical snapshots before removing duplicate fields.
+- `mekanix.pricing.rate-card.v1` is the stable PlatformSetting key; its active payload is `PricingRateCard` schemaVersion 2 and owns customer tariffs only: dispatch, inspection, distance and fixed labor, plus emergency surcharge.
+- `mekanix.commercial-policy.v1` is also a stable storage key; its active payload is `CommercialPolicy` schemaVersion 2 and solely owns tax classification, commission, discount governance, settlement/withdrawal policy and annual VIP terms.
+- The `.v1` suffix in those keys is not the active payload schema version. The current v2 validator rejects commercial-policy fields in RateCard. Legacy v1 fields are projected out of the active RateCard admin view and preserved in history; they are not active duplicate authorities.
+- The pricing engine is server-side; CARE quote and booking call the shared `calculatePrice` engine, and invoice issuance uses that engine plus immutable invoice/pricing and CommercialPolicy snapshots. The remaining work is to finish the cross-surface parity audit (including reports/exports and all legacy consumers), not to recreate a schema-v2 ownership split that is already implemented.
 
 ### 3.2 Owner-approved baseline — integer IRR
 
@@ -140,7 +140,7 @@ The exact code-bearing #309 head `a7494e3b7e9a30744690896bf1910bc14c2eaccd` pass
 4. **Allocation policy:** commission, tax, technician/beneficiary shares, parts treatment, discounts, rounding and payout timing require explicit owner/legal approval. Until then only gross-first clearing is enabled; allocation stays disabled.
 5. **Refund/cancellation/void/reissue:** implement provider refund attempts and confirmation, customer-credit disposition, compensating journals and idempotent recovery. A legacy `REFUNDED` enum is not a refund workflow.
 6. **Historical reconciliation:** reconcile legacy invoices, payments, prepayments, Decimal amounts, parts, wallet aggregates and provenance. No automatic factor-of-10 conversion or guessed backfill.
-7. **Pricing schema consolidation:** resolve dormant duplicate commercial-policy fields between RateCard and CommercialPolicy after tracing every reader/writer, preserving existing tariff values and invoice snapshots.
+7. **Pricing parity audit:** schema-v2 ownership is already implemented. Complete the remaining repository-wide consumer audit and cross-surface parity tests (CARE quote/booking, job/invoice, admin preview, technician/customer views, reports/exports). Do not create a second RateCard/CommercialPolicy migration or alter approved IRR tariffs; preserve legacy v1 snapshots and issued invoice values.
 8. **End-to-end pricing parity:** prove the same versioned integer-IRR amount across CARE quote, booking, job pricing, invoice, customer/technician views, exports and admin preview.
 9. **VIP and technician payouts:** remain disabled until subscription entitlement, approved allocation policy, payout beneficiary controls and reconciliation are complete.
 10. **Independent review:** a reviewer must inspect the exact final diff, migrations, account map, journal sequence, concurrency/idempotency and operational runbook; final exact-head tests must be rerun after any change.
