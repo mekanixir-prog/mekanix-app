@@ -9,6 +9,8 @@
 
 > **Current implementation boundary (2026-12-30):** The schema contains an append-only `AdvanceRefund` record for a provider-confirmed advance refund; it does not contain a durable RefundAttempt lifecycle, a generic RefundConfirmation lifecycle for invoice payments, a provider refund API/worker, or the linked compensating-ledger posting flow. The enum value `REFUNDED` is not proof of any of these. Do not describe the refund/cancellation feature as implemented until the missing pieces are present and tested.
 
+> **Legacy PREPAY hold is not a payout policy:** the former hard-coded 12-hour `holdUntil` write on job completion and the GET-triggered wallet release fallback have been removed. The scheduled Prisma/D1 release adapters remain intentional no-ops; historical PREPAY rows and wallet aggregates stay untouched pending verified receipt, customer-advance liability, invoice application, gross-first settlement and reconciliation.
+
 > **CommercialPolicy defaults are not owner decisions:** default tax (10%), commission (12% passenger / 10% heavy), weekly payout cadence, 48-hour dispute window, 3-business-day delay, 1,000,000 IRR minimum withdrawal and the current VIP `refundMode` are disabled compatibility/preview defaults. They do not approve tax, commission, payout timing, withdrawal limits or a VIP refund formula. Keep all related execution disabled until the owner/legal policy is explicitly approved.
 
 ## 1. Decisions already confirmed by the business owner
