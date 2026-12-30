@@ -87,7 +87,7 @@ Every journal must balance in integer IRR. Journal and Outbox event persistence 
 | VIP coverage | Dispatch and inspection only; repairs, parts and extra distance excluded |
 | VIP activation | Disabled until complete subscription/payment lifecycle |
 
-The draft CommercialPolicy defaults (tax 10%; commission passenger 12% / heavy 10%) are preview-only placeholders, not approved rates. No tax, commission, technician split, payout or VIP charge is executable until its policy, legal basis, beneficiaries, rounding and accounting journals are explicitly approved and implemented.
+The draft CommercialPolicy defaults (tax 10%; commission passenger 12% / heavy 10%) are preview-only placeholders, not approved rates. No tax, commission, technician split, payout or VIP charge is executable until its policy, legal basis, beneficiaries, rounding and accounting journals are explicitly approved and implemented. The stored weekly payout cadence, 48-hour dispute window, 3-business-day delay, 1,000,000 IRR minimum withdrawal and VIP `refundMode` are likewise disabled schema defaults only; none is an approved operating rule or permission to release funds/refund a customer.
 
 Manual discount ceiling is owner-approved at 10% and is enforced by the policy validator (maximum 1,000 basis points); larger values are rejected. Discount application remains outside invoice execution until its own audited workflow is implemented.
 
