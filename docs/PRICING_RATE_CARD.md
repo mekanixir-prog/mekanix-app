@@ -59,7 +59,11 @@ The following ownership rules apply to all new pricing work:
 6. **No unapproved commercial assumptions:** do not activate tax, commission, discounts, extra-distance charges, VIP billing, payout timing, or cancellation/refund charges merely because a field or admin control exists. Use the existing explicit approval gates and owner-approved versioned policy.
 7. **Required consolidation tests:** prove identical IRR totals for CARE quote, booking, job/invoice pricing, customer invoice, technician view and exported reports for the same asset/service/rate-card version; prove the admin rate-card editor reads/writes that same versioned record (it is not a second calculation engine); and prove the separate CommercialPolicy preview never changes executable customer totals. Reject Toman-labelled or fractional/unsafe monetary inputs, prove rate-card version changes affect only new quotes, and prove no hidden factor-of-10 conversion exists.
 
-### Current audit note — 2026-12-26
+### Current audit note — 2026-12-30
+
+- PR #311 aligns the three CARE booking persistence test fixtures with the current contract: tax rate and tax total are zero while tax is disabled, total arithmetic is consistent, and the pricing token is `rate-card-1`. The old 9% tax / `2.1` values were test-only legacy fixtures, not production tariffs or approved tax policy.
+
+### Historical audit note — 2026-12-26 (superseded by schema-v2 ownership update below)
 
 - The shared rate-card engine and Persian IRR formatter are present on the candidate branch.
 - CARE quote explicitly calls the shared `calculatePrice` engine.

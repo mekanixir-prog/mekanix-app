@@ -24,8 +24,8 @@ export async function releaseWalletTransactionWithPrisma(
 }
 
 /**
- * All current release entry points are paused consistently. The scheduled
- * Worker calls the D1 adapter directly, while the app fallback calls here.
+ * All release entry points are paused consistently. The scheduled Worker
+ * calls the D1 no-op adapter; the app GET-triggered fallback has been removed.
  */
 export async function releaseWalletTransaction(
   db: PrismaClient,

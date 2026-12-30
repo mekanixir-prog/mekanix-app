@@ -1,10 +1,11 @@
 /**
- * Escrow release must be driven by the scheduled worker in production.
- * Retain the legacy GET-triggered fallback only for local/demo environments.
+ * Legacy PREPAY release is disabled in every environment until the reviewed
+ * customer-advance liability and gross-first settlement lifecycle is complete.
+ * Retain this compatibility export, but never enable a GET-triggered release.
  */
 export function shouldUseLegacyWalletReleaseFallback(
   env: Record<string, string | undefined> = process.env,
 ): boolean {
-  return env.NODE_ENV !== "production" &&
-    env.WALLET_RELEASE_SCHEDULED !== "true";
+  void env;
+  return false;
 }

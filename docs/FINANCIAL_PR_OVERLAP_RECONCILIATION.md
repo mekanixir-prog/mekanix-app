@@ -1,7 +1,7 @@
 # Financial PR Overlap Reconciliation
 
 **Current financial working branch:** `fix/financial-payout-ledger-release-gate` (child of `feat/financial-source-posting-task-queue-rebased`)  
-**Current review stack:** PR #309 (Draft; stacked on gross-first PR #306) → PR #310 (Draft; stacked on #309)  
+**Current review stack:** PR #309 (Draft; stacked on gross-first PR #306) → PR #310 (Draft; stacked on #309) → PR #311 (Draft; test-only child of #310)  
 **Baseline integration PR:** #292 (Draft; targets `main`)  
 **Last reviewed:** 2026-12-29  
 **Purpose:** Record the financial PR stack, overlap resolution and superseded candidates. For current implementation/release status, see `docs/FINANCIAL_LEDGER_IMPLEMENTATION_STATUS.md`.
@@ -219,7 +219,7 @@ Exact PR #310 code head `0aff4e8b76b37d37ec77c24b4d7b93f9720ca8a` passed 7/7 wor
 
 The live open-PR list was checked against GitHub metadata. The active stack is strictly linear:
 
-`#292 → #298 → #299 → #300 → #301 → #302 → #303 → #304 → #305 → #306 → #309 → #310`.
+`#292 → #298 → #299 → #300 → #301 → #302 → #303 → #304 → #305 → #306 → #309 → #310 → #311`.
 
 For each child PR, its base SHA exactly equals the previous PR head SHA. GitHub currently reports `mergeable=true` for every open PR in this chain. The repeated file paths across adjacent PRs are therefore incremental edits in a single dependency chain, not separate parallel implementations. Review each PR's incremental diff against its declared parent; never merge a child directly to `main` ahead of its parents.
 
@@ -228,6 +228,7 @@ Determinations:
 - #307 and #308 are closed without merge and superseded by #309. Do not reopen, cherry-pick or repeat their implementation.
 - #303 inherits the PostgreSQL BillingCase concurrency tests from #302; those test files were removed from the #303 incremental diff. This previously identified exact duplicate is resolved.
 - #310 is a narrow child of #309. It blocks the legacy withdrawal `PAID` transition until the payout has a general-ledger journal and bank reconciliation. It does not duplicate or replace gross-first settlement, source posting or Outbox work.
+- #311 is a safety child of #310. It removes the hard-coded 12-hour legacy PREPAY hold write and GET-triggered release fallback (historical PREPAY rows remain untouched), and aligns the three CARE booking persistence fixtures with the no-executable-tax rule and `rate-card-1`. It changes no schema or migrations and does not duplicate the payout gate.
 
 Validation evidence:
 - #292: 8/8 workflows successful.
@@ -237,4 +238,4 @@ Validation evidence:
 - #309: 7/7 workflows successful on its code-bearing head.
 - #310: 10/10 check runs successful on code head `0aff4e8b76b37d37ec77c24b4d7b93f9720ca8a0`; subsequent commits in #310 are documentation-only.
 
-All PRs #292, #298–#306, #309 and #310 remain Open / Draft / unmerged. Mergeability is not approval to merge. No production migration, deployment, provider Live activation, real collection, refund, payout or movement of funds is authorized by this reconciliation.
+All PRs #292, #298–#306, #309, #310 and #311 remain Open / Draft / unmerged. Mergeability is not approval to merge. No production migration, deployment, provider Live activation, real collection, refund, payout or movement of funds is authorized by this reconciliation.
