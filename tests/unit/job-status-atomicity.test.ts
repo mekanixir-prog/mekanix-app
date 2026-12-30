@@ -304,7 +304,6 @@ describe("atomic job status writer", () => {
   });
 
   it("does not require or update an escrow row when the job has no paid prepay", async () => {
-    const holdUntil = new Date("2026-11-03T12:00:00.000Z");
     const tx = {
       job: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
       walletTransaction: { updateMany: vi.fn() },
