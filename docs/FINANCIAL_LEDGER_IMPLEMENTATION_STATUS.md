@@ -154,7 +154,7 @@ The exact code-bearing #309 head `a7494e3b7e9a30744690896bf1910bc14c2eaccd` pass
 4. Complete Zarinpal Sandbox round-trip and reconcile every IRR amount end to end.
 5. Finalize refund/cancellation/void/credit contracts and implement compensating journals; keep allocation disabled until explicit policy approval.
 6. Reconcile historical records with row-level provenance and a reviewed cutover plan.
-7. Complete the single pricing consumer audit and cross-surface parity suite; schema-v2 ownership is already resolved.
+7. Complete the single pricing consumer audit and cross-surface parity suite; schema-v2 ownership is already resolved. Treat the admin RateCard editor as configuration only and the CommercialPolicy preview as non-executable.
 8. Obtain independent financial sign-off; rerun all exact-head checks.
 9. Only then request separate approval to mark PRs ready and merge. Production migration, deployment, Live activation and money movement remain separate approvals.
 
