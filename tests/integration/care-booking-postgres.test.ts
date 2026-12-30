@@ -81,11 +81,11 @@ describe.skipIf(!postgresConfigured)("CARE booking PostgreSQL transaction integr
         emergency: 0,
         parts: 0,
         discount: 0,
-        taxRate: 0.09,
-        taxTotal: 5850,
-        total: 70850,
+        taxRate: 0,
+        taxTotal: 0,
+        total: 65000,
         currency: "IRR",
-        pricingVersion: "2.1",
+        pricingVersion: "rate-card-1",
       },
     };
   }

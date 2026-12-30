@@ -26,8 +26,8 @@ const input = {
   currentMileage: 12000,
   pricing: {
     labor: 50000, travel: 15000, inspection: 0, emergency: 0, parts: 0, discount: 0,
-    taxRate: 0.09, taxTotal: 5850, total: 70850,
-    currency: "IRR", pricingVersion: "2.1",
+    taxRate: 0, taxTotal: 0, total: 65000,
+    currency: "IRR", pricingVersion: "rate-card-1",
   },
 };
 
