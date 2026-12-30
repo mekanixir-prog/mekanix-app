@@ -228,7 +228,7 @@ Determinations:
 - #307 and #308 are closed without merge and superseded by #309. Do not reopen, cherry-pick or repeat their implementation.
 - #303 inherits the PostgreSQL BillingCase concurrency tests from #302; those test files were removed from the #303 incremental diff. This previously identified exact duplicate is resolved.
 - #310 is a narrow child of #309. It blocks the legacy withdrawal `PAID` transition until the payout has a general-ledger journal and bank reconciliation. It does not duplicate or replace gross-first settlement, source posting or Outbox work.
-- #311 is a test-only child of #310. It aligns the three CARE booking persistence fixtures with the current no-executable-tax rule and `rate-card-1`; it changes no production code, schema or migrations and does not duplicate the payout gate.
+- #311 is a safety child of #310. It removes the hard-coded 12-hour legacy PREPAY hold write and GET-triggered release fallback (historical PREPAY rows remain untouched), and aligns the three CARE booking persistence fixtures with the no-executable-tax rule and `rate-card-1`. It changes no schema or migrations and does not duplicate the payout gate.
 
 Validation evidence:
 - #292: 8/8 workflows successful.
