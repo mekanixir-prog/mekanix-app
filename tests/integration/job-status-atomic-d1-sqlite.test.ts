@@ -221,7 +221,6 @@ describe("job status D1 SQLite transaction", () => {
       currentStatus: "REPAIRING" as const,
       nextStatus: "WAITING_APPROVAL" as const,
       prepayPaid: false,
-      holdUntil: null,
       updates: {},
       invoice,
     };
