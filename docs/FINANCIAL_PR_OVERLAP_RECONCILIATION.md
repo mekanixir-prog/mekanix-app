@@ -213,3 +213,28 @@ PR #310 now:
 - tests that no withdrawal status, wallet aggregate, WalletTransaction or WalletLedger row is mutated by a PAID attempt.
 
 Exact PR #310 code head `0aff4e8b76b37d37ec77c24b4d7b93f9720ca8a` passed 7/7 workflows. This gate remains until a separate reviewed payout journal, beneficiary/allocation policy and bank reconciliation implementation is complete.
+
+
+## 8. 2026-12-30 — Live PR reconciliation
+
+The live open-PR list was checked against GitHub metadata. The active stack is strictly linear:
+
+`#292 → #298 → #299 → #300 → #301 → #302 → #303 → #304 → #305 → #306 → #309 → #310`.
+
+For each child PR, its base SHA exactly equals the previous PR head SHA. GitHub currently reports `mergeable=true` for every open PR in this chain. The repeated file paths across adjacent PRs are therefore incremental edits in a single dependency chain, not separate parallel implementations. Review each PR's incremental diff against its declared parent; never merge a child directly to `main` ahead of its parents.
+
+Determinations:
+- #294 and #295 were merged into the #292 branch on 2026-12-26 (merge commit `1e3aba772d745dcce354dd0775b3c35c1d7a465f`). They are already included in the consolidated candidate and are not separate open merge work.
+- #307 and #308 are closed without merge and superseded by #309. Do not reopen, cherry-pick or repeat their implementation.
+- #303 inherits the PostgreSQL BillingCase concurrency tests from #302; those test files were removed from the #303 incremental diff. This previously identified exact duplicate is resolved.
+- #310 is a narrow child of #309. It blocks the legacy withdrawal `PAID` transition until the payout has a general-ledger journal and bank reconciliation. It does not duplicate or replace gross-first settlement, source posting or Outbox work.
+
+Validation evidence:
+- #292: 8/8 workflows successful.
+- #298–#301: 7/7 workflows successful for each exact head.
+- #302: 6/6 workflows successful.
+- #303–#306: 7/7 workflows successful for each exact head.
+- #309: 7/7 workflows successful on its code-bearing head.
+- #310: 10/10 check runs successful on code head `0aff4e8b76b37d37ec77c24b4d7b93f9720ca8a0`; subsequent commits in #310 are documentation-only.
+
+All PRs #292, #298–#306, #309 and #310 remain Open / Draft / unmerged. Mergeability is not approval to merge. No production migration, deployment, provider Live activation, real collection, refund, payout or movement of funds is authorized by this reconciliation.
