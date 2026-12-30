@@ -3,8 +3,6 @@ import { getDbForLib } from "@/lib/db-access";
 import { requireAuth } from "@/lib/api-helpers";
 import { withNoStore } from "@/lib/no-store";
 import { getTechnicianFromSession } from "@/lib/auth";
-import { releaseWalletTransaction } from "@/lib/wallet-release";
-import { shouldUseLegacyWalletReleaseFallback } from "@/lib/wallet-release-policy";
 import { maskWalletMoney } from "@/lib/money/read-provenance";
 
 // GET /api/wallets
@@ -45,22 +43,9 @@ async function GETHandler(req: Request) {
     },
   });
 
-  // Transitional fallback: keep the legacy GET-triggered release until the
-  // dedicated scheduled Worker has been deployed and verified. Once
-  // WALLET_RELEASE_SCHEDULED=true is set on this app Worker, escrow releases
-  // are performed only by the scheduled Worker, not by a read request.
-  if (shouldUseLegacyWalletReleaseFallback()) {
-    const now = new Date();
-    const releasable = wallet.transactions.filter(
-      (t) => t.status === "PENDING" && t.holdUntil && t.holdUntil.getTime() <= now.getTime()
-    );
-    for (const transaction of releasable) {
-      // A GET request must never promote or release legacy/unverified money.
-      if (wallet.financialUnitStatus !== "VERIFIED_IRR" ||
-          transaction.financialUnitStatus !== "VERIFIED_IRR") continue;
-      await releaseWalletTransaction(db, wallet.id, transaction.id, now);
-    }
-  }
+  // Legacy PREPAY release is intentionally disabled. Historical pending rows
+  // remain untouched until the reviewed advance-liability and gross-first
+  // settlement lifecycle explicitly reconciles them.
 
   const fresh = await db.wallet.findUnique({
     where: { technicianId },
