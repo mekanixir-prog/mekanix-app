@@ -30,9 +30,6 @@ const include = {
   tracking: { orderBy: { ts: "asc" } },
 } as const;
 
-// 12-hour hold from job completion before funds become withdrawable
-const HOLD_HOURS = 12;
-
 // The role transition matrix is shared with the atomic Prisma/D1 write boundary.
 
 async function PATCHHandler(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -310,10 +307,6 @@ async function PATCHHandler(req: Request, { params }: { params: Promise<{ id: st
       notes: `پیش‌فاکتور بر اساس نرخ‌نامه ثابت نسخه ${pricing.pricingVersion} و کد خدمت ${serviceCode} صادر شده است. ${travelBillingNote} انجام تعمیر و دریافت وجه منوط به تأیید این پیش‌فاکتور توسط مشتری است. شرایط ضمانت تابع توافق‌نامه جداگانه و تأییدشده خدمت است.`,
     };
   }
-  const holdUntil = status === "COMPLETED"
-    ? new Date(Date.now() + HOLD_HOURS * 60 * 60 * 1000)
-    : null;
-
   const updates: {
     startedAt?: Date;
     arrivedAt?: Date;
@@ -336,7 +329,6 @@ async function PATCHHandler(req: Request, { params }: { params: Promise<{ id: st
         : session.role === "TECHNICIAN" ? "TECHNICIAN" : "CUSTOMER",
       actorTechnicianId: actorTechnician?.id ?? null,
       invoice: invoiceInput,
-      holdUntil,
       prepayPaid: existing.prepayPaid,
       currentStatus: existing.status as PrismaJobStatus,
       expectedUpdatedAt: existing.updatedAt,
