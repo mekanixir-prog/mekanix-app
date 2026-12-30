@@ -379,7 +379,7 @@ describe("job status D1 SQLite transaction", () => {
       .toEqual({ count: 0 });
   });
 
-  it("completes a job without scheduling an escrow hold when no prepay was paid", async () => {
+  it("completes a job without touching legacy PREPAY metadata when no prepay was paid", async () => {
     sqlite.prepare('DELETE FROM "WalletTransaction" WHERE "jobId" = ?').run("job-1");
 
     await expect(transitionJobStatusAtomically({} as any, {
@@ -389,6 +389,8 @@ describe("job status D1 SQLite transaction", () => {
 
     expect(sqlite.prepare('SELECT "status" FROM "Job" WHERE "id" = ?').get("job-1"))
       .toEqual({ status: "COMPLETED" });
+    expect(sqlite.prepare('SELECT "holdUntil" FROM "WalletTransaction" WHERE "id" = ?').get("wallet-txn-1"))
+      .toEqual({ holdUntil: null });
   });
 
   it("rejects a technician transition outside the role matrix before touching D1", async () => {
