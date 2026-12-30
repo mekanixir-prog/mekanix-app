@@ -1,11 +1,15 @@
 # MEKANIX — Invoice Settlement, Cancellation & Refund Contract
 
 **Status:** Draft engineering contract — owner policy approval required before implementation  
-**Prepared against:** `fix/financial-display-irr-only` at `4dfdeec9b4a7684818eed23bbfa801454d9a9a82`  
+**Prepared against:** canonical MEKANIX financial stack, reviewed 2026-12-30; implementation evidence is tracked in `docs/FINANCIAL_LEDGER_IMPLEMENTATION_STATUS.md`  
 **Related contracts:** `PAYMENT_LIFECYCLE_CONTRACT_2026-11-03.md`, `FINANCIAL_RECORD_PROVENANCE_CONTRACT.md`  
 **Scope:** Repair-job invoice, inspection/travel prepayment, settlement allocation, cancellation, invoice voiding, refunds and customer credit.
 
 > This document is a design contract, not implementation evidence. It does not approve commission rates, beneficiary shares, tax, cancellation fees, refund timing, provider activation, production migrations, historical-data conversion or movement of funds. All money values in this contract are integer IRR only.
+
+> **Current implementation boundary (2026-12-30):** The schema contains an append-only `AdvanceRefund` record for a provider-confirmed advance refund; it does not contain a durable RefundAttempt lifecycle, a generic RefundConfirmation lifecycle for invoice payments, a provider refund API/worker, or the linked compensating-ledger posting flow. The enum value `REFUNDED` is not proof of any of these. Do not describe the refund/cancellation feature as implemented until the missing pieces are present and tested.
+
+> **CommercialPolicy defaults are not owner decisions:** default tax (10%), commission (12% passenger / 10% heavy), weekly payout cadence, 48-hour dispute window, 3-business-day delay, 1,000,000 IRR minimum withdrawal and the current VIP `refundMode` are disabled compatibility/preview defaults. They do not approve tax, commission, payout timing, withdrawal limits or a VIP refund formula. Keep all related execution disabled until the owner/legal policy is explicitly approved.
 
 ## 1. Decisions already confirmed by the business owner
 

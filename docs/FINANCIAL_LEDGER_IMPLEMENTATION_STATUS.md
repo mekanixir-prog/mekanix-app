@@ -1,13 +1,15 @@
 # MEKANIX — Financial Master Status & Release Gates
 
-**Last reviewed:** 2026-12-29 — exact-head review completed  
+**Last reviewed:** 2026-12-30 — PR stack, schema ownership and documentation reconciliation reviewed  
 **Status:** Financial implementation candidate — Draft / NO-GO for merge or production  
 **Canonical currency:** positive safe-integer IRR (ریال ایران) only  
 **Primary source of truth:** `docs/MEKANIX_SOURCE_OF_TRUTH.md`  
 **Detailed pricing authority:** `docs/PRICING_RATE_CARD.md`  
 **Accounting contract:** this document + `docs/INVOICE_SETTLEMENT_CANCELLATION_REFUND_CONTRACT.md`  
-**Current candidate:** PR #309, stacked on gross-first PR #306  
-**Last code-bearing candidate head:** `a7494e3b7e9a30744690896bf1910bc14c2eaccd`
+**Current candidate stack:** PR #309 (stacked on gross-first PR #306) → PR #310 (legacy payout release gate)  
+**Last code-bearing PR #310 head:** `0aff4e8b76b37d37ec77c24b4d7b93f9720ca8a0`  
+**Last code-bearing PR #309 head:** `a7494e3b7e9a30744690896bf1910bc14c2eaccd`  
+**Current PR #310 head:** documentation-only changes after the validated code head; see PR #310 for the live branch SHA
 
 > This is the canonical operational status for future financial work. Read it before changing pricing, invoices, payments, advances, ledger, settlement, tax, commission, VIP, refunds, payouts, or historical financial data. It records implementation evidence separately from owner decisions and production authorization.
 
@@ -42,10 +44,10 @@ Every journal must balance in integer IRR. Journal and Outbox event persistence 
 
 ### 3.1 Single ownership
 
-- `mekanix.pricing.rate-card.v1` is the customer-tariff authority: dispatch, inspection, distance allowance/rate, fixed labor and reference VIP prices.
-- `mekanix.commercial-policy.v1` is the separate commercial-policy authority: tax classification, commission, discount governance, settlement/withdrawal policy and VIP terms.
-- The pricing engine is server-side; CARE quote, booking and invoice pricing must use the same versioned rate card and immutable snapshot.
-- Dormant tax/commission/VIP/discount fields still overlap between the two legacy schemas. They are not two authorities: do not activate or independently edit duplicate fields. A compatibility-aware cleanup must trace all readers/writers and preserve historical snapshots before removing duplicate fields.
+- `mekanix.pricing.rate-card.v1` is the stable PlatformSetting key; its active payload is `PricingRateCard` schemaVersion 2 and owns customer tariffs only: dispatch, inspection, distance and fixed labor, plus emergency surcharge.
+- `mekanix.commercial-policy.v1` is also a stable storage key; its active payload is `CommercialPolicy` schemaVersion 2 and solely owns tax classification, commission, discount governance, settlement/withdrawal policy and annual VIP terms.
+- The `.v1` suffix in those keys is not the active payload schema version. The current v2 validator rejects commercial-policy fields in RateCard. Legacy v1 fields are projected out of the active RateCard admin view and preserved in history; they are not active duplicate authorities.
+- The pricing engine is server-side; CARE quote and booking call the shared `calculatePrice` engine, and invoice issuance uses that engine plus immutable invoice/pricing and CommercialPolicy snapshots. The remaining work is to finish the cross-surface parity audit (including reports/exports and all legacy consumers), not to recreate a schema-v2 ownership split that is already implemented.
 
 ### 3.2 Owner-approved baseline — integer IRR
 
@@ -85,13 +87,13 @@ Every journal must balance in integer IRR. Journal and Outbox event persistence 
 | VIP coverage | Dispatch and inspection only; repairs, parts and extra distance excluded |
 | VIP activation | Disabled until complete subscription/payment lifecycle |
 
-The draft CommercialPolicy defaults (tax 10%; commission passenger 12% / heavy 10%) are preview-only placeholders, not approved rates. No tax, commission, technician split, payout or VIP charge is executable until its policy, legal basis, beneficiaries, rounding and accounting journals are explicitly approved and implemented.
+The draft CommercialPolicy defaults (tax 10%; commission passenger 12% / heavy 10%) are preview-only placeholders, not approved rates. No tax, commission, technician split, payout or VIP charge is executable until its policy, legal basis, beneficiaries, rounding and accounting journals are explicitly approved and implemented. The stored weekly payout cadence, 48-hour dispute window, 3-business-day delay, 1,000,000 IRR minimum withdrawal and VIP `refundMode` are likewise disabled schema defaults only; none is an approved operating rule or permission to release funds/refund a customer.
 
 Manual discount ceiling is owner-approved at 10% and is enforced by the policy validator (maximum 1,000 basis points); larger values are rejected. Discount application remains outside invoice execution until its own audited workflow is implemented.
 
 ## 4. PR chain and exact-head validation
 
-All listed active PRs are Draft and unmerged. Exact-head workflows were re-fetched on 2026-12-29.
+All listed active PRs are Draft and unmerged. Exact-head workflows were re-fetched on 2026-12-30. The current #310 code-bearing head has 10/10 successful check runs; subsequent #310 commits in this documentation reconciliation do not change code, schema, migrations or tests.
 
 | PR | Responsibility | Exact-head checks |
 |---|---|---:|
@@ -106,10 +108,11 @@ All listed active PRs are Draft and unmerged. Exact-head workflows were re-fetch
 | #305 | Receipt and advance route-to-ledger bridge | 7/7 green |
 | #306 | Gross-first invoice issuance and settlement posting | 7/7 green |
 | #309 | Durable source-task queue + Outbox dispatcher/consumer | 7/7 green on exact code-bearing head `a7494e3b` |
+| #310 | Fail-closed legacy withdrawal PAID gate | 10/10 green on exact code head `0aff4e8b` |
 
-Reviewed sequence: #292 → #298 → #299 → #300 → #301 → #302 → #303 → #304 → #305 → #306 → #309. PR #303 inherits the #302 PostgreSQL concurrency tests; those files are not duplicated in its diff. PR #309 is stacked on #306 and incorporates the Outbox work previously isolated in #307/#308. PRs #307 and #308 are closed, unmerged, and superseded. No code in this chain has been merged to `main`.
+Reviewed sequence: #292 → #298 → #299 → #300 → #301 → #302 → #303 → #304 → #305 → #306 → #309 → #310. PR #303 inherits the #302 PostgreSQL concurrency tests; those files are not duplicated in its diff. PR #309 is stacked on #306 and incorporates the Outbox work previously isolated in #307/#308. PRs #307 and #308 are closed, unmerged, and superseded. No code in this chain has been merged to `main`.
 
-The exact code-bearing #309 head `a7494e3b7e9a30744690896bf1910bc14c2eaccd` passed all 7 workflows: CI (1,646 passed / 66 skipped), PostgreSQL CI, Cloudflare Build, Production Readiness, Docker E2E (browser flow, isolated PostgreSQL business flow, k6 smoke load, OWASP ZAP baseline and PostgreSQL-outage fail-closed recovery), CodeQL and Secret Scan. The current PR remains Draft / NO-GO pending staging operations, Sandbox round-trip, policy-dependent lifecycle work and independent financial review.
+The exact code-bearing #309 head `a7494e3b7e9a30744690896bf1910bc14c2eaccd` passed all 7 workflows: CI (1,646 passed / 66 skipped), PostgreSQL CI, Cloudflare Build, Production Readiness, Docker E2E (browser flow, isolated PostgreSQL business flow, k6 smoke load, OWASP ZAP baseline and PostgreSQL-outage fail-closed recovery), CodeQL and Secret Scan. The stacked #310 head `0aff4e8b76b37d37ec77c24b4d7b93f9720ca8a` also passed all 7 workflows and adds a fail-closed gate preventing legacy admin/Prisma/D1 withdrawal transitions to `PAID` until a general-ledger payout journal and bank reconciliation path exist. Both PRs remain Draft / NO-GO pending staging operations, Sandbox round-trip, policy-dependent lifecycle work and independent financial review.
 
 ## 5. What is implemented
 
@@ -128,6 +131,7 @@ The exact code-bearing #309 head `a7494e3b7e9a30744690896bf1910bc14c2eaccd` pass
 - Posting tasks are created atomically with invoice issuance, verified receipts and advance applications.
 - The dispatcher uses compare-and-set leases, bounded retry/dead-letter and deterministic replay; gross-settlement tasks wait for full coverage.
 - Outbox consumer receipts are immutable and deduplicated; scheduled Worker dispatches source tasks first and then audit-only Outbox events.
+- Legacy withdrawal `PAID` transitions are blocked at the admin API and both Prisma/D1 atomic helpers until the payout is represented by an approved general-ledger journal and reconciled bank transfer. Approval/rejection reservation handling remains separate.
 - The test-only Docker workflow provisions/activates isolated test registry accounts only. It is not production account activation.
 
 ## 6. Remaining blockers — financial system is not yet final/releasable
@@ -138,20 +142,19 @@ The exact code-bearing #309 head `a7494e3b7e9a30744690896bf1910bc14c2eaccd` pass
 4. **Allocation policy:** commission, tax, technician/beneficiary shares, parts treatment, discounts, rounding and payout timing require explicit owner/legal approval. Until then only gross-first clearing is enabled; allocation stays disabled.
 5. **Refund/cancellation/void/reissue:** implement provider refund attempts and confirmation, customer-credit disposition, compensating journals and idempotent recovery. A legacy `REFUNDED` enum is not a refund workflow.
 6. **Historical reconciliation:** reconcile legacy invoices, payments, prepayments, Decimal amounts, parts, wallet aggregates and provenance. No automatic factor-of-10 conversion or guessed backfill.
-7. **Pricing schema consolidation:** resolve dormant duplicate commercial-policy fields between RateCard and CommercialPolicy after tracing every reader/writer, preserving existing tariff values and invoice snapshots.
-8. **End-to-end pricing parity:** prove the same versioned integer-IRR amount across CARE quote, booking, job pricing, invoice, customer/technician views, exports and admin preview.
-9. **VIP and technician payouts:** remain disabled until subscription entitlement, approved allocation policy, payout beneficiary controls and reconciliation are complete.
-10. **Independent review:** a reviewer must inspect the exact final diff, migrations, account map, journal sequence, concurrency/idempotency and operational runbook; final exact-head tests must be rerun after any change.
+7. **Pricing parity audit:** schema-v2 ownership is already implemented. Complete one repository-wide consumer audit and one cross-surface parity suite covering CARE quote/booking, job/invoice, admin/customer/technician views and reports/exports. Do not create a second RateCard/CommercialPolicy migration or alter approved IRR tariffs; preserve legacy v1 snapshots and issued invoice values.
+8. **VIP and technician payouts:** remain disabled until subscription entitlement, approved allocation policy, payout beneficiary controls and reconciliation are complete.
+9. **Independent review:** a reviewer must inspect the exact final diff, migrations, account map, journal sequence, concurrency/idempotency and operational runbook; final exact-head tests must be rerun after any change.
 
 ## 7. Required next execution order
 
-1. Freeze the current passing candidate and reconcile all financial docs to this status (no parallel implementation branches).
+1. Freeze the passing #309/#310 candidate stack and reconcile all financial docs to this status (no parallel implementation branches).
 2. Complete source-level audit of registry/account mappings and verify every posting event has the intended debit/credit accounts and guard revision.
 3. Run staging-only Worker/Outbox/task recovery exercises; record evidence and fix any failures in the existing #309 branch.
 4. Complete Zarinpal Sandbox round-trip and reconcile every IRR amount end to end.
 5. Finalize refund/cancellation/void/credit contracts and implement compensating journals; keep allocation disabled until explicit policy approval.
 6. Reconcile historical records with row-level provenance and a reviewed cutover plan.
-7. Resolve pricing ownership duplication and run end-to-end pricing parity tests.
+7. Complete the single pricing consumer audit and cross-surface parity suite; schema-v2 ownership is already resolved. Treat the admin RateCard editor as configuration only and the CommercialPolicy preview as non-executable.
 8. Obtain independent financial sign-off; rerun all exact-head checks.
 9. Only then request separate approval to mark PRs ready and merge. Production migration, deployment, Live activation and money movement remain separate approvals.
 

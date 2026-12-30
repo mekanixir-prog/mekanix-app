@@ -265,6 +265,15 @@ async function PATCHHandler(req: Request, { params }: { params: Promise<{ resour
     if (!["APPROVED", "REJECTED", "PAID"].includes(action)) {
       return NextResponse.json({ error: "وضعیت عملیات برداشت نامعتبر است" }, { status: 400 });
     }
+    if (action === "PAID") {
+      return NextResponse.json(
+        {
+          error: "ثبت پرداخت برداشت تا اتصال به دفترکل، سند تسویه و تطبیق بانکی مجاز نیست",
+          code: "WITHDRAWAL_LEDGER_SETTLEMENT_NOT_READY",
+        },
+        { status: 409 },
+      );
+    }
     const adminNotes = requestedWithdrawalAdminNotes === undefined ? null : requestedWithdrawalAdminNotes;
     if (adminNotes !== null && (typeof adminNotes !== "string" || adminNotes.length > 500)) {
       return NextResponse.json({ error: "یادداشت مدیر نامعتبر است" }, { status: 400 });

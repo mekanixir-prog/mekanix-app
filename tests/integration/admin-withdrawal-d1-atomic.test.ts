@@ -134,48 +134,20 @@ describe("admin withdrawal D1 transaction integration", () => {
     expect(sqlite.prepare('SELECT COUNT(*) AS n FROM "WalletLedger"').get()).toEqual({ n: 1 });
   });
 
-  it("commits payout state, immutable transaction and wallet aggregate together", async () => {
+  it("does not mutate an approved withdrawal before general-ledger payout settlement is implemented", async () => {
     sqlite.prepare('UPDATE "WithdrawalRequest" SET "status" = ? WHERE "id" = ?').run("APPROVED", "wd-1");
     const result = await updateWithdrawalWithD1(d1 as any, {
       withdrawalId: "wd-1", action: "PAID", adminId: "admin-1",
       adminNotes: null, payoutReference: "BANK-TRX-2026-0001",
       at: new Date("2026-10-30T10:00:00.000Z"),
     });
-    expect(result).toBe(true);
-    expect(sqlite.prepare('SELECT "status", "txnId" FROM "WithdrawalRequest" WHERE "id" = ?').get("wd-1"))
-      .toEqual({ status: "PAID", txnId: "BANK-TRX-2026-0001" });
-    expect(sqlite.prepare('SELECT "totalWithdrawn" FROM "Wallet" WHERE "id" = ?').get("wallet-1"))
-      .toEqual({ totalWithdrawn: 500 });
-    expect(sqlite.prepare('SELECT COUNT(*) AS n FROM "WalletTransaction"').get()).toEqual({ n: 1 });
-    expect(sqlite.prepare('SELECT "type", "amount", "balanceBefore", "balanceAfter", "financialUnitStatus", "idempotencyKey", "createdBy" FROM "WalletLedger" WHERE "type" = ?').get("PAYOUT"))
-      .toEqual({
-        type: "PAYOUT",
-        amount: 0,
-        balanceBefore: 1000,
-        balanceAfter: 1000,
-        financialUnitStatus: "VERIFIED_IRR",
-        idempotencyKey: "withdrawal:wd-1:PAYOUT_LEDGER",
-        createdBy: "admin-1",
-      });
-    expect(sqlite.prepare('SELECT "description" FROM "WalletLedger" WHERE "type" = ?').get("PAYOUT").description)
-      .toContain("BANK-TRX-2026-0001");
-  });
 
-  it("rolls back PAID state and payout transaction when the payout audit ledger insert is suppressed", async () => {
-    sqlite.prepare('UPDATE "WithdrawalRequest" SET "status" = ? WHERE "id" = ?').run("APPROVED", "wd-1");
-    sqlite.exec(`CREATE TRIGGER "skip_payout_ledger" BEFORE INSERT ON "WalletLedger"
-      WHEN NEW."type" = 'PAYOUT'
-      BEGIN SELECT RAISE(IGNORE); END;`);
-    await expect(updateWithdrawalWithD1(d1 as any, {
-      withdrawalId: "wd-1", action: "PAID", adminId: "admin-1",
-      adminNotes: null, payoutReference: "BANK-TRX-2026-0004",
-      at: new Date("2026-10-30T10:00:00.000Z"),
-    })).resolves.toBe(false);
-    expect(sqlite.prepare('SELECT "status" FROM "WithdrawalRequest" WHERE "id" = ?').get("wd-1"))
-      .toEqual({ status: "APPROVED" });
-    expect(sqlite.prepare('SELECT COUNT(*) AS n FROM "WalletTransaction"').get()).toEqual({ n: 0 });
+    expect(result).toBe(false);
+    expect(sqlite.prepare('SELECT "status", "txnId" FROM "WithdrawalRequest" WHERE "id" = ?').get("wd-1"))
+      .toEqual({ status: "APPROVED", txnId: null });
     expect(sqlite.prepare('SELECT "totalWithdrawn" FROM "Wallet" WHERE "id" = ?').get("wallet-1"))
       .toEqual({ totalWithdrawn: 0 });
+    expect(sqlite.prepare('SELECT COUNT(*) AS n FROM "WalletTransaction"').get()).toEqual({ n: 0 });
     expect(sqlite.prepare('SELECT COUNT(*) AS n FROM "WalletLedger"').get()).toEqual({ n: 1 });
   });
 
@@ -193,32 +165,5 @@ describe("admin withdrawal D1 transaction integration", () => {
     expect(sqlite.prepare('SELECT COUNT(*) AS n FROM "WalletLedger"').get()).toEqual({ n: 1 });
   });
 
-  it("rolls back payout state and payout ledger when the wallet aggregate update changes zero rows", async () => {
-    sqlite.prepare('UPDATE "WithdrawalRequest" SET "status" = ? WHERE "id" = ?').run("APPROVED", "wd-1");
-    sqlite.exec(`CREATE TRIGGER "skip_total_withdrawn" BEFORE UPDATE OF "totalWithdrawn" ON "Wallet"
-      BEGIN SELECT RAISE(IGNORE); END;`);
-    await expect(updateWithdrawalWithD1(d1 as any, {
-      withdrawalId: "wd-1", action: "PAID", adminId: "admin-1",
-      adminNotes: null, payoutReference: "BANK-TRX-2026-0003",
-      at: new Date("2026-10-30T10:00:00.000Z"),
-    })).resolves.toBe(false);
-    expect(sqlite.prepare('SELECT "status" FROM "WithdrawalRequest" WHERE "id" = ?').get("wd-1"))
-      .toEqual({ status: "APPROVED" });
-    expect(sqlite.prepare('SELECT COUNT(*) AS n FROM "WalletTransaction"').get()).toEqual({ n: 0 });
-    expect(sqlite.prepare('SELECT "totalWithdrawn" FROM "Wallet" WHERE "id" = ?').get("wallet-1"))
-      .toEqual({ totalWithdrawn: 0 });
-  });
 
-  it("keeps an approved request unchanged when the verified wallet is missing", async () => {
-    sqlite.prepare('UPDATE "WithdrawalRequest" SET "status" = ?, "walletId" = ? WHERE "id" = ?')
-      .run("APPROVED", "missing-wallet", "wd-1");
-    await expect(updateWithdrawalWithD1(d1 as any, {
-      withdrawalId: "wd-1", action: "PAID", adminId: "admin-1",
-      adminNotes: null, payoutReference: "BANK-TRX-2026-0002",
-      at: new Date("2026-10-30T10:00:00.000Z"),
-    })).resolves.toBe(false);
-    expect(sqlite.prepare('SELECT "status" FROM "WithdrawalRequest" WHERE "id" = ?').get("wd-1"))
-      .toEqual({ status: "APPROVED" });
-    expect(sqlite.prepare('SELECT COUNT(*) AS n FROM "WalletTransaction"').get()).toEqual({ n: 0 });
-  });
 });

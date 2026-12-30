@@ -1,6 +1,6 @@
 # MEKANIX — Financial Core Unification Plan
 
-**Status (2026-12-29):** PR #292 remains the consolidated financial/security foundation. The active implementation stack now continues through #298–#306, with durable source-task recovery and Outbox in PR #309. All active PRs remain Draft and unmerged; exact-head workflows for #292, #298–#306 and #309 passed on the SHAs reviewed 2026-12-29. See `docs/FINANCIAL_LEDGER_IMPLEMENTATION_STATUS.md` for the canonical live status and remaining release gates. PRs #307/#308 are closed as superseded, unmerged candidates.
+**Status (2026-12-30):** PR #292 remains the consolidated financial/security foundation. The active linear stack continues through #298–#306, durable source-task recovery and Outbox in #309, and the legacy withdrawal PAID release gate in #310. All active PRs remain Draft and unmerged; exact-head checks for #292, #298–#306, #309 and the #310 code head are green. RateCard/CommercialPolicy schema-v2 ownership is already reconciled; only the cross-surface pricing parity audit remains. See `docs/FINANCIAL_LEDGER_IMPLEMENTATION_STATUS.md` for canonical live status and release gates. PRs #307/#308 are closed as superseded, unmerged candidates.
 **Historical baseline:** `fix/prepay-receipt-credit-safety-gate` at `34d33a1f44f30ce8cfa6ea70b9243d7d1585f25d` (PR #288). The earlier `feat/financial-core-unification-final` snapshot is historical, not the current integration branch.
 **Scope:** Unify the financial source of truth and implementation sequence across the current PR stack. This document does not authorize production operations, a production migration, historical backfill, provider activation, payout, refund, money movement, merge or deployment.
 
@@ -225,7 +225,7 @@ This section supersedes earlier phase-status statements in this document where t
 
 - Every new financial amount, calculation, API field and Persian display is integer IRR only. No Toman conversion or parallel Toman display is allowed.
 - Customer tariffs belong only to the versioned IRR PricingRateCard. Approved baseline values and their versioned history remain unchanged.
-- Tax, commission, settlement/withdrawal and VIP controls belong only to the versioned CommercialPolicy. Dormant overlapping fields in PricingRateCard are compatibility-only and must not become a second authority.
+- Tax, commission, settlement/withdrawal and VIP controls belong only to CommercialPolicy schema v2. PricingRateCard schema v2 excludes those fields; legacy v1 policy fields are retained only in historical snapshots and are not an active compatibility surface or second authority. The `.v1` suffix on the PlatformSetting keys is historical key naming, not the payload schema version.
 - Tax is disabled (0 executable tax) pending legal classification, taxable base and invoice-scope approval. The draft 10% preview default is not an approved tax rate.
 - Commission is disabled. Draft 12% passenger / 10% heavy values are preview/configuration candidates, not an approved deduction or technician/platform entitlement.
 - Settlement and withdrawals remain disabled. Draft dispute/payout/minimum/maximum values are not authorization to release funds.

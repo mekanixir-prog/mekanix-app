@@ -22,6 +22,10 @@ export async function updateWithdrawalWithPrisma(
   db: PrismaClient,
   input: Input,
 ): Promise<boolean> {
+  // WalletTransaction/WalletLedger are legacy projections, not the approved
+  // general-ledger settlement boundary. Never mark a withdrawal PAID until a
+  // separately reviewed payout journal + bank reconciliation flow exists.
+  if (input.action === "PAID") return false;
   return db.$transaction(async (tx) => {
     const withdrawal = await tx.withdrawalRequest.findUnique({
       where: { id: input.withdrawalId },
@@ -194,6 +198,8 @@ export async function updateWithdrawalWithD1(
   d1: D1Database,
   input: Input,
 ): Promise<boolean> {
+  // Keep the Worker/D1 path under the same fail-closed payout boundary.
+  if (input.action === "PAID") return false;
   const at = input.at.toISOString();
   const assertOneChange = () =>
     d1.prepare("SELECT CASE WHEN changes() = 1 THEN 1 ELSE json_extract('not-json', '$') END").bind();

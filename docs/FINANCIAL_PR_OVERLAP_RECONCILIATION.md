@@ -1,7 +1,7 @@
 # Financial PR Overlap Reconciliation
 
-**Current financial working branch:** `feat/financial-source-posting-task-queue-rebased`  
-**Current review candidate:** PR #309 (Draft; stacked on gross-first PR #306)  
+**Current financial working branch:** `fix/financial-payout-ledger-release-gate` (child of `feat/financial-source-posting-task-queue-rebased`)  
+**Current review stack:** PR #309 (Draft; stacked on gross-first PR #306) → PR #310 (Draft; stacked on #309)  
 **Baseline integration PR:** #292 (Draft; targets `main`)  
 **Last reviewed:** 2026-12-29  
 **Purpose:** Record the financial PR stack, overlap resolution and superseded candidates. For current implementation/release status, see `docs/FINANCIAL_LEDGER_IMPLEMENTATION_STATUS.md`.
@@ -200,3 +200,41 @@ The branch remains a Draft candidate until all exact-head workflows, migration p
 - The scheduled endpoint runs source tasks before Outbox delivery, providing automatic background recovery for newly created source rows.
 - Legacy source rows pre-dating task insertion still require a separately reviewed backfill. Refund/cancellation tasks and owner-approved allocation policies remain outside this candidate.
 - PR #309 remains Draft. At the 2026-12-29 review, CI, Production Readiness, PostgreSQL CI, Cloudflare Build, CodeQL and Secret Scan were green; Docker E2E was still running. D1 task immutability harness and PostgreSQL migration/tests passed. Staging dispatch/recovery and independent financial sign-off remain required. No merge or deployment has occurred.
+
+
+## 7. 2026-12-29 — Legacy payout release gate
+
+PR #310 is a narrow safety child of #309. It does not duplicate ledger posting or settlement implementation. The existing withdrawal admin route and its Prisma/D1 helper previously allowed an approved withdrawal to transition to `PAID` by writing only legacy WalletTransaction/WalletLedger projections, without an approved general-ledger payout journal and bank reconciliation.
+
+PR #310 now:
+- returns HTTP 409 / `WITHDRAWAL_LEDGER_SETTLEMENT_NOT_READY` for admin attempts to mark a withdrawal PAID;
+- blocks the same action inside both Prisma and D1 atomic helpers, so a future internal caller cannot bypass the route;
+- preserves approval and rejection/reversal-of-reserved-balance behavior;
+- tests that no withdrawal status, wallet aggregate, WalletTransaction or WalletLedger row is mutated by a PAID attempt.
+
+Exact PR #310 code head `0aff4e8b76b37d37ec77c24b4d7b93f9720ca8a` passed 7/7 workflows. This gate remains until a separate reviewed payout journal, beneficiary/allocation policy and bank reconciliation implementation is complete.
+
+
+## 8. 2026-12-30 — Live PR reconciliation
+
+The live open-PR list was checked against GitHub metadata. The active stack is strictly linear:
+
+`#292 → #298 → #299 → #300 → #301 → #302 → #303 → #304 → #305 → #306 → #309 → #310`.
+
+For each child PR, its base SHA exactly equals the previous PR head SHA. GitHub currently reports `mergeable=true` for every open PR in this chain. The repeated file paths across adjacent PRs are therefore incremental edits in a single dependency chain, not separate parallel implementations. Review each PR's incremental diff against its declared parent; never merge a child directly to `main` ahead of its parents.
+
+Determinations:
+- #294 and #295 were merged into the #292 branch on 2026-12-26 (merge commit `1e3aba772d745dcce354dd0775b3c35c1d7a465f`). They are already included in the consolidated candidate and are not separate open merge work.
+- #307 and #308 are closed without merge and superseded by #309. Do not reopen, cherry-pick or repeat their implementation.
+- #303 inherits the PostgreSQL BillingCase concurrency tests from #302; those test files were removed from the #303 incremental diff. This previously identified exact duplicate is resolved.
+- #310 is a narrow child of #309. It blocks the legacy withdrawal `PAID` transition until the payout has a general-ledger journal and bank reconciliation. It does not duplicate or replace gross-first settlement, source posting or Outbox work.
+
+Validation evidence:
+- #292: 8/8 workflows successful.
+- #298–#301: 7/7 workflows successful for each exact head.
+- #302: 6/6 workflows successful.
+- #303–#306: 7/7 workflows successful for each exact head.
+- #309: 7/7 workflows successful on its code-bearing head.
+- #310: 10/10 check runs successful on code head `0aff4e8b76b37d37ec77c24b4d7b93f9720ca8a0`; subsequent commits in #310 are documentation-only.
+
+All PRs #292, #298–#306, #309 and #310 remain Open / Draft / unmerged. Mergeability is not approval to merge. No production migration, deployment, provider Live activation, real collection, refund, payout or movement of funds is authorized by this reconciliation.
