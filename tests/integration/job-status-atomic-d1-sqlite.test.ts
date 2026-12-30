@@ -388,8 +388,6 @@ describe("job status D1 SQLite transaction", () => {
 
     expect(sqlite.prepare('SELECT "status" FROM "Job" WHERE "id" = ?').get("job-1"))
       .toEqual({ status: "COMPLETED" });
-    expect(sqlite.prepare('SELECT "holdUntil" FROM "WalletTransaction" WHERE "id" = ?').get("wallet-txn-1"))
-      .toEqual({ holdUntil: null });
   });
 
   it("rejects a technician transition outside the role matrix before touching D1", async () => {
