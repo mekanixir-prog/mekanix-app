@@ -53,7 +53,6 @@ export type AtomicJobStatusInput = {
   nextStatus: JobStatus;
   updates: JobStatusScalarUpdates;
   invoice?: AtomicInvoiceInput | null;
-  holdUntil?: Date | null;
   prepayPaid?: boolean;
 };
 
@@ -184,12 +183,6 @@ function assertRoleTransition(input: AtomicJobStatusInput) {
   if (input.nextStatus === "COMPLETED" && typeof input.prepayPaid !== "boolean") {
     throw new JobStatusConflictError();
   }
-  if (input.nextStatus === "COMPLETED" && input.prepayPaid === true && !input.holdUntil) {
-    throw new JobStatusConflictError();
-  }
-  if (input.holdUntil && typeof input.prepayPaid !== "boolean") {
-    throw new JobStatusConflictError();
-  }
   const isCustomerActor = input.actorRole === "CUSTOMER";
   if (input.actorRole === "TECHNICIAN" &&
       (!input.actorTechnicianId || input.actorTechnicianId !== input.technicianId)) {
@@ -305,14 +298,6 @@ async function transitionWithPrisma(db: PrismaClient, input: AtomicJobStatusInpu
         update: { invoiceId: input.invoice.id, status: "INVOICED" },
       });
     }
-    if (input.holdUntil && input.prepayPaid === true) {
-      const holdUpdate = await tx.walletTransaction.updateMany({
-        where: { jobId: input.jobId, status: "PENDING", kind: "PREPAY" },
-        data: { holdUntil: input.holdUntil },
-      });
-      if (holdUpdate.count !== 1) throw new JobStatusConflictError();
-    }
-
     if (requestTransition) {
       const requestUpdate = await tx.serviceRequest.updateMany({
         where: { id: input.requestId, matchedTechId: input.technicianId },
@@ -407,15 +392,6 @@ async function transitionWithD1(
     ).bind(...values),
     assertOneChange(),
   ];
-
-  if (input.holdUntil && input.prepayPaid === true) {
-    statements.push(
-      d1.prepare(
-        'UPDATE "WalletTransaction" SET "holdUntil" = ? WHERE "jobId" = ? AND "status" = \'PENDING\' AND "kind" = \'PREPAY\''
-      ).bind(input.holdUntil.toISOString(), input.jobId),
-      assertOneChange(),
-    );
-  }
 
   if (input.invoice) {
     const invoice = input.invoice;
