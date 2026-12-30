@@ -92,16 +92,16 @@ import { POST as createCareBooking } from "@/app/api/care/bookings/route";
 const session = { userId: "customer-user-1", role: "CUSTOMER" };
 const vehicle = { id: "vehicle-1", customerId: "customer-1", type: "CAR", make: "TOYOTA" };
 const pricing = {
-  labor: 8_000_000,
+  labor: 18_000_000,
   parts: 0,
   travel: 5_000_000,
   inspection: 6_000_000,
   emergency: 0,
   discount: 0,
-  subtotal: 19_000_000,
+  subtotal: 29_000_000,
   taxRate: 0,
   taxTotal: 0,
-  total: 19_000_000,
+  total: 29_000_000,
   currency: "IRR",
   pricingVersion: "rate-card-1",
   breakdown: { includedDistanceKm: 10 },
@@ -155,7 +155,7 @@ describe("CARE quote and booking use the same canonical rate-card amount", () =>
     expect(quoteResponse.status).toBe(200);
     expect(bookingResponse.status).toBe(200);
     expect(quotePayload.pricing).toMatchObject({
-      total: 19_000_000,
+      total: 29_000_000,
       taxRate: 0,
       taxTotal: 0,
       currency: "IRR",
