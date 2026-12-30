@@ -353,31 +353,28 @@ describe("job status D1 SQLite transaction", () => {
       .toEqual({ count: 0 });
   });
 
-  it("commits completion status, 12-hour escrow hold, and technician release together", async () => {
-    const holdUntil = new Date("2026-11-02T22:00:00.000Z");
+  it("completes a job without assigning an unapproved legacy PREPAY hold", async () => {
     await expect(transitionJobStatusAtomically({} as any, {
       ...baseInput,
-      holdUntil,
     })).resolves.toBeUndefined();
 
     expect(sqlite.prepare('SELECT "status" FROM "Job" WHERE "id" = ?').get("job-1"))
       .toEqual({ status: "COMPLETED" });
     expect(sqlite.prepare('SELECT "holdUntil" FROM "WalletTransaction" WHERE "id" = ?').get("wallet-txn-1"))
-      .toEqual({ holdUntil: holdUntil.toISOString() });
+      .toEqual({ holdUntil: null });
     expect(sqlite.prepare('SELECT "status" FROM "Technician" WHERE "id" = ?').get("tech-1"))
       .toEqual({ status: "ONLINE" });
   });
 
-  it("rolls back job completion if a paid prepay has no pending PREPAY escrow row to schedule", async () => {
+  it("does not require a legacy PREPAY escrow row to complete a job", async () => {
     sqlite.prepare('DELETE FROM "WalletTransaction" WHERE "jobId" = ?').run("job-1");
 
     await expect(transitionJobStatusAtomically({} as any, {
       ...baseInput,
-      holdUntil: new Date("2026-11-02T22:00:00.000Z"),
-    })).rejects.toBeInstanceOf(JobStatusConflictError);
+    })).resolves.toBeUndefined();
 
     expect(sqlite.prepare('SELECT "status" FROM "Job" WHERE "id" = ?').get("job-1"))
-      .toEqual({ status: "REPAIRING" });
+      .toEqual({ status: "COMPLETED" });
     expect(sqlite.prepare('SELECT COUNT(*) AS count FROM "WalletTransaction" WHERE "jobId" = ?').get("job-1"))
       .toEqual({ count: 0 });
   });
@@ -388,7 +385,6 @@ describe("job status D1 SQLite transaction", () => {
     await expect(transitionJobStatusAtomically({} as any, {
       ...baseInput,
       prepayPaid: false,
-      holdUntil: new Date("2026-11-02T22:00:00.000Z"),
     })).resolves.toBeUndefined();
 
     expect(sqlite.prepare('SELECT "status" FROM "Job" WHERE "id" = ?').get("job-1"))
