@@ -482,7 +482,7 @@ The new journal is the settlement-accounting source for invoice gross and benefi
 
 Only after an allocation policy approves a technician payable amount may a purpose-specific outbox event create the technician wallet escrow transaction. The event references the exact posted SettlementAllocation and is unique per allocation. Wallet credit and wallet-ledger entries are atomic and idempotent. Replay cannot create another credit.
 
-Do not calculate wallet credit from Invoice.total, Job.netEarnings, Wallet.totalEarned or a prepay transaction. The authoritative amount is the approved technician allocation line. Existing 12-hour hold/release remains a separate policy and is not presumed approved for new settlement.
+Do not calculate wallet credit from Invoice.total, Job.netEarnings, Wallet.totalEarned or a prepay transaction. The authoritative amount is the approved technician allocation line. The former 12-hour legacy PREPAY hold/release rule has been removed; no new hold deadline is written. Historical `holdUntil` values are metadata only and must not trigger release while the Prisma/D1 release adapters remain paused.
 
 ### 15.8 Historical reconciliation and cutover
 
@@ -606,7 +606,7 @@ The following decisions are not answered by the two confirmed owner rules and mu
 - Refund authorization roles, provider capabilities, retry window and handling of partial/ambiguous refunds.
 - Post-allocation clawback and negative-balance recovery policy.
 - Whether unused customer credit is refunded automatically, retained, or carried forward after a defined period.
-- Whether technician hold/vesting timing remains the current 12-hour rule for newly settled work.
+- Any future technician hold/vesting duration and release trigger; the legacy 12-hour rule is removed and no replacement duration is approved.
 
 Until these decisions are approved, the implementation can safely build pure validation, schema-neutral tests, and non-posting read/reconciliation tooling. It must not post beneficiary allocations, calculate a new commission, issue refunds, or move money.
 
