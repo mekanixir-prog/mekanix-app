@@ -275,11 +275,10 @@ describe("atomic job status writer", () => {
     expect(invoice).toMatchObject({ inspectionFee: 6_000_000, emergencyFee: 0, financialUnitStatus: "VERIFIED_IRR" });
   });
 
-  it("sets the escrow hold in the same transaction as job completion", async () => {
-    const holdUntil = new Date("2026-11-03T12:00:00.000Z");
+  it("does not mutate legacy PREPAY rows when a job completes", async () => {
     const tx = {
       job: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
-      walletTransaction: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+      walletTransaction: { updateMany: vi.fn() },
       technician: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
       serviceRequest: { updateMany: vi.fn() },
     };
@@ -290,51 +289,18 @@ describe("atomic job status writer", () => {
       currentStatus: "REPAIRING",
       nextStatus: "COMPLETED",
       prepayPaid: true,
-      holdUntil,
     })).resolves.toBeUndefined();
-    expect(tx.walletTransaction.updateMany).toHaveBeenCalledWith({
-      where: { jobId: input.jobId, status: "PENDING", kind: "PREPAY" },
-      data: { holdUntil },
-    });
+    expect(tx.walletTransaction.updateMany).not.toHaveBeenCalled();
   });
 
-  it("rejects paid-prepay completion without a hold deadline or explicit prepay state", async () => {
+  it("requires explicit prepay state for completion but no hold deadline", async () => {
     const db = { $transaction: vi.fn() } as any;
-
     await expect(transitionJobStatusAtomically(db, {
       ...input,
       currentStatus: "REPAIRING",
       nextStatus: "COMPLETED",
-      prepayPaid: true,
-      holdUntil: null,
-    })).rejects.toBeInstanceOf(JobStatusConflictError);
-    await expect(transitionJobStatusAtomically(db, {
-      ...input,
-      currentStatus: "REPAIRING",
-      nextStatus: "COMPLETED",
-      holdUntil: null,
     })).rejects.toBeInstanceOf(JobStatusConflictError);
     expect(db.$transaction).not.toHaveBeenCalled();
-  });
-
-  it("rolls back completion when a paid PREPAY transaction cannot be scheduled", async () => {
-    const holdUntil = new Date("2026-11-03T12:00:00.000Z");
-    const tx = {
-      job: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
-      walletTransaction: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
-      technician: { updateMany: vi.fn() },
-      serviceRequest: { updateMany: vi.fn() },
-    };
-    const db = { $transaction: vi.fn(async (callback: (client: typeof tx) => Promise<unknown>) => callback(tx)) } as any;
-
-    await expect(transitionJobStatusAtomically(db, {
-      ...input,
-      currentStatus: "REPAIRING",
-      nextStatus: "COMPLETED",
-      prepayPaid: true,
-      holdUntil,
-    })).rejects.toBeInstanceOf(JobStatusConflictError);
-    expect(tx.technician.updateMany).not.toHaveBeenCalled();
   });
 
   it("does not require or update an escrow row when the job has no paid prepay", async () => {
@@ -352,7 +318,6 @@ describe("atomic job status writer", () => {
       currentStatus: "REPAIRING",
       nextStatus: "COMPLETED",
       prepayPaid: false,
-      holdUntil,
     })).resolves.toBeUndefined();
     expect(tx.walletTransaction.updateMany).not.toHaveBeenCalled();
   });
