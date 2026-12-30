@@ -225,7 +225,7 @@ This section supersedes earlier phase-status statements in this document where t
 
 - Every new financial amount, calculation, API field and Persian display is integer IRR only. No Toman conversion or parallel Toman display is allowed.
 - Customer tariffs belong only to the versioned IRR PricingRateCard. Approved baseline values and their versioned history remain unchanged.
-- Tax, commission, settlement/withdrawal and VIP controls belong only to the versioned CommercialPolicy. Dormant overlapping fields in PricingRateCard are compatibility-only and must not become a second authority.
+- Tax, commission, settlement/withdrawal and VIP controls belong only to CommercialPolicy schema v2. PricingRateCard schema v2 excludes those fields; legacy v1 policy fields are retained only in historical snapshots and are not an active compatibility surface or second authority. The `.v1` suffix on the PlatformSetting keys is historical key naming, not the payload schema version.
 - Tax is disabled (0 executable tax) pending legal classification, taxable base and invoice-scope approval. The draft 10% preview default is not an approved tax rate.
 - Commission is disabled. Draft 12% passenger / 10% heavy values are preview/configuration candidates, not an approved deduction or technician/platform entitlement.
 - Settlement and withdrawals remain disabled. Draft dispute/payout/minimum/maximum values are not authorization to release funds.
